@@ -27,6 +27,8 @@ namespace MonsterPouch.Local
 
         void ApplyViewportLayout(Rect safe)
         {
+            // Resolve the old geometry before changing scale or safe-area placement.
+            if(page!=null)StopMenuSlide();
             var screen=new Vector2(Screen.width,Screen.height);
             appliedSafeArea=PortraitViewport.NormalizeSafeArea(screen,safe);
             var viewport=PortraitViewport.Fit(screen,appliedSafeArea,out float scale);

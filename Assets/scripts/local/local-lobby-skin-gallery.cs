@@ -16,7 +16,7 @@ namespace MonsterPouch.Local
             var viewport = HitArea(parent,"Lobby gallery viewport",bounds);
             viewport.gameObject.AddComponent<RectMask2D>();
             var content = Panel(viewport,"Lobby gallery content",new Rect(0,0,bounds.width,0),Color.clear,false);
-            var scroll = viewport.gameObject.AddComponent<ScrollRect>();
+            var scroll = viewport.gameObject.AddComponent<MenuCollectionScroll>();scroll.Owner=this;
             scroll.viewport=viewport; scroll.content=content; scroll.horizontal=false; scroll.vertical=true;
             scroll.movementType=ScrollRect.MovementType.Clamped; scroll.scrollSensitivity=32; scroll.inertia=true;
             float initial = lobbySkinScrollOffset;

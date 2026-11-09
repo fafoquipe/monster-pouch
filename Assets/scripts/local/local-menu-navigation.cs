@@ -14,32 +14,36 @@ namespace MonsterPouch.Local
         bool navigatingMenu;
         RectTransform menuPreview,menuPreviewModal;
         int menuSwipeOrigin,menuPreviewTab=-1;
-        float menuSwipeWidth,menuSwipeOffset;
-        bool menuDragging,menuSwipeSettling,menuSwipeCommit;
+        float menuSwipeWidth,menuSwipeOffset,menuSwipeScale;
+        bool menuDragging,menuSwipeSettling,menuSwipeCommit,menuSwipeHeld,menuSwipeCommitted;
         public int MenuTab=>menuTab;
         public bool CanSwipeMenu=>Match.Phase==MatchPhase.Menu&&ModernMenu&&
             (modal==null||modal.name=="Help"||modal.name=="Audio"||modal.name=="Scenario skins"||
              (modal.name=="Character selection"&&collectionPickerSlot==-2));
 
         static string MenuPageForTab(int index)=>index==0?"shop":index==1?"decks":index==4?"challenges":"home";
-        float MenuSlideWidth=>Mathf.Max(540,Screen.width/Mathf.Max(.01f,canvasScaler.scaleFactor));
+        // The safe portrait is fitted entirely inside the display's safe area. Its
+        // rendered width, rather than the physical display (including margins),
+        // is the visible page width on phones, tablets and landscape screens.
+        float MenuSlideWidth=>Mathf.Max(1,CanvasRoot.rect.width);
 
         public bool BeginMenuSwipe(Vector2 delta)
         {
-            if(!CanSwipeMenu||menuDragging||Mathf.Abs(delta.x)<=Mathf.Abs(delta.y)*1.25f)return false;
+            if(!CanSwipeMenu||menuSwipeHeld||Mathf.Abs(delta.x)<=Mathf.Abs(delta.y)*1.25f)return false;
             // Settle the previously chosen page before accepting the next gesture.
             // A transition must never consume a fresh drag or require another press.
             StopMenuSlide();
             menuSwipeOrigin=menuTab;menuSwipeWidth=MenuSlideWidth;menuSwipeOffset=0;
-            menuDragging=true;menuSwipeCommit=false;
+            menuSwipeScale=Mathf.Max(.01f,canvasScaler.scaleFactor);
+            menuDragging=true;menuSwipeHeld=true;menuSwipeCommit=false;menuSwipeCommitted=false;
             SetMenuInput(false);
             UpdateMenuSwipe(delta);
             return true;
         }
         public void UpdateMenuSwipe(Vector2 delta)
         {
-            if(!menuDragging)return;
-            float offset=delta.x/Mathf.Max(.01f,canvasScaler.scaleFactor);
+            if(!menuDragging||menuSwipeCommitted)return;
+            float offset=delta.x/menuSwipeScale;
             int target=offset<0?menuSwipeOrigin+1:menuSwipeOrigin-1;
             if(target>=0&&target<=4)
             {
@@ -53,19 +57,31 @@ namespace MonsterPouch.Local
                 offset=Mathf.Clamp(offset*.18f,-menuSwipeWidth*.12f,menuSwipeWidth*.12f);
             }
             PositionMenuSwipe(offset);
+            // Latch the first destination occupying at least one third of the
+            // visible portrait. Later movement, including reversal, cannot
+            // select another tab until this pointer is released.
+            if(menuPreview!=null&&Mathf.Abs(menuSwipeOffset)>=menuSwipeWidth/3f)
+            {
+                menuSwipeCommitted=true;menuSwipeCommit=true;menuDragging=false;menuSwipeSettling=true;
+                menuTab=menuPreviewTab;menuPage=MenuPageForTab(menuTab);
+                menuSlide=StartCoroutine(SettleMenuSwipe());
+            }
         }
         public void EndMenuSwipe(Vector2 delta)
         {
-            if(!menuDragging)return;
-            UpdateMenuSwipe(delta);menuDragging=false;menuSwipeSettling=true;
-            // Only the page covering more than half the screen wins, even after a fast flick.
-            menuSwipeCommit=menuPreview!=null&&Mathf.Abs(menuSwipeOffset)>menuSwipeWidth*.5f+.001f;
-            if(menuSwipeCommit){menuTab=menuPreviewTab;menuPage=MenuPageForTab(menuTab);}
+            if(!menuSwipeHeld)return;
+            UpdateMenuSwipe(delta);menuSwipeHeld=false;
+            if(menuSwipeCommitted)return;
+            menuDragging=false;menuSwipeSettling=true;
             menuSlide=StartCoroutine(SettleMenuSwipe());
         }
         public void CancelMenuSwipe()
         {
-            if(!menuDragging)return;
+            if(!menuSwipeHeld)return;
+            menuSwipeHeld=false;
+            // A confirmed destination remains selected after focus loss or
+            // pointer cancellation; an unconfirmed drag restores its controls.
+            if(menuSwipeCommitted)return;
             menuDragging=false;FinishMenuSwipe();
         }
         public void SwipeMenu(Vector2 delta)
@@ -207,6 +223,7 @@ namespace MonsterPouch.Local
         }
         void StopMenuSlide()
         {
+            menuSwipeHeld=false;
             if(menuSlide!=null)StopCoroutine(menuSlide);menuSlide=null;
             if(menuDragging||menuSwipeSettling)FinishMenuSwipe();
             if(page!=null){page.anchoredPosition=Vector2.zero;var group=page.GetComponent<CanvasGroup>();if(group!=null){group.alpha=1;group.blocksRaycasts=true;}}

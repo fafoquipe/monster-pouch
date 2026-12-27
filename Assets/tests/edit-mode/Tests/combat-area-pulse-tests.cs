@@ -127,12 +127,12 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
         public void GochanEmitsOneExactImpactAreaIncludingEmptyCells(bool expanded)
         {
             var definition = Stationary(DocumentedRoster.CreateGochan()); definition.Damage = 10;
-            var source = Unit(definition, 2, 7, trick: expanded ? 2 : -1);
+            var source = Unit(definition, 2, 7, trick: expanded ? 1 : -1);
             var target = Enemy(2, 4); var other = Enemy(3, 4); Begin(source, target, other);
             var pulses = new List<BoardCell[]>(); string effect = null;
             simulation.AreaEffect += (actor, kind, cells) => { if (actor == source) { effect = kind; pulses.Add(cells); } };
             simulation.Step(.4f);
-            Assert.AreEqual(1, pulses.Count); Assert.AreEqual(expanded ? "gochan-square" : "gochan-cross", effect);
+            Assert.AreEqual(1, pulses.Count); Assert.AreEqual("basic-area", effect);
             var expected = from x in Enumerable.Range(1, 3) from y in Enumerable.Range(3, 3)
                 where expanded || x == 2 || y == 4 select new Vector2Int(x, y);
             CollectionAssert.AreEquivalent(expected, Positions(pulses[0]));
@@ -143,8 +143,8 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
         public void DiamondBasicSplashHitsOnlyEnemiesInItsEditedFootprint(BoardSide side)
         {
             var definition=Stationary(DocumentedRoster.CreateGochan());definition.Damage=10;
-            definition.Tricks[2].Area=new AbilityAreaDefinition{Shape=AbilityAreaShape.Diamond,DiamondRadius=1};
-            var source=Unit(definition,2,7,side,2);
+            definition.BasicImpactArea=new AbilityAreaDefinition{Shape=AbilityAreaShape.Diamond,DiamondRadius=1};
+            var source=Unit(definition,2,7,side);
             var opponent=side==BoardSide.Blue?BoardSide.Red:BoardSide.Blue;
             var target=Unit(Stationary(new UnitDefinition{Id="primary"}),2,4,opponent);target.IsPassiveTrainingTarget=true;
             var adjacent=Unit(Stationary(new UnitDefinition{Id="adjacent"}),3,4,opponent);adjacent.IsPassiveTrainingTarget=true;
@@ -152,7 +152,7 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             var ally=Unit(Stationary(new UnitDefinition{Id="ally"}),1,4,side);ally.IsPassiveTrainingTarget=true;
             Begin(source,target,adjacent,diagonal,ally);
             var footprints=new List<BoardCell[]>();
-            simulation.AreaEffect+=(actor,effect,cells)=>{if(actor==source&&effect=="edited-area:gochan-expanded-seal")footprints.Add(cells);};
+            simulation.AreaEffect+=(actor,effect,cells)=>{if(actor==source&&effect=="basic-area")footprints.Add(cells);};
             simulation.Step(.4f);
             Assert.AreEqual(990,target.CurrentHealth);Assert.AreEqual(990,adjacent.CurrentHealth);
             Assert.AreEqual(1000,diagonal.CurrentHealth);Assert.AreEqual(1000,ally.CurrentHealth);
@@ -160,17 +160,19 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             CollectionAssert.AreEquivalent(new[]{board.GetCell(2,4),board.GetCell(1,4),board.GetCell(3,4),board.GetCell(2,3),board.GetCell(2,5)},footprints[0]);
         }
 
-        [Test] public void AnuikRevivalAreaIsCapturedBeforeEnemiesArePushed()
+        [Test] public void AnikuFinalDefeatAreaIsCapturedBeforeEnemiesArePushed()
         {
             var definition = Stationary(DocumentedRoster.CreateAnuik()); definition.ReviveDelay = .2f;
-            var source = Unit(definition, 2, 5, trick: 1); var target = Enemy(2, 4); Begin(source, target);
+            var source = Unit(definition, 2, 5, trick: 2); var target = Enemy(2, 4); Begin(source, target);
             var pulses = new List<BoardCell[]>();
             simulation.AreaEffect += (actor, kind, cells) => { if (kind == "anuik-revive-impact") pulses.Add(cells); };
             source.ApplyDamage(10000); simulation.Step(.4f);
+            Assert.AreEqual(0,pulses.Count);
+            source.ApplyDamage(10000); simulation.Step(.1f);
             Assert.AreEqual(1, pulses.Count);
-            CollectionAssert.AreEquivalent(from x in Enumerable.Range(1, 3) from y in Enumerable.Range(4, 3)
-                select new Vector2Int(x, y), Positions(pulses[0]));
-            Assert.AreEqual(990, target.CurrentHealth); Assert.AreEqual(new Vector2Int(2, 3), target.CurrentCell.Coordinates);
+            CollectionAssert.AreEquivalent(from x in Enumerable.Range(0, 5) from y in Enumerable.Range(3, 5)
+                where System.Math.Abs(x-2)+System.Math.Abs(y-5)<=2 select new Vector2Int(x, y), Positions(pulses[0]));
+            Assert.AreEqual(990, target.CurrentHealth); Assert.AreEqual(new Vector2Int(2, 2), target.CurrentCell.Coordinates);
         }
     }
 }

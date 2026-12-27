@@ -17,13 +17,19 @@ MonoBehaviour:
     Trigger: 1
     EveryAttacks: 0
     Id: tokoro-headbutt
-    Name: Cabezazo Somnoliento
-    Description: "Cabezazo: 10 de da\xF1o. Ambos quedan aturdidos 3 s."
+    Name: "Cabezazo Aturdidor"
+    NameEs: "Cabezazo Aturdidor"
+    AutoNameEs: "Cabezazo Aturdidor"
+    NameEn: "Stunning Headbutt"
+    AutoNameEn: "Stunning Headbutt"
+    Description: "Da un cabezazo que aturde al rival y a Toronko.\nAturdimiento: {duration} s.\nAutorrecarga: {energyRefund}."
     Parameters:
     - Key: damageOverride
-      Value: 5
+      Value: 0
     - Key: duration
-      Value: 3
+      Value: 2
+    - Key: energyRefund
+      Value: 2
     - Key: castDuration
       Value: 0.5
     - Key: holdDuration

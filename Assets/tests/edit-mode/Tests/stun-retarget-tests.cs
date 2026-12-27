@@ -194,13 +194,27 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
         }
 
         [TestCase("sepora")][TestCase("serya")]
-        public void RecoveryUsesTheConfiguredPriorityInsteadOfAlwaysChoosingTheClosest(string id)
+        public void RecoveryUsesDistanceBeforeHealthForOrdinaryBasics(string id)
         {
             Begin(id, TargetPolicy.LowestHealth); Stun(5); Approach();
             stenko.ApplyDamage(200);
-            var expected = CombatTargetSelector.SelectTarget(board, actor, new[] { stenko, atrik });
-            Assert.AreSame(stenko, expected.Target);
-            simulation.Step(.5f); ExpectRecovered(expected.Target);
+            Assert.Less(stenko.PreciseHealth, atrik.PreciseHealth);
+            Assert.Less(CombatTargetSelector.DistanceSquared(actor.CurrentCell, atrik.CurrentCell),
+                CombatTargetSelector.DistanceSquared(actor.CurrentCell, stenko.CurrentCell));
+            simulation.Step(.5f); ExpectRecovered(atrik);
+        }
+
+        [TestCase("sepora")][TestCase("serya")]
+        public void RecoveryStillUsesConfiguredHealthPolicyForAnEqualDistanceTie(string id)
+        {
+            Begin(id, TargetPolicy.LowestHealth); Stun(5);
+            Assert.IsTrue(board.TryRepositionUnit(atrik, board.GetCell(3, 6)));
+            Assert.IsTrue(board.TryRepositionUnit(stenko, board.GetCell(1, 6)));
+            stenko.ApplyDamage(200);
+            Assert.AreEqual(CombatTargetSelector.DistanceSquared(actor.CurrentCell, atrik.CurrentCell),
+                CombatTargetSelector.DistanceSquared(actor.CurrentCell, stenko.CurrentCell));
+            Assert.Less(stenko.PreciseHealth, atrik.PreciseHealth);
+            simulation.Step(.5f); ExpectRecovered(stenko);
         }
 
         [TestCase("sepora")][TestCase("serya")]

@@ -66,6 +66,8 @@ namespace MonsterPouch.Local
                 ui = FindFirstObjectByType<LocalGameUI>();
                 room = (OnlineRoom)typeof(LocalGameUI).GetField("online", Hidden).GetValue(ui);
                 room.MatchCompletedVerified += _ => verifiedEvents++;
+                // Explicit restricted casual fixture: no unrestricted inventory claim is sent.
+                room.LocalAbilitySnapshotProvider = () => AbilityAccessSnapshot.Create(ui.Match.Config, new AbilityAccessEntry[0]);
                 var profile = (LocalGuestProfile)typeof(LocalGameUI).GetField("guestProfile", Hidden).GetValue(ui);
                 PlayerPrefs.SetString("monster-pouch.lobby.mode." + profile.ProfileId, "duel");
                 report.trophiesBefore = ui.AccountTrophies;
@@ -115,9 +117,12 @@ namespace MonsterPouch.Local
                 Save("matched");
                 ScreenCapture.CaptureScreenshot(Path.Combine(root, "matched.png"));
                 ui.Match.enabled = false; accelerating = true;
-                await Until(() => verifiedEvents > 0 || !ui.Match.IsOnline, 150);
+                await Until(() => (ui.Match.Phase == MatchPhase.MatchResult && room.LastVerifiedRound == ui.Match.Round && !string.IsNullOrEmpty(room.LastVerifiedDigest)) || !ui.Match.IsOnline, 150);
                 accelerating = false;
-                if (verifiedEvents != 1) throw new InvalidOperationException("BO5 did not produce one verified result.");
+                if (!ui.Match.IsOnline || ui.Match.Phase != MatchPhase.MatchResult || room.LastVerifiedRound != ui.Match.Round || room.LastVerifiedDigest?.Length != 64)
+                    throw new InvalidOperationException("Casual BO5 did not complete with matching peer digests.");
+                if (room.Mode != OnlineRoomMode.CasualBeta || verifiedEvents != 0 || starts != 1)
+                    throw new InvalidOperationException("Casual match started incorrectly or published an authoritative result.");
                 report.round = ui.Match.Round; report.playerWins = ui.Match.PlayerWins; report.rivalWins = ui.Match.BotWins;
                 report.digest = room.LastVerifiedDigest; report.trophiesAfter = ui.AccountTrophies;
                 report.receiptsAfter = new LocalGuestProfileStore(LocalGameUI.GuestProfileDirectoryOverride).Reload().TrophyLadder.Matches.Length;
@@ -126,9 +131,9 @@ namespace MonsterPouch.Local
                 ui.RetryTrophyResults(); ui.RetryTrophyResults();
                 report.trophiesAfterRepeat = ui.AccountTrophies;
                 report.receiptsAfterRepeat = new LocalGuestProfileStore(LocalGameUI.GuestProfileDirectoryOverride).Reload().TrophyLadder.Matches.Length;
-                if (report.trophiesAfterRepeat != report.trophiesAfter || verifiedEvents != 1 || report.receiptsAfter != report.receiptsBefore + 1 || report.receiptsAfterRepeat != report.receiptsAfter) throw new InvalidOperationException("Incorrect or duplicate trophy application.");
-                long expected = report.playerWins == 3 ? report.trophiesBefore + 30 : Math.Max(0, report.trophiesBefore - 5);
-                if (report.trophiesAfter != expected) throw new InvalidOperationException("Trophy delta differs from the Naturalis rules.");
+                if (report.trophiesAfterRepeat != report.trophiesAfter || verifiedEvents != 0 || report.receiptsAfter != report.receiptsBefore || report.receiptsAfterRepeat != report.receiptsAfter) throw new InvalidOperationException("Incorrect or duplicate trophy application.");
+                long expected = report.trophiesBefore; // Casual beta has no server-authoritative reward receipt.
+                if (report.trophiesAfter != expected) throw new InvalidOperationException("Peer agreement changed competitive trophies without server authority.");
                 await VerifyCleanup(); Save("passed"); await Task.Delay(3000); room.Leave(); Application.Quit(0);
             }
             catch (Exception error)

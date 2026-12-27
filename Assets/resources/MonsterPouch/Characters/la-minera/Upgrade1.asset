@@ -17,14 +17,28 @@ MonoBehaviour:
     Trigger: 0
     EveryAttacks: 0
     Id: la-minera-veta-expuesta
-    Name: Veta expuesta
-    Description: "Fractura drena {manaDrain} de man\xE1 al objetivo."
+    Name: "Excavaci\xF3n Segura"
+    NameEs: "Excavaci\xF3n Segura"
+    NameEn: Safe Burrow
+    AutoNameEs: "Excavaci\xF3n Segura"
+    AutoNameEn: Safe Burrow
+    Description: "Se entierra cuando no tiene enemigos en alcance; conserva movimiento
+      y controles. Los ataques no la da\xF1an bajo tierra."
     Parameters:
-    - Key: manaDrain
-      Value: 5
+    - Key: entryDuration
+      Value: 0.2
+    - Key: exitDuration
+      Value: 0.2
+    - Key: burrowDepth
+      Value: 0.15
+    - Key: dustSize
+      Value: 3
+    - Key: dustCount
+      Value: 2
     Area:
       Shape: 0
       SquareSize: 0
+      DiamondRadius: 0
       IncludeCenter: 0
       UpWidth: 1
       UpDepth: 0

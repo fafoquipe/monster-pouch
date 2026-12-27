@@ -49,6 +49,122 @@ public sealed class NationArenaSceneryPlayTests
         if (scene.IsValid() && scene.isLoaded) yield return SceneManager.UnloadSceneAsync(scene);
     }
 
+    [TestCase(false)] [TestCase(true)]
+    public void PaintedCanvasVerticesMatchNativeInverseTransformWithNestedTransforms(bool nested)
+    {
+        var art = CardTableTheme.NationArtwork(TableStyle.Naturalis);
+        scenery.Configure(arena, camera, art);
+        var parent = new GameObject("Registered mesh transform parent");
+        parent.transform.SetParent(root.transform, false);
+        var target = new GameObject("Registered mesh transform target");
+        target.transform.SetParent(parent.transform, false);
+        var mesh = new Mesh();
+        try
+        {
+            if(nested)
+            {
+                parent.transform.localPosition = new Vector3(2.1f,-1.3f,.2f);
+                parent.transform.localRotation = Quaternion.Euler(0,0,17);
+                parent.transform.localScale = new Vector3(1.17f,.83f,1);
+                target.transform.localPosition = new Vector3(-.4f,.3f,0);
+                target.transform.localRotation = Quaternion.Euler(0,0,-13);
+                target.transform.localScale = new Vector3(-.8f,1.2f,1);
+            }
+            var source = new Rect(.13f,.07f,.72f,.8f);
+            var placement = new Rect(-.035f,.02f,1.1f,.95f);
+            typeof(NationArenaScenery).GetMethod("FillPaintedCanvasMesh",BindingFlags.Instance|BindingFlags.NonPublic)
+                .Invoke(scenery,new object[]{mesh,target.transform,source,placement,art.PaintedBoardQuad});
+            var vertices = mesh.vertices;
+            Assert.AreEqual(33*65,vertices.Length);
+            var inverse = NationArenaScenery.PaintedCanvasToBoard(art.PaintedBoardQuad);
+            var boardBounds = arena.BoardWorldBounds;
+            float maxError = 0;
+            // Reference the previous native Transform operation for every lattice
+            // point, including rotations, non-uniform scale and mirrored parents.
+            for(int row=0;row<=64;row++)
+                for(int column=0;column<=32;column++)
+                {
+                    float u=column/32f,v=row/64f;
+                    var mapped=inverse.MultiplyPoint(new Vector3(source.x+u*source.width,source.y+v*source.height,0));
+                    float x=placement.x+mapped.x*placement.width;
+                    float topDownY=1-placement.y-(1-mapped.y)*placement.height;
+                    var world=new Vector3(boardBounds.xMin+x*boardBounds.width,boardBounds.yMax-topDownY*boardBounds.height,0);
+                    var expected=target.transform.InverseTransformPoint(world);
+                    maxError=Mathf.Max(maxError,Vector3.Distance(expected,vertices[row*33+column]));
+                }
+            Assert.LessOrEqual(maxError,.0001f,"Cached matrix must preserve every registered vertex.");
+        }
+        finally
+        {
+            Object.DestroyImmediate(mesh);
+            Object.DestroyImmediate(parent);
+        }
+    }
+
+    [Test] public void RegisteredFramesUseBilinearSamplingWhenMagnified()
+    {
+        Material frameMaterial = null;
+        foreach (TableStyle style in System.Enum.GetValues(typeof(TableStyle)))
+        {
+            var art = CardTableTheme.NationArtwork(style);
+            scenery.Configure(arena, camera, art);
+            frameMaterial = scenery.GetComponentsInChildren<MeshRenderer>(true)
+                .Select(renderer => renderer.sharedMaterial)
+                .Single(material => material.mainTexture == art.RegisteredFrame);
+            Assert.AreEqual(FilterMode.Bilinear, art.RegisteredFrame.filterMode, art.NationId);
+            Assert.AreEqual(0f, frameMaterial.GetFloat("_PixelSize"), art.NationId);
+        }
+
+        // Measure an edge between two texels in the actual shader. The two samples
+        // straddling its centre should blend only for the painted frames.
+        var sample = new Texture2D(2, 1, TextureFormat.RGBA32, false, true);
+        var probe = new Texture2D(64, 4, TextureFormat.RGBA32, false, true);
+        var target = RenderTexture.GetTemporary(64, 4, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Linear);
+        var material = new Material(frameMaterial);
+        var previous = RenderTexture.active;
+        try
+        {
+            sample.SetPixels(new[]{Color.black, Color.white});
+            sample.Apply(); sample.filterMode = FilterMode.Bilinear; sample.wrapMode = TextureWrapMode.Clamp;
+            material.mainTexture = sample;
+            material.SetVector("_CropRect", new Vector4(0,0,1,1));
+            foreach (float block in new[]{0f, 1f})
+            {
+                material.SetFloat("_PixelSize", block);
+                RenderTexture.active = target; GL.Clear(false, true, Color.black);
+                GL.PushMatrix();
+                try
+                {
+                    GL.LoadOrtho();
+                    Assert.IsTrue(material.SetPass(0));
+                    GL.Begin(GL.QUADS); GL.Color(Color.white);
+                    GL.TexCoord2(0,0); GL.Vertex3(0,0,0);
+                    GL.TexCoord2(1,0); GL.Vertex3(1,0,0);
+                    GL.TexCoord2(1,1); GL.Vertex3(1,1,0);
+                    GL.TexCoord2(0,1); GL.Vertex3(0,1,0);
+                    GL.End();
+                }
+                finally { GL.PopMatrix(); }
+                probe.ReadPixels(new Rect(0,0,64,4),0,0); probe.Apply();
+                float left = probe.GetPixel(31,2).r, right = probe.GetPixel(32,2).r;
+                if (block == 0)
+                {
+                    Assert.That(left, Is.InRange(.15f,.85f));
+                    Assert.That(right - left, Is.InRange(.001f,.18f));
+                }
+                else
+                {
+                    Assert.Less(left,.03f); Assert.Greater(right,.97f);
+                }
+            }
+        }
+        finally
+        {
+            RenderTexture.active = previous; RenderTexture.ReleaseTemporary(target);
+            Object.Destroy(material); Object.Destroy(probe); Object.Destroy(sample);
+        }
+    }
+
     [UnityTest] public IEnumerator NineOriginalEnvironmentsKeepRealCellCentersAndNeverInterceptBoardInput()
     {
         Vector2 cellSize = mapper.CellSize, offset = mapper.BoardOffset;
@@ -70,7 +186,10 @@ public sealed class NationArenaSceneryPlayTests
             Assert.IsTrue(scenery.UsesContinuousArtwork);
             Assert.IsEmpty(scenery.GetComponentsInChildren<Collider>());
             Assert.IsEmpty(scenery.GetComponentsInChildren<Collider2D>());
-            Assert.IsEmpty(scenery.GetComponentsInChildren<UnityEngine.UI.Graphic>());
+            // Decorative overlays such as Volkanar's dormant seams may draw over the scene,
+            // but every Graphic must allow pointer input to reach the board underneath.
+            foreach(var graphic in scenery.GetComponentsInChildren<UnityEngine.UI.Graphic>(true))
+                Assert.IsFalse(graphic.raycastTarget,id+" scenery intercepts board input: "+graphic.name);
             Assert.AreEqual(2, scenery.GetComponentsInChildren<MeshRenderer>().Length);
             foreach (bool flipped in new[] { false, true })
             {
@@ -84,6 +203,12 @@ public sealed class NationArenaSceneryPlayTests
             Assert.AreEqual(0, art.GridLine.a, "Do not draw a second grid over the original.");
             Assert.IsFalse(scenery.GetComponentsInChildren<SpriteRenderer>().Any(r => r.name.StartsWith("Nation grid ")));
             AssertPaintedIntersectionsMatchLogicalCorners(environment, art);
+            if (art.FrameMasksPlayablePath)
+            {
+                var path = scenery.GetComponentsInChildren<MeshRenderer>().Single(r => r.name == "Nation uniform playable cells");
+                Assert.Less(scenery.EnvironmentRenderer.sortingOrder, path.sortingOrder, id);
+                Assert.Greater(environment.GetComponent<MeshRenderer>().sortingOrder, path.sortingOrder, id);
+            }
             var active = scenery.ActiveCombatArtwork;
             Assert.AreSame(Screen.width < Screen.height ? art.CombatPortrait : art.CombatPanorama, active);
             Assert.AreEqual(cellSize, mapper.CellSize); Assert.AreEqual(offset, mapper.BoardOffset);
@@ -110,7 +235,33 @@ public sealed class NationArenaSceneryPlayTests
             Assert.Less(Vector2.Distance(expected, actual), .0001f, art.NationId + " painted crossing " + column + "," + row);
             var pixel = new Vector2((uv[index].x * sprite.texture.width - source.x) / source.width,
                 (source.yMax - uv[index].y * sprite.texture.height) / source.height);
-            Assert.Less(Vector2.Distance(art.PaintedGrid[row * 7 + column], pixel), .000001f);
+            if (art.FrameMasksPlayablePath && art.RegisteredOpening.width > 0)
+            {
+                Assert.That(uv[index].x, Is.EqualTo(Mathf.Lerp(art.RegisteredOpening.xMin, art.RegisteredOpening.xMax,
+                    column / 6f)).Within(.000001f), "An open rim has no X displacement or shear.");
+                if (row == 0 || row == 10)
+                    Assert.That(1 - uv[index].y, Is.EqualTo(row == 0 ? art.RegisteredOpening.yMin : art.RegisteredOpening.yMax).Within(.000001f));
+            }
+            else Assert.Less(Vector2.Distance(art.PaintedGrid[row * 7 + column], pixel), .000001f);
+        }
+        if (art.FrameMasksPlayablePath && art.RegisteredOpening.width > 0)
+        {
+            float unitsPerTexel = arena.BoardWorldBounds.width / (art.RegisteredOpening.width * art.RegisteredFrame.width);
+            for (int row = 0; row < 14; row++)
+            for (int col = 0; col < 10; col++)
+            {
+                int i = row * 11 + col;
+                var here = environment.transform.TransformPoint(vertices[i]);
+                var right = environment.transform.TransformPoint(vertices[i + 1]) - here;
+                var down = environment.transform.TransformPoint(vertices[i + 11]) - here;
+                Assert.Less(Mathf.Abs(right.y) + Mathf.Abs(down.x), .00001f, "Rim quads must be orthogonal everywhere.");
+                Assert.That(right.x / ((uv[i+1].x-uv[i].x)*art.RegisteredFrame.width),
+                    Is.EqualTo(unitsPerTexel).Within(.00001f), "A horizontal ornament changed width.");
+                Assert.That(uv[i].y-uv[i+11].y, Is.GreaterThan(0), "A vertical UV strip folded.");
+                if (row < 4 || row >= 10)
+                    Assert.That(-down.y / ((uv[i].y-uv[i+11].y)*art.RegisteredFrame.height),
+                        Is.EqualTo(unitsPerTexel).Within(.00001f), "Corner, crown and lower ornaments must have uniform scale.");
+            }
         }
         AssertOpaqueGrid(scenery, arena, mapper);
     }
@@ -124,7 +275,21 @@ public sealed class NationArenaSceneryPlayTests
         Assert.AreEqual(60 * 16, vertices.Length); Assert.AreEqual(60 * 54, mesh.triangles.Length);
         Assert.IsTrue(mesh.colors.All(c => c.a == 1), "No baked checkerboard may show through.");
         Assert.AreEqual(18, pad.GetComponent<MeshRenderer>().sortingOrder);
-        Assert.AreSame(Texture2D.whiteTexture, pad.GetComponent<MeshRenderer>().sharedMaterial.mainTexture);
+        var cellMaterial=pad.GetComponent<MeshRenderer>().sharedMaterial;
+        var grain=scenery.Artwork.BoardCellGrain;
+        Assert.AreSame(grain!=null?grain:Texture2D.whiteTexture,cellMaterial.mainTexture);
+        if(grain!=null)
+        {
+            Assert.AreEqual(FilterMode.Bilinear,grain.filterMode);
+            Assert.AreEqual(0,cellMaterial.GetFloat("_PixelSize"));
+            Assert.AreEqual(1,cellMaterial.GetFloat("_Saturation"));
+            Assert.AreEqual(vertices.Length,mesh.uv.Length);
+            foreach(var uv in mesh.uv)
+            {
+                Assert.That(uv.x,Is.InRange(.5f/grain.width-.000001f,1-.5f/grain.width+.000001f));
+                Assert.That(uv.y,Is.InRange(.5f/grain.height-.000001f,1-.5f/grain.height+.000001f));
+            }
+        }
         var bounds = arena.BoardWorldBounds;
         var mappedCells = new System.Collections.Generic.HashSet<BoardCell>();
         for (int tile = 0; tile < 60; tile++)
@@ -227,5 +392,90 @@ public sealed class NationArenaSceneryPlayTests
         scenery.SetVisible(false); Assert.IsFalse(scenery.IsVisible);
         scenery.Configure(arena, camera, art); Assert.IsFalse(scenery.IsVisible);
         scenery.SetVisible(true); Assert.IsTrue(scenery.IsVisible);
+    }
+}
+
+public sealed class RegisteredFramePathPlayTests
+{
+    LocalGameUI ui;
+    EronyaMapTestAccount account;
+
+    [UnitySetUp] public IEnumerator Setup()
+    {
+        account = new EronyaMapTestAccount(50);
+        yield return SceneManager.LoadSceneAsync("Assets/Scenes/main-scene.unity");
+        yield return null;
+        ui = Object.FindFirstObjectByType<LocalGameUI>();
+        Assert.IsNotNull(ui);
+        ui.Match.enabled = false;
+        yield return Settle();
+    }
+
+    [UnityTearDown] public IEnumerator Cleanup()
+    {
+        try { if (ui != null) { ui.CloseModal(); ui.Match.Menu(); } }
+        finally { account?.Dispose(); }
+        yield return null;
+    }
+
+    IEnumerator Settle()
+    {
+        yield return null;
+        yield return null;
+        float until = Time.realtimeSinceStartup + 30;
+        while ((LoadingArtworkScreen.IsBlocking || ui.MapTransitionActive) && Time.realtimeSinceStartup < until)
+            yield return null;
+        Assert.IsFalse(LoadingArtworkScreen.IsBlocking);
+        Assert.IsFalse(ui.MapTransitionActive);
+    }
+
+    [UnityTest] public IEnumerator FourPathCornersStayUnderEachRegisteredRimAcrossBothRoundPhases()
+    {
+        int maps = 0;
+        foreach (string id in MapMiniatureArtwork.MapIds)
+        {
+            var art = Resources.Load<NationBoardArtwork>("MonsterPouch/Styles/Nations/" + id);
+            if (!art.FrameMasksPlayablePath) continue;
+            maps++;
+            ui.Match.Menu();
+            yield return Settle();
+            Assert.IsTrue(ui.Match.StartMatch("bugaloo", new[]{"rosie"}, 961115, id, id), id);
+            yield return Settle();
+            var arena = ui.Match.Mapper.GetComponent<CardTableArena>();
+            var scenery = ui.Match.Mapper.GetComponent<NationArenaScenery>();
+            var meshes = scenery.GetComponentsInChildren<MeshFilter>();
+            var frame = meshes.Single(m => m.name == "Nation continuous environment");
+            var path = meshes.Single(m => m.name == "Nation uniform playable cells");
+            Assert.AreSame(art.RegisteredFrame, frame.GetComponent<MeshRenderer>().sharedMaterial.mainTexture, id);
+            Assert.Less(scenery.EnvironmentRenderer.sortingOrder, path.GetComponent<MeshRenderer>().sortingOrder, id);
+            Assert.Less(path.GetComponent<MeshRenderer>().sortingOrder, frame.GetComponent<MeshRenderer>().sortingOrder, id);
+            var frameVertices = frame.sharedMesh.vertices;
+            var pathVertices = path.sharedMesh.vertices;
+            var bounds = arena.BoardWorldBounds;
+            foreach (bool combat in new[]{false,true})
+            {
+                if (combat)
+                {
+                    ui.Match.Ready();
+                    yield return new WaitForSeconds(.65f);
+                    Assert.AreEqual(MonsterPouch.Gameplay.Match.MatchPhase.Combat, ui.Match.Phase, id);
+                }
+                foreach (int row in new[]{0,10})
+                foreach (int col in new[]{0,6})
+                {
+                    int frameIndex = (row + 2) * 11 + col + 2;
+                    int cell = Mathf.Min(row,9)*6 + Mathf.Min(col,5);
+                    int pathIndex = cell*16 + (row == 0 ? 0 : 12) + (col == 0 ? 0 : 3);
+                    Vector2 a = ui.GameCamera.WorldToScreenPoint(frame.transform.TransformPoint(frameVertices[frameIndex]));
+                    Vector2 b = ui.GameCamera.WorldToScreenPoint(path.transform.TransformPoint(pathVertices[pathIndex]));
+                    Vector2 expected = ui.GameCamera.WorldToScreenPoint(new Vector3(col == 0 ? bounds.xMin : bounds.xMax,
+                        row == 0 ? bounds.yMax : bounds.yMin));
+                    string location = $"{id}, {ui.Match.Phase}, corner {col},{row}";
+                    Assert.Less(Vector2.Distance(a,expected), .45f, location + " rim misses logical corner");
+                    Assert.Less(Vector2.Distance(b,expected), .45f, location + " path protrudes at logical corner");
+                }
+            }
+        }
+        Assert.Greater(maps,0,"Enable at least one reviewed open frame for this test.");
     }
 }

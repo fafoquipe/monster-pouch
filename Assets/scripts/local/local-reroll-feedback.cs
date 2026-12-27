@@ -20,21 +20,21 @@ namespace MonsterPouch.Local
         {
             var hit=HitArea(tray,"Reroll",rect);
             rerollButton=hit.gameObject.AddComponent<Button>();
-            rerollButton.onClick.AddListener(()=>{PlaySound("button");RequestReroll(version);});
+            rerollButton.onClick.AddListener(()=>{if(TutorialControlReady(hit))RequestReroll(version);});
             hit.gameObject.AddComponent<RerollPressFeedback>().Configure(this,rerollButton);
             rerollPressed=false;
             // Keep the hit area fixed; the centered artwork compresses and rebounds inside it.
-            rerollFeedbackRoot=Panel(hit,"Reroll feedback",new Rect(0,0,72,72),Color.clear,false);
+            var bounds=new Rect(Vector2.zero,rect.size);
+            Vector2 center=new Vector2(bounds.center.x,-bounds.center.y);
+            rerollFeedbackRoot=Panel(hit,"Reroll feedback",bounds,Color.clear,false);
             rerollFeedbackRoot.pivot=new Vector2(.5f,.5f);
-            rerollFeedbackRoot.anchoredPosition=new Vector2(36,-36);
-            rerollSpinner=Panel(rerollFeedbackRoot,"Reroll arrow",new Rect(6,2,60,60),Color.clear,false);
-            rerollSpinner.pivot=new Vector2(.5f,.5f);rerollSpinner.anchoredPosition=new Vector2(36,-32);
+            rerollFeedbackRoot.anchoredPosition=center;
+            rerollSpinner=Panel(rerollFeedbackRoot,"Reroll arrow",bounds,Color.clear,false);
+            rerollSpinner.pivot=new Vector2(.5f,.5f);rerollSpinner.anchoredPosition=center;
             var icon=rerollSpinner.gameObject.AddComponent<Image>();
             icon.sprite=RerollIcon;icon.preserveAspect=true;icon.raycastTarget=false;
-            var count=Label(rerollFeedbackRoot,Match.Player.Rerolls.ToString(),new Rect(0,22,72,46),30,Color.white,FontStyle.Bold);
+            var count=BattleCounterNumber(rerollFeedbackRoot,Match.Player.Rerolls,bounds.width,new Color(.015f,.09f,.025f,1));
             count.name="Reroll count";
-            var outline=count.gameObject.AddComponent<Outline>();
-            outline.effectColor=new Color(.015f,.09f,.025f,1);outline.effectDistance=new Vector2(2,-2);
             UpdateRerollFeedback();
         }
 

@@ -36,11 +36,11 @@ namespace MonsterPouch.Gameplay.Match
                 effect=="jazar-intense-radiation"?"jazar-radiation":effect=="kayon-double-summon"?"kayon-summon":
                 effect=="stein-triple"?"stein-stun":"trimol-boulder";
             var baseAbility=owner?.BaseAbility;
-            if(baseAbility==null||baseAbility.EffectId!=baseId)baseAbility=new TrickDefinition{EffectId=baseId};
+            if(baseAbility==null||(baseAbility.EffectId!=baseId&&baseAbility.Id!=baseId))baseAbility=new TrickDefinition{EffectId=baseId};
             return Parameter(baseAbility,key=="superTargets"?"targets":key);
         }
         public static bool IsFactorParameter(string effect,string key)
-            =>key=="reflectPercent"||(key=="damagePercent"&&(effect=="atong-critical"||effect=="atong-critical-damage"));
+            =>key=="reflectPercent"||(key=="damagePercent"&&(effect=="atong-critical"||effect=="atong-critical-damage"||effect=="robtron-alternating-critical"||effect=="robtron-critical-force"));
         public static float ParameterEditorValue(string effect,string key,float stored,UnitDefinition owner)
             =>IsFactorParameter(effect,key)?stored/100:MartioBalanceValues.Normalize(effect,key,stored)-ParameterBaseline(effect,key,owner);
         public static float ParameterStoredValue(string effect,string key,float edited,UnitDefinition owner)
@@ -54,7 +54,7 @@ namespace MonsterPouch.Gameplay.Match
             float fixedDamage=ResolvedFixedDamage(effect);
             if(fixedDamage>=0)return Mathf.RoundToInt(fixedDamage)+(spanish?" de daño fijo":" fixed damage");
             float multiplier=Parameter(effect,"multiplier",1);
-            if(effect.EffectId=="atong-critical"||effect.EffectId=="atong-critical-damage")
+            if(effect.EffectId=="atong-critical"||effect.EffectId=="atong-critical-damage"||effect.EffectId=="robtron-alternating-critical"||effect.EffectId=="robtron-critical-force")
                 multiplier=Parameter(effect,"damagePercent",150)/100;
             return "×"+Number(multiplier)+(spanish?" del daño de ataque":" attack damage");
         }
@@ -73,9 +73,9 @@ namespace MonsterPouch.Gameplay.Match
 
         static TrickDefinition DescriptionReference(UnitDefinition owner, string id)
         {
-            if ((owner?.BaseAbility?.EffectId ?? owner?.BaseAbility?.Id) == id) return owner.BaseAbility;
-            if ((owner?.PassiveAbility?.EffectId ?? owner?.PassiveAbility?.Id) == id) return owner.PassiveAbility;
-            return owner?.Tricks?.FirstOrDefault(t => t != null && (t.EffectId ?? t.Id) == id)
+            if (owner?.BaseAbility!=null&&(owner.BaseAbility.EffectId==id||owner.BaseAbility.Id==id)) return owner.BaseAbility;
+            if (owner?.PassiveAbility!=null&&(owner.PassiveAbility.EffectId==id||owner.PassiveAbility.Id==id)) return owner.PassiveAbility;
+            return owner?.Tricks?.FirstOrDefault(t => t != null && (t.EffectId==id||t.Id==id))
                 ?? new TrickDefinition { Id = id, EffectId = id };
         }
 
@@ -149,6 +149,11 @@ namespace MonsterPouch.Gameplay.Match
 
         public static string ParameterLabel(string effect,string key)
         {
+            if(effect=="veldor-rooting-seeds"&&key=="rows")return "Alcance de búsqueda frontal (casillas)";
+            if(effect=="veldor-rooting-seeds"&&key=="width")return "Anchura de carriles frontales (casillas)";
+            if(effect=="veldor-broad-sowing"&&key=="extraColumns")return "Columnas adicionales";
+            if((effect=="veldor-rooting-seeds"||effect=="veldor-broad-sowing")&&key=="seedLimit")return "Límite de semillas activas (0 = sin límite)";
+            if(effect=="la-minera-tunel-subterraneo"&&key=="initialStepSeconds")return "Velocidad del flash inicial (s/casilla)";
             if(IsFactorParameter(effect,key))return key=="reflectPercent"?"Daño reflejado (× recibido)":"Daño crítico (× ataque)";
             if(IsRelativeParameter(effect,key))
             {

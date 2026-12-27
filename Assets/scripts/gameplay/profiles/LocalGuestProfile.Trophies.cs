@@ -8,7 +8,7 @@ namespace MonsterPouch.Gameplay.Profiles
     {
         public TrophyLadderState TrophyLadder;
         public long Trophies=>TrophyLadder?.CurrentTrophies??0;
-        public long HighestTrophies=>TrophyLadder?.HighestTrophies??0;
+        public long HighestTrophies=>CanonicalGeneralShopHighestTrophies()??TrophyLadder?.HighestTrophies??0;
 
         internal void InitializeTrophyLadder()=>TrophyLadder=GuestTrophyLadder.CreateEngine().CreateState(ProfileId);
 
@@ -30,12 +30,17 @@ namespace MonsterPouch.Gameplay.Profiles
             foreach(var match in TrophyLadder.Matches)
             {
                 var receipt=match.Receipt;
-                if(receipt.SourceModeId!=GuestTrophyRules.OnlineMode||
+                if(GuestTrophyRules.ValidBotReceipt(receipt))continue;
+#if ERONYA_BOT_BETA
+                throw new InvalidDataException("The offline beta accepts only completed bot matches.");
+#else
+                if(receipt.Eligibility!=TrophyMatchEligibility.ApprovedCompetitive||receipt.SourceModeId!=GuestTrophyRules.OnlineMode||
                     !GuestTrophyRules.ValidMatchId(receipt.MatchId)||
                     !GuestTrophyRules.ValidOpponent(receipt.OpponentPlayerId)||
                     receipt.OpponentTrophiesBefore!=0||
                     !GuestTrophyRules.ValidEvidence(receipt.EligibilityEvidenceId,receipt.MatchId,receipt.Outcome))
                     throw new InvalidDataException("Invalid local online trophy receipt.");
+#endif
             }
         }
     }

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using UnityEngine.Pool;
 using System.Linq;
 using MonsterPouch.Gameplay.Board;
 using MonsterPouch.Gameplay.Units;
@@ -11,8 +12,9 @@ namespace MonsterPouch.Gameplay.Match
     public sealed partial class CombatSimulation
     {
         public const float TickDuration = 0.1f;
-        private const double ExactTickDuration = 0.1d;
-        public const int TimeoutTicks = 400;
+        internal const double ExactTickDuration = 0.1d;
+        // Both combat rulesets use this 100 ms clock. Preparation has its own deadline.
+        public const int TimeoutTicks = 600;
         internal int TimeoutTickLimit { get; set; } = TimeoutTicks;
         public const int StalemateTicks = 100;
 
@@ -31,6 +33,10 @@ namespace MonsterPouch.Gameplay.Match
             public int SummonSequence;
             public BattleUnit Summoner;
             public BattleUnit LockedTarget;
+            // Pursuit selection alone never commits a basic attack target.
+            public BattleUnit BasicAttackTarget;
+            public BoardCell BasicAttackOrigin;
+            public int BasicAttackResetVersion;
             public int UnitResetVersion;
             public int TargetResetVersion;
             public int TargetReactionUntil, SuperRecoveryUntil;
@@ -41,7 +47,7 @@ namespace MonsterPouch.Gameplay.Match
             public int PopowStunUntil, ElectricStunUntil;
             public int SeporaStacksThisRound;
             public int Attacks, DamageBonus, NextBasicBonus, StunUntil, RootUntil, InvulnerableUntil, StealthUntil;
-            public int SuperUntil, WeakUntil, AntiHealUntil, LastHealTick, NextIncome, GumCycle, LastBasicTick;
+            public int SuperUntil, SuperDefenseUntil, WeakUntil, AntiHealUntil, LastHealTick, NextIncome, GumCycle, LastBasicTick;
             public int ChocolateNext, ChocolateStacks;
             public int FlowerCastDueTick;
             public int AbilityMotionUntil,EnergyCastDue,EnergyCastTargetVersion,OpeningFlightDue;
@@ -68,11 +74,13 @@ namespace MonsterPouch.Gameplay.Match
             public BattleUnit TauntTarget, TargetBeforeTaunt;
             public int TauntUntil, TaunterResetVersion;
             public BattleUnit FocusTarget;
+            public int FocusUntil,FocusTargetVersion;
         }
 
         private sealed class PendingImpact
         {
             public ActorClock Source;
+            public BoardCell PushOrigin;
             public BattleUnit Target;
             public int DueTick;
             public int ReleaseTick;
@@ -81,6 +89,10 @@ namespace MonsterPouch.Gameplay.Match
             // Only the Eronya basic adapter sets these; legacy pending packets are unchanged.
             public decimal? PreciseDamage;
             public int SourceResetVersion, TargetResetVersion;
+            public int BasicSequence;
+            public BasicEnergyCredit BasicEnergy;
+            public long PinnyRelease,PinnyDue;
+            public CombatAttackPresentationSnapshot PinnyPresentation;
             public string Effect;
             public bool Super;
             public bool Critical;
@@ -100,15 +112,19 @@ namespace MonsterPouch.Gameplay.Match
         private int tick;
         private int lastChangeTick;
         private double accumulator;
+        long pinnyClock;bool pinnyPrecision;
+        public float PrecisionElapsed => pinnyPrecision ? pinnyClock*.01f : Elapsed;
         private bool begun;
 
         public bool Finished { get; private set; }
         public BoardSide? Winner { get; private set; }
         public string Reason { get; private set; } = string.Empty;
         public float Elapsed => tick * TickDuration;
+        public float TimeUntilTimeout => Mathf.Max(0,TimeoutTickLimit-tick)*TickDuration;
+        public float PresentationElapsed => PrecisionElapsed + (Finished ? 0f : Mathf.Clamp((float)accumulator, 0f, TickDuration));
         public bool IsOpeningWindow => begun && !Finished && tick < openingWindowTicks;
         public int PendingImpactCount => pending.Count;
-        public IReadOnlyList<BattleUnit> CombatOnlyUnits => combatOnlyUnits.AsReadOnly();
+        public IReadOnlyList<BattleUnit> CombatOnlyUnits { get; }
 
         public event Action<BattleUnit, BoardCell, BoardCell> Moved;
         public event Action<BattleUnit, BattleUnit, bool> Attacked;
@@ -125,10 +141,12 @@ namespace MonsterPouch.Gameplay.Match
 
         // Zero allows isolated mechanics tests/tools to omit the opening presentation.
         // Real matches pass MatchConfig.OpeningAbilityWindowSeconds (default 1.5 seconds).
-        public CombatSimulation(BoardManager boardManager, int randomSeed = 1, float openingWindowSeconds = 0)
+        public CombatSimulation(BoardManager boardManager, int randomSeed = 1, float openingWindowSeconds = 0, FrenzySettings frenzy = null)
         {
             board = boardManager ?? throw new ArgumentNullException(nameof(boardManager));
+            CombatOnlyUnits = combatOnlyUnits.AsReadOnly();
             this.randomSeed = randomSeed;
+            frenzySettings = (frenzy ?? new FrenzySettings { Enabled = false }).Snapshot();
             EronyaTiebreakSide=(BoardSide)EronyaRoundRules.TokenSide(randomSeed,1);
             openingWindowTicks = float.IsNaN(openingWindowSeconds) || float.IsInfinity(openingWindowSeconds)
                 ? 0 : Mathf.CeilToInt(Mathf.Clamp(openingWindowSeconds, 0, 40) / TickDuration - .00001f);
@@ -162,29 +180,43 @@ namespace MonsterPouch.Gameplay.Match
             // Canonical event ordering only. This order is never used to award a reservation.
             actors.Sort((a, b) => string.CompareOrdinal(a.Unit.UnitId, b.Unit.UnitId));
             tick = lastChangeTick = 0;
-            accumulator = 0;
+            accumulator = 0;pinnyClock=0;pinnyPrecision=actors.Exists(IsPinnyEscalation);pinnySchedules.Clear();
             Winner = null; TimeoutResult = null; HealthSummary = null;
             Reason = string.Empty;
             Finished = false;
             begun = true;
+            BeginRuleEffects();
             BeginEronyaCombat();
             BeginDocumentedCombat();
+            BeginBrolCombat(loadouts);
             EvaluateTeams();
         }
 
         public void Step(float deltaTime)
         {
             if (!begun || Finished || deltaTime <= 0 || float.IsNaN(deltaTime) || float.IsInfinity(deltaTime)) return;
-            accumulator += deltaTime;
-            while (accumulator + 0.000001 >= ExactTickDuration && !Finished)
+            // The BO5 clock advances by exactly 10 ms. Summing the binary32
+            // approximation loses a step just before the 50 s frenzy boundary.
+            accumulator += deltaTime == .01f ? .01d : deltaTime;
+            double quantum=pinnyPrecision?.01d:ExactTickDuration;
+            while (accumulator + 0.000001 >= quantum && !Finished)
             {
-                accumulator -= ExactTickDuration;
-                ExecuteTick();
+                accumulator -= quantum;
+                if(pinnyPrecision)pinnyClock++;
+                executingTick = true;
+                try {
+                    if(!pinnyPrecision||pinnyClock%10==0)ExecuteTick();
+                    if(pinnyPrecision&&!Finished)TickPinnyPrecision();
+                }
+                finally { executingTick = false; }
+                if ((!pinnyPrecision||pinnyClock%10==0) && InFrenzy && tick == FrenzyStartTick) EnterFrenzyInterval();
             }
         }
 
         public void Stop()
         {
+            ClearTemporaryAllyEffects();RestoreRuleScales();
+            ruleStatuses.Clear();ruleProgress.Clear();ruleGround.Clear();basicEffectGround.Clear();
             ClearDocumentedCombat();
             pending.Clear();
             for (int i = 0; i < actors.Count; i++)
@@ -196,7 +228,7 @@ namespace MonsterPouch.Gameplay.Match
                     actors[i].StunRetargetPending = false;
                     CancelMovementStep(actors[i]);
                     board.CancelReservation(actors[i].Unit);
-                    actors[i].Unit.CancelRevival();
+                    actors[i].Unit.CancelRevival();actors[i].Unit.EndPush();
                 }
             for (int i = 0; i < combatOnlyUnits.Count; i++)
             {
@@ -217,28 +249,30 @@ namespace MonsterPouch.Gameplay.Match
         {
             if (documentedCombat) { ExecuteDocumentedTick(); return; }
             tick++;
+            TickForcedPushes();
             SyncCombatResets();
             CompleteMovementSteps();
             CompleteRevivals();
             ReleaseDefeatedTargets();
             TrackTargetRange();
-            var live = new List<BattleUnit>();
+            using var liveLease = ListPool<BattleUnit>.Get(out var live);
             for (int i = 0; i < actors.Count; i++)
                 if (actors[i].Unit != null && actors[i].Unit.IsAlive) live.Add(actors[i].Unit);
-            var moves = new List<BoardMovementIntent>();
-            var movingClocks = new List<ActorClock>();
+            using var movesLease = ListPool<BoardMovementIntent>.Get(out var moves);
+            using var movingClocksLease = ListPool<ActorClock>.Get(out var movingClocks);
 
             for (int i = 0; i < actors.Count; i++)
             {
                 ActorClock clock = actors[i];
                 BattleUnit unit = clock.Unit;
-                if (unit == null || !unit.IsAlive || unit.IsPassiveTrainingTarget || IsTravelling(clock)) continue;
+                if (unit == null || !unit.IsAlive || unit.IsPassiveTrainingTarget || unit.IsBeingPushed || IsTravelling(clock)) continue;
                 if (tick <= openingWindowTicks) continue;
                 if (tick < clock.NextMove && tick < clock.NextAttack) continue;
                 CombatTargetSelection selection = FollowOrAcquireTarget(clock, live);
                 if (selection.Status == CombatTargetSelectionStatus.ReadyToAttack)
                 {
                     if (tick < clock.NextAttack) continue;
+                    unit.AttackPhaseSpeed = FrenzyAttackRate;
                     bool projectile = unit.BaseStats.AttackRange > 1;
                     int impactDelay = ToTicks(GetImpactDelay(unit, selection.Target));
                     int windup = ToTicks(GetAttackWindup(unit));
@@ -249,10 +283,11 @@ namespace MonsterPouch.Gameplay.Match
                         ReleaseTick = tick + windup, Projectile = projectile,
                         Damage = unit.BaseStats.Attack, RequiresRange = true
                     });
-                    clock.NextAttack = tick + Mathf.Max(windup + BasicAttackTiming.TailTicks(unit), ToTicks(unit.BaseStats.AttackInterval));
+                    clock.NextAttack = tick + Mathf.Max(windup + BasicAttackTiming.TailTicks(unit), ToTicks(unit.BaseStats.AttackInterval / FrenzyAttackRate));
                     // A melee windup completes before its source may start another step.
                     // Projectiles can remain in flight after the source resumes movement.
                     clock.NextMove = Mathf.Max(clock.NextMove, tick + windup + BasicAttackTiming.TailTicks(unit));
+                    CommitBasicAttackTarget(clock, selection.Target);
                     unit.SetState(UnitState.Attacking);
                     Attacked?.Invoke(unit, selection.Target, projectile);
                 }
@@ -265,10 +300,11 @@ namespace MonsterPouch.Gameplay.Match
             }
 
             List<BoardMovementResult> movementResults = BoardMovementResolver.ReserveMovement(board, moves);
+            FilterIncomingMeleeMoves(moves, movingClocks, movementResults);
             for (int i = 0; i < movementResults.Count; i++)
             {
                 ActorClock clock = movingClocks[i];
-                clock.NextMove = tick + ToTicks(clock.Unit.BaseStats.MoveInterval);
+                clock.NextMove = tick + ToTicks(clock.Unit.BaseStats.MoveInterval / FrenzyMoveRate);
                 if (movementResults[i].Status != BoardMovementStatus.Reserved) continue;
                 // Logical travel takes the configured duration even when no view exists.
                 // Waiting on this clock keeps attacks from firing halfway through a step.
@@ -292,24 +328,50 @@ namespace MonsterPouch.Gameplay.Match
                 clock.LockedTarget = null;
                 clock.UnitResetVersion = clock.Unit.CombatResetVersion;
             }
-            if (!CanKeepTarget(clock)) clock.LockedTarget = null;
-
-            if (clock.LockedTarget != null)
-            {
-                // Keep opponents in range; explicit taunt/focus abilities may force pursuit.
-                lockedCandidate.Clear();
-                lockedCandidate.Add(clock.LockedTarget);
-                var selection=CombatTargetSelector.SelectTarget(board, clock.Unit, lockedCandidate);
-                if(selection.Status==CombatTargetSelectionStatus.ReadyToAttack)clock.TargetWasInRange=true;
-                return selection;
-            }
-
-            CombatTargetSelection acquired = CombatTargetSelector.SelectTarget(board, clock.Unit, live);
+            // Pursuit can recompare opponents. A basic already started in range
+            // keeps its valid opponent until control, displacement or lost reach.
+            CombatTargetSelection acquired = SelectBasicAction(clock, live);
             clock.LockedTarget = acquired.Target;
             clock.TargetWasInRange=acquired.Status==CombatTargetSelectionStatus.ReadyToAttack;
             if (clock.LockedTarget != null) clock.TargetResetVersion = clock.LockedTarget.CombatResetVersion;
             return acquired;
         }
+
+        private CombatTargetSelection SelectBasicAction(ActorClock actor, IReadOnlyList<BattleUnit> live)
+        {
+            var forced = GetTauntTarget(actor);
+            if (forced == null && documentedCombat && actor.FocusTarget == actor.LockedTarget && CanKeepTarget(actor))
+                forced = actor.FocusTarget;
+            if (forced == null && HasCommittedBasicAttackTarget(actor))
+                forced = actor.BasicAttackTarget;
+            if (forced != null)
+            {
+                lockedCandidate.Clear();
+                lockedCandidate.Add(forced);
+                live = lockedCandidate;
+            }
+            return CombatTargetSelector.SelectTarget(board, actor.Unit, live,
+                target => IncomingBasicDestination(actor, target));
+        }
+
+        // Read-only: ability planning and presentation may inspect selection too.
+        private bool HasCommittedBasicAttackTarget(ActorClock actor) =>
+            actor.BasicAttackTarget != null && actor.BasicAttackTarget == actor.LockedTarget &&
+            actor.Unit != null && actor.Unit.IsAlive && !actor.Unit.IsStunned && actor.StunUntil <= tick &&
+            !actor.Unit.IsBeingPushed && !actor.Unit.IsBeingPulled && !actor.Unit.IsFlying &&
+            actor.BasicAttackResetVersion == actor.Unit.CombatResetVersion &&
+            ReferenceEquals(actor.BasicAttackOrigin, actor.Unit.CurrentCell) &&
+            CanKeepTarget(actor) && CanReach(actor, actor.BasicAttackTarget);
+
+        private void CommitBasicAttackTarget(ActorClock actor, BattleUnit target)
+        {
+            actor.BasicAttackTarget = target == actor.LockedTarget && CanReach(actor, target) ? target : null;
+            actor.BasicAttackOrigin = actor.BasicAttackTarget != null ? actor.Unit.CurrentCell : null;
+            actor.BasicAttackResetVersion = actor.Unit.CombatResetVersion;
+        }
+
+        private static void ClearBasicAttackTarget(ActorClock actor)
+        { actor.BasicAttackTarget = null; actor.BasicAttackOrigin = null; }
 
         /// <summary>IQ 1 reacts in one second; IQ 10 and above react in one combat tick.</summary>
         public static float GetTargetReactionDelay(BattleUnit unit)
@@ -345,6 +407,7 @@ namespace MonsterPouch.Gameplay.Match
                     replacement = selection.Target;
                     preserveRhythm = selection.Status == CombatTargetSelectionStatus.ReadyToAttack;
                 }
+                long precisionRelease=preserveRhythm?PinnyDeathResumeRelease(actor):0;
                 int release = actor.NextAttack + (actor.ResumeBuguiAttack ? 0 : ToTicks(actor.Unit.BaseStats.AttackWindup));
                 bool counted = actor.ResumeBuguiAttack && actor.ResumeCountedAttack;
                 if (preserveRhythm)
@@ -352,12 +415,19 @@ namespace MonsterPouch.Gameplay.Match
                         if (impact.Source == actor && !impact.Super && impact.ReleaseTick > tick)
                         { release = Mathf.Min(release, impact.ReleaseTick); counted = true; }
                 InterruptAttack(actor);
+                if(EronyaOwns(actor)&&Id(actor)=="dagata")
+                {
+                    CancelDagataJump(actor);CancelMovementStep(actor);board.CancelReservation(actor.Unit);
+                    if(EronyaVolkanarOpeningJump(actor,EronyaVolkanarStateFor(actor)))continue;
+                    completingStep=false;
+                }
                 int ready = Mathf.Max(tick + ToTicks(GetTargetReactionDelay(actor.Unit)), actor.StunUntil);
                 if (preserveRhythm)
                 {
                     // IQ still delays recognition. Preserve the scheduled release instead
                     // of charging another first-attack preparation after that reaction.
-                    ready = Mathf.Max(ready, release);
+                    if(precisionRelease>0)PreservePinnyDeathRelease(actor,precisionRelease);
+                    else ready = Mathf.Max(ready, release);
                     actor.ResumeBuguiAttack = true;
                     actor.ResumeCountedAttack = counted;
                 }
@@ -402,6 +472,7 @@ namespace MonsterPouch.Gameplay.Match
 
         private void InterruptAttack(ActorClock actor)
         {
+            ClearBasicAttackTarget(actor);
             actor.ResumeBuguiAttack=actor.ResumeCountedAttack=false;
             CancelEronyaBasicMotion(actor);
             CancelFlowerCast(actor);CancelAbilityPreparation(actor);actor.AbilityMotionUntil=actor.OpeningFlightDue=0;
@@ -413,7 +484,7 @@ namespace MonsterPouch.Gameplay.Match
 
         private static void ClearTimedSuper(ActorClock actor)
         {
-            actor.SuperUntil = 0;
+            actor.SuperUntil = actor.SuperDefenseUntil = 0;
             if (actor.Unit != null) actor.Unit.ClearTimedSuperState();
         }
 
@@ -426,19 +497,19 @@ namespace MonsterPouch.Gameplay.Match
                 target.Side == clock.Unit.Side || target.CombatResetVersion != clock.TargetResetVersion ||
                 target.CurrentCell == null || !board.IsManagedCell(target.CurrentCell)) return false;
             bool forced = documentedCombat && (clock.TauntTarget == target || clock.FocusTarget == target);
-            if (!forced && clock.TargetReactionUntil<=tick && !CombatTargetSelector.IsInAttackRange(clock.Unit.CurrentCell, target.CurrentCell, clock.Unit.BaseStats.AttackRange)) return false;
+            if (!forced && clock.TargetReactionUntil<=tick && !CombatTargetSelector.InContact(clock.Unit,target)) return false;
             // Occupancy and identity must still belong to this opponent. Anuik's
             // headstand is a deliberate exception: death/revival releases his lock.
-            return ReferenceEquals(target.CurrentCell.OccupiedBy, target);
+            return CombatTargetSelector.IsValidBoardPlacement(board,target);
         }
 
-        private void ResolveImpacts()
+        private void ApplyPendingImpacts()
         {
-            var damage = new Dictionary<BattleUnit, int>();
-            var healing = new Dictionary<BattleUnit, int>();
-            var resolved = new List<PendingImpact>();
-            var amounts = new List<int>();
-            var lethal = new List<bool>();
+            using var damageLease = DictionaryPool<BattleUnit, int>.Get(out var damage);
+            using var healingLease = DictionaryPool<BattleUnit, int>.Get(out var healing);
+            using var resolvedLease = ListPool<PendingImpact>.Get(out var resolved);
+            using var amountsLease = ListPool<int>.Get(out var amounts);
+            using var lethalLease = ListPool<bool>.Get(out var lethal);
             // All due impacts observe life at the start of this resolution, including
             // projectiles whose source was killed after it launched them.
             for (int i = pending.Count - 1; i >= 0; i--)
@@ -456,13 +527,13 @@ namespace MonsterPouch.Gameplay.Match
                 int rawDamage = impact.Damage + bonus;
                 bool isLethal = source.LethalEveryHits > 0 && impact.Source.Hits % source.LethalEveryHits == 0;
                 int amount = isLethal ? impact.Target.CurrentHealth :
-                    Mathf.Max(0, rawDamage);
+                    Mathf.Max(0, Mathf.RoundToInt(rawDamage * OffensiveFactor));
                 damage.TryGetValue(impact.Target, out int previous);
                 damage[impact.Target] = previous + amount;
                 if (amount > 0 && source.HealOnHit > 0)
                 {
                     healing.TryGetValue(impact.Source.Unit, out int heal);
-                    healing[impact.Source.Unit] = heal + source.HealOnHit;
+                    healing[impact.Source.Unit] = heal + Mathf.RoundToInt(source.HealOnHit * DefensiveFactor);
                 }
                 resolved.Add(impact);
                 amounts.Add(amount);
@@ -471,12 +542,19 @@ namespace MonsterPouch.Gameplay.Match
             foreach (KeyValuePair<BattleUnit, int> hit in damage)
                 if (hit.Key.ApplyDamage(hit.Value) > 0) lastChangeTick = tick;
             foreach (KeyValuePair<BattleUnit, int> heal in healing)
-                { int restored=heal.Key.Heal(heal.Value);if(restored>0){lastChangeTick=tick;Healed?.Invoke(heal.Key,restored);} }
+                { int restored=heal.Key.Heal(heal.Value);if(restored>0){lastChangeTick=tick;Healed?.Invoke(heal.Key,restored);AlveyrHealed(Clock(heal.Key));} }
             for (int i = 0; i < resolved.Count; i++)
             {
                 PublishImpactPresentation(resolved[i].Source.Unit, resolved[i].Target, amounts[i], "basic");
                 if (lethal[i]) LethalImpacted?.Invoke(resolved[i].Source.Unit, resolved[i].Target);
             }
+        }
+
+        private void ResolveImpacts()
+        {
+            if (pending.Count != 0) ApplyPendingImpacts();
+
+            // Units may also die outside the impact queue.
             for (int i = 0; i < actors.Count; i++)
             {
                 BattleUnit unit = actors[i].Unit;
@@ -485,6 +563,7 @@ namespace MonsterPouch.Gameplay.Match
                 actors[i].LastCell = unit.CurrentCell;
                 // Pursuers are interrupted by ReleaseDefeatedTargets after all deaths
                 // and revivals are resolved, even if their old windup was very long.
+                if(TryBeginRuleRevival(actors[i]))continue;
                 if (actors[i].RevivesUsed < unit.BaseStats.RevivesPerCombat)
                 {
                     actors[i].RevivesUsed++;
@@ -523,7 +602,7 @@ namespace MonsterPouch.Gameplay.Match
                 if (unit == null || (!unit.IsAlive && !unit.IsReviving)) continue;
                 awaitingRevival |= unit.IsReviving;
                 // Only deployed and combat-only summoned units participate; never economy storage.
-                if (unit.Side == BoardSide.Blue) blueAlive = true;
+                if (unit.RoundSide == BoardSide.Blue) blueAlive = true;
                 else redAlive = true;
             }
             if (blueAlive && redAlive) return false;
@@ -541,7 +620,7 @@ namespace MonsterPouch.Gameplay.Match
         {
             // Includes dead units and summons: no late damage/healing may change the board.
             foreach (var actor in actors)
-                if (actor.Unit != null) actor.Unit.IsRoundFrozen = true;
+                if (actor.Unit != null) {actor.Unit.IsRoundFrozen = true;actor.Unit.EndPush();}
             if (HealthSummary == null)
                 HealthSummary = new RoundHealthSummary(actors.ConvertAll(actor => actor.Unit));
         }
@@ -549,6 +628,8 @@ namespace MonsterPouch.Gameplay.Match
         private void Finish(BoardSide? winner, string reason)
         {
             FreezeRoundHealth();
+            ClearTemporaryAllyEffects();
+            if(documentedCombat)FinishWhelpFieldRewards();
             if (documentedCombat) EndDocumentedCombat();
             Winner = winner;
             Reason = reason;
@@ -589,7 +670,7 @@ namespace MonsterPouch.Gameplay.Match
             {
                 ActorClock clock = actors[i];
                 if (clock.Unit == null || !clock.Unit.IsReviving || tick < clock.ReviveDueTick) continue;
-                clock.Unit.CompleteRevival(documentedCombat && clock.RevivesUsed > 1 ? V(clock,"anuik-second-revive","healthPercent",25)/100f : -1);
+                clock.Unit.CompleteRevival(ConsumeRuleRevivalFraction(clock,documentedCombat && IsAnikuClone(clock)?1f:documentedCombat && Has(clock,"anuik-second-revive") ? V(clock,"anuik-second-revive","healthPercent",50)/100f : -1));
                 clock.LockedTarget = null;
                 clock.NextAttack = clock.NextMove = tick + 1;
                 lastChangeTick = tick;
@@ -677,7 +758,7 @@ namespace MonsterPouch.Gameplay.Match
         {
             if (actor != null && actor.AttackWindupOverride >= 0) return actor.AttackWindupOverride;
             if (IsInstantRay(actor)) return 0;
-            return actor == null ? TickDuration : ToTicks(actor.BaseStats.AttackWindup) * TickDuration;
+            return actor == null ? TickDuration : ToTicks(actor.BaseStats.AttackWindup / Mathf.Max(.05f, actor.AttackPhaseSpeed)) * TickDuration;
         }
 
         public static float GetProjectileTravelTime(BattleUnit actor, BattleUnit target)

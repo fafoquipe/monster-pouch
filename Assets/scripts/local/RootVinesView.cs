@@ -11,6 +11,7 @@ namespace MonsterPouch.Local
         Sprite[] backFrames, frontFrames;
         int generation = int.MinValue, highestGrowthFrame = -1;
         bool shown;
+        Material spriteMaterial;
         const float GrowSeconds = .24f;
 
         public bool IsShown => shown;
@@ -22,6 +23,11 @@ namespace MonsterPouch.Local
             backFrames = behind; frontFrames = inFront;
             if (back == null) back = CreateLayer("Root vines - back");
             if (front == null) front = CreateLayer("Root vines - front");
+            // Share the same unlit asset as the board areas. Default URP sprite
+            // renderers require scene lights and turn this colored art black.
+            if (spriteMaterial == null)
+                spriteMaterial = Resources.Load<Material>("MonsterPouch/UnitSpriteMaterial");
+            back.sharedMaterial = front.sharedMaterial = spriteMaterial;
         }
 
         SpriteRenderer CreateLayer(string label)
@@ -65,7 +71,7 @@ namespace MonsterPouch.Local
 
         bool Ready()
         {
-            if (back == null || front == null || backFrames == null || frontFrames == null ||
+            if (spriteMaterial == null || back == null || front == null || backFrames == null || frontFrames == null ||
                 backFrames.Length == 0 || backFrames.Length != frontFrames.Length) return false;
             for (int i = 0; i < backFrames.Length; i++)
                 if (backFrames[i] == null || frontFrames[i] == null) return false;

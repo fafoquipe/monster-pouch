@@ -10,32 +10,38 @@ namespace MonsterPouch.Gameplay.Match
         public BattleUnit Unit { get; }
         public BoardCell Origin { get; }
         public BoardCell Destination { get; }
-        public int ArrivalTick { get; }
+        public int ArrivalTick { get; private set; }
+        internal void RetimeArrival(int arrivalTick){ArrivalTick=arrivalTick;}
         public bool Arrived { get; private set; }
+        private readonly bool undergroundTransit;
         private readonly int resetVersion;
 
-        public CombatMovementStep(BattleUnit unit, int arrivalTick)
+        public CombatMovementStep(BattleUnit unit, int arrivalTick, BoardCell destination=null, bool underground=false)
         {
             Unit = unit;
             Origin = unit.CurrentCell;
-            Destination = unit.ReservedCell;
+            Destination = destination??unit.ReservedCell;
+            undergroundTransit=underground;
             ArrivalTick = arrivalTick;
             resetVersion = unit.CombatResetVersion;
         }
 
         public bool IsValid(BoardManager board) =>
             Unit != null && Unit.IsAlive && Unit.isActiveAndEnabled && !Unit.IsReviving &&
+            !Unit.IsStunned && !Unit.IsRooted &&
             Unit.CombatResetVersion == resetVersion && board.IsManagedCell(Origin) &&
             board.IsManagedCell(Destination) && ReferenceEquals(Unit.CurrentCell, Origin) &&
-            ReferenceEquals(Origin.OccupiedBy, Unit) && ReferenceEquals(Unit.ReservedCell, Destination) &&
-            ReferenceEquals(Destination.ReservedBy, Unit);
+            (undergroundTransit ? Unit.IsUnderground :
+                ReferenceEquals(Origin.OccupiedBy, Unit) && ReferenceEquals(Unit.ReservedCell, Destination) &&
+                ReferenceEquals(Destination.ReservedBy, Unit));
 
         // Returns true when the step has ended, either by arrival or cancellation.
         public bool Advance(BoardManager board, int tick)
         {
             if (!IsValid(board)) { Cancel(board); return true; }
             if (tick < ArrivalTick) return false;
-            Arrived = board.ConfirmMove(Unit);
+            if(undergroundTransit){Unit.SetCurrentCell(Destination);Arrived=true;}
+            else Arrived = board.ConfirmMove(Unit);
             if (!Arrived) Cancel(board);
             return true;
         }

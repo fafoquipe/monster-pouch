@@ -100,19 +100,26 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
         }
 
         [Test]
-        public void AcquisitionPrefersCrossBeforeDiagonalButKeepsAnInRangeLock()
+        public void AcquisitionPrefersNearestAndKeepsAValidStartedBasic()
         {
             var actor=Unit("actor",2,5,new UnitStats(1000,1,3,.4f,.1f),BoardSide.Blue);
             var diagonal=Unit("a-diagonal",3,4);var cross=Unit("z-cross",2,4);
             var sim=Begin(actor,diagonal,cross);sim.Step(.1f);OnlyAttacks(cross,1);
             Move(cross,2,2);Move(diagonal,2,6);attacks.Clear();sim.Step(1);
             OnlyAttacks(cross);
+            Assert.IsTrue(cross.IsAlive);
+            Assert.IsTrue(CombatTargetSelector.IsInAttackRange(actor.BaseStats, actor.CurrentCell, cross.CurrentCell),
+                "The original opponent stays valid; proximity alone cannot steal a started basic.");
+            Assert.AreEqual(1000, diagonal.CurrentHealth);
+            Move(cross,5,0); attacks.Clear(); sim.Step(3f);
+            OnlyAttacks(diagonal);
+            Assert.Less(diagonal.CurrentHealth,1000);
         }
 
         [Test]
-        public void LowestHealthPolicy_OnlyAppliesWhenAcquiringAnOpponent()
+        public void LowerHealthCannotOverrideTheNearestLivingBasicTarget()
         {
-            var actor = Unit("atori", 2, 8, new UnitStats(1000, 1, 9, .4f,
+            var actor = Unit("ordinary", 2, 8, new UnitStats(1000, 1, 9, .4f,
                 targetPolicy: TargetPolicy.LowestHealth), BoardSide.Blue);
             var original = Unit("original", 2, 4, new UnitStats(50, 0, 9, 100));
             var intruder = Unit("intruder", 5, 0, new UnitStats(100, 0, 9, 100));
@@ -125,18 +132,30 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
         }
 
         [Test]
-        public void NewlySummonedLowHealthDummy_DoesNotStealTheKayonLock()
+        public void NewlySummonedNearerDummyWaitsUntilTheKayonCommitmentIsInvalid()
         {
             var actor = Unit("actor", 2, 8, new UnitStats(1000, 1, 3, .4f,
                 targetPolicy: TargetPolicy.LowestHealth), BoardSide.Blue);
             var kayon = Unit("kayon", 2, 5, new UnitStats(1000, 0, 9, 100,
                 summonInterval: .4f, maxLivingSummons: 1));
             var sim = Begin(actor, kayon);
-            int summons = 0;
-            sim.Summoned += (unit, definition) => summons++;
-            sim.Step(2f);
-            Assert.Greater(summons, 0);
+            BattleUnit dummy = null;
+            sim.Summoned += (unit, definition) => { dummy = unit; unit.IsPassiveTrainingTarget = true; };
+            sim.Step(.1f);
+            OnlyAttacks(kayon, 1);
+            sim.Step(.3f);
+            Assert.IsNotNull(dummy, "Exercise a real Kayon summon.");
+            Assert.Less(CombatTargetSelector.DistanceSquared(actor.CurrentCell, dummy.CurrentCell),
+                CombatTargetSelector.DistanceSquared(actor.CurrentCell, kayon.CurrentCell));
+            attacks.Clear();
+            sim.Step(1.2f);
             OnlyAttacks(kayon);
+            Assert.IsTrue(kayon.IsAlive);
+            Assert.AreSame(kayon, sim.CurrentTarget(actor));
+            Assert.AreEqual(dummy.BaseStats.MaxHealth, dummy.CurrentHealth);
+            attacks.Clear(); kayon.ApplyDamage(kayon.CurrentHealth); sim.Step(3f);
+            OnlyAttacks(dummy);
+            Assert.AreSame(dummy, sim.CurrentTarget(actor));
         }
 
         [Test]
@@ -197,7 +216,7 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
         }
 
         [Test]
-        public void AnuikRevival_ReleasesAttackersAndDoesNotStealTheirNewTargetOnReturn()
+        public void AnuikRevival_ReleasesAttackersButCannotStealAReplacementCommitment()
         {
             var actor = Unit("actor", 2, 8, new UnitStats(1000, 1, 9, .3f,
                 iqSpeed: 10, targetPolicy: TargetPolicy.LowestHealth), BoardSide.Blue);
@@ -216,8 +235,14 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             sim.Step(.7f);
             Assert.IsTrue(anuik.IsAlive);
             Assert.IsFalse(anuik.IsReviving);
-            for (int i = 1; i < attacks.Count; i++) Assert.AreSame(intruder, attacks[i]);
-            Assert.Less(intruder.CurrentHealth, 40);
+            Assert.Less(intruder.CurrentHealth, 40, "The replacement is attacked while Anuik is reviving.");
+            Assert.AreSame(intruder, sim.CurrentTarget(actor), "Revival cannot steal the valid replacement commitment.");
+            Assert.AreSame(intruder, attacks[attacks.Count - 1]);
+            Assert.AreEqual(25, anuik.CurrentHealth);
+            attacks.Clear(); intruder.ApplyDamage(intruder.CurrentHealth);
+            for(int i=0;i<20 && anuik.CurrentHealth==25;i++)sim.Step(.1f);
+            Assert.Less(anuik.CurrentHealth, 25, "Invalidating the replacement permits a fresh attack on the revived opponent.");
+            sim.Step(.6f); OnlyAttacks(anuik);
         }
 
         [Test]
@@ -249,6 +274,10 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             OnlyAttacks(original, 1);
             anuik.ApplyDamage(50);
             next.ApplyDamage(99);
+            Move(next, 3, 8);
+            Assert.Less(CombatTargetSelector.DistanceSquared(anuik.CurrentCell, next.CurrentCell),
+                CombatTargetSelector.DistanceSquared(anuik.CurrentCell, original.CurrentCell),
+                "The new target must win by distance, rather than health alone.");
             sim.Step(.1f);
             Assert.IsTrue(anuik.IsReviving);
             sim.Step(1f);

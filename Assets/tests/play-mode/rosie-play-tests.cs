@@ -56,7 +56,7 @@ public sealed class RosiePlayTests
         ui.CanvasRoot.GetComponentsInChildren<Button>().First(b => b.name == "ability-2").onClick.Invoke(); yield return null;
         string expected=GameText.AbilityDescription(rosie.Tricks[2],rosie);
         Assert.IsNotEmpty(expected);StringAssert.DoesNotContain("{",expected);
-        Assert.IsTrue(ui.CanvasRoot.GetComponentsInChildren<Text>().Any(t=>t.text==expected),
+        Assert.IsTrue(ui.CanvasRoot.GetComponentsInChildren<Text>().Any(t=>PlayerDescriptionFormatter.WithoutMarkup(t.text)==expected),
             "The card must show the current configured description, without restoring an older duration or bonus.");
         Capture("rosie-collection"); yield return null; yield return null;
     }

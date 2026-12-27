@@ -35,89 +35,44 @@ public sealed class LobbyViewRefreshTests
         var clip=Asymmetric();clip.idleAnchor=null;
         Assert.AreEqual(new Vector2(150,0),LobbyViewLayout.SourceAnchor(clip));
     }
-    [Serializable] sealed class Manifest { public LobbyFrameClip[] clips; }
-    [Test] public void All43MenuStillsLoadTheirOwnTexturesAndRegisteredAnchors()
+    [Test] public void All45MenuFiguresUseCurrentArtworkInEveryContext()
     {
-        var json=Resources.Load<TextAsset>("MonsterPouch/UI/LobbyViews/clips");Assert.IsNotNull(json);
-        var clips=JsonUtility.FromJson<Manifest>(json.text).clips;Assert.AreEqual(43,clips.Length);
-        CollectionAssert.DoesNotContain(clips.Select(c=>c.id).ToArray(),"tauris");
-        Assert.AreEqual(43,clips.Select(c=>c.id).Distinct().Count());
-        var expectedIds="aky,alboguera,alveyr,antidota,anuik,arboreo,atong,atori,blotan,bugaloo,bugui,cael,canonero-del-orvek,dagata,drayven,flo,gochan,golem-tectonico,guarda-veterano,hymay,jabalinero,jazar,kayon,kazuru,korran,la-minera,legionario,maestro-de-las-mareas,martio,palista,pokrak,popow,protectora-del-mausoleo,rosie,sepora,serya,stein,suki,titanica,tokoro,trimol,tsu,zephalontropo".Split(',');
-        CollectionAssert.AreEquivalent(expectedIds,clips.Select(c=>c.id).ToArray());
-        var go=new GameObject("Lobby still acceptance",typeof(RectTransform),typeof(CanvasRenderer));
+        var characters=Resources.LoadAll<CharacterDefinition>("MonsterPouch/Characters");Assert.AreEqual(45,characters.Length);
+        var go=new GameObject("Current menu acceptance",typeof(RectTransform),typeof(CanvasRenderer));
         try
         {
             var graphic=go.AddComponent<LobbyFrameGraphic>();graphic.rectTransform.sizeDelta=new Vector2(200,230);
-            foreach(var clip in clips)
+            foreach(var character in characters)
+            foreach(LobbyArtworkContext context in Enum.GetValues(typeof(LobbyArtworkContext)))
             {
-                var character=Resources.Load<CharacterDefinition>("MonsterPouch/Characters/"+clip.id+"/Character");Assert.IsNotNull(character,clip.id);
-                var texture=Resources.Load<Texture2D>("MonsterPouch/UI/LobbyViews/"+clip.id);Assert.IsNotNull(texture,clip.id);
-                Assert.AreEqual(FilterMode.Point,texture.filterMode,clip.id);Assert.AreEqual(1,texture.mipmapCount,clip.id);
-                foreach(var context in new[]{LobbyArtworkContext.Standard,LobbyArtworkContext.BattleHome})
+                Assert.IsTrue(graphic.Configure(character.Id,true,context,true),character.Id);
+                Assert.AreSame(PlayableMenuIdle.FigureSprite(character.Id,character.Visuals),graphic.CurrentSprite,character.Id);
+                Assert.IsFalse(graphic.UsesLobbyView);Assert.IsFalse(graphic.HasAuthoredFrames);
+                Assert.Greater(graphic.BodyHeight,0);Assert.Greater(graphic.BodyWidth,0);
+                Assert.That(graphic.BodyHeight,Is.LessThanOrEqualTo(230),character.Id);
+                Assert.AreEqual(character.Id,graphic.UnitId);
+            }
+            Assert.IsFalse(graphic.Configure("__removed_character__",true,LobbyArtworkContext.BattleHome,true));
+            Assert.IsNull(graphic.CurrentSprite,"An invalid ID must clear the previous figure.");Assert.IsNull(graphic.UnitId);
+        }
+        finally{Object.DestroyImmediate(go);}
+    }
+    [Test] public void ReconfigurationKeepsCurrentSpriteAndAnchorsWithoutLegacyAtlases()
+    {
+        var go=new GameObject("Current reconfiguration",typeof(RectTransform),typeof(CanvasRenderer));
+        try
+        {
+            var graphic=go.AddComponent<LobbyFrameGraphic>();
+            foreach(string id in new[]{"tauris","aky","anuik"})
+            {
+                Assert.IsTrue(graphic.Configure(id));var sprite=graphic.CurrentSprite;var anchor=graphic.IdleSourceAnchor;
+                foreach(bool authored in new[]{false,true})foreach(bool legacyFlag in new[]{false,true})
                 {
-                    Assert.IsTrue(graphic.Configure(clip.id,false,context,useLobbyView:true),clip.id);
-                    Assert.IsTrue(graphic.UsesLobbyView,clip.id);Assert.IsFalse(graphic.HasAuthoredFrames,clip.id);
-                    Assert.AreSame(texture,graphic.CurrentSprite.texture,clip.id);
-                    Assert.AreEqual(LobbyViewLayout.SourceAnchor(clip),graphic.IdleSourceAnchor,clip.id);
-                    Assert.AreEqual(context==LobbyArtworkContext.BattleHome?character.Visuals.GetLobbyScale():character.Visuals.GetBriefScale(),graphic.ContextScale,clip.id);
+                    Assert.IsTrue(graphic.Configure(id,authored,LobbyArtworkContext.Standard,legacyFlag));
+                    Assert.AreSame(sprite,graphic.CurrentSprite);Assert.AreEqual(anchor,graphic.IdleSourceAnchor);
+                    Assert.IsFalse(graphic.UsesLobbyView);Assert.IsFalse(graphic.HasAuthoredFrames);Assert.IsTrue(graphic.IsAtRest);
                 }
             }
-        }
-        finally{Object.DestroyImmediate(go);}
-    }
-    // Partial delivery: Tauruk has no new still. Both menu contexts must keep
-    // the exact existing idle object, texture, anchor and human scale.
-    [TestCase(LobbyArtworkContext.Standard)]
-    [TestCase(LobbyArtworkContext.BattleHome)]
-    public void TaurisKeepsExistingIdleWhenNewMenuStillsAreEnabled(LobbyArtworkContext context)
-    {
-        Assert.IsNull(Resources.Load<Texture2D>("MonsterPouch/UI/LobbyViews/tauris"));
-        var go=new GameObject("Tauruk existing fallback",typeof(RectTransform),typeof(CanvasRenderer));
-        try
-        {
-            var graphic=go.AddComponent<LobbyFrameGraphic>();
-            Assert.IsTrue(graphic.Configure("tauris",false,context));
-            var clip=graphic.SourceClip;var sprite=graphic.CurrentSprite;
-            var anchor=graphic.IdleSourceAnchor;float scale=graphic.ContextScale;
-            Assert.IsNotNull(sprite);Assert.IsFalse(graphic.UsesLobbyView);
-            // Reuse the same component after a different character's new still.
-            Assert.IsTrue(graphic.Configure("aky",false,context,useLobbyView:true));
-            Assert.IsTrue(graphic.UsesLobbyView);Assert.AreNotSame(sprite,graphic.CurrentSprite);
-            Assert.IsTrue(graphic.Configure("tauris",false,context,useLobbyView:true));
-            Assert.IsFalse(graphic.UsesLobbyView);Assert.IsFalse(graphic.HasAuthoredFrames);
-            Assert.AreSame(clip,graphic.SourceClip);Assert.AreSame(sprite,graphic.CurrentSprite);
-            Assert.AreEqual(anchor,graphic.IdleSourceAnchor);Assert.AreEqual(scale,graphic.ContextScale);
-            Assert.IsTrue(graphic.IsAtRest);
-        }
-        finally{Object.DestroyImmediate(go);}
-    }
-    [Test] public void NonMenuOptOutKeepsExistingIdleAfterNewMenuViewLoads()
-    {
-        var go=new GameObject("Original non-menu art",typeof(RectTransform),typeof(CanvasRenderer));
-        try
-        {
-            var graphic=go.AddComponent<LobbyFrameGraphic>();
-            Assert.IsTrue(graphic.Configure("aky",false,LobbyArtworkContext.Standard));
-            var clip=graphic.SourceClip;var sprite=graphic.CurrentSprite;
-            Assert.IsTrue(graphic.Configure("aky",false,LobbyArtworkContext.Standard,useLobbyView:true));
-            Assert.IsTrue(graphic.UsesLobbyView);Assert.AreNotSame(sprite,graphic.CurrentSprite);
-            Assert.IsTrue(graphic.Configure("aky",false,LobbyArtworkContext.Standard,useLobbyView:false));
-            Assert.IsFalse(graphic.UsesLobbyView);Assert.AreSame(clip,graphic.SourceClip);
-            Assert.AreSame(sprite,graphic.CurrentSprite);
-        }
-        finally{Object.DestroyImmediate(go);}
-    }
-    [Test] public void AuthoredStandardAnimationKeepsItsOriginalIdleAndAtlas()
-    {
-        var go=new GameObject("Original gesture acceptance",typeof(RectTransform),typeof(CanvasRenderer));
-        try
-        {
-            var graphic=go.AddComponent<LobbyFrameGraphic>();
-            Assert.IsTrue(graphic.Configure("aky",true,LobbyArtworkContext.Standard));
-            var clip=graphic.SourceClip;var sprite=graphic.CurrentSprite;int poses=graphic.PoseCount;
-            Assert.IsTrue(graphic.Configure("aky",true,LobbyArtworkContext.Standard,useLobbyView:true));
-            Assert.IsFalse(graphic.UsesLobbyView);Assert.AreSame(clip,graphic.SourceClip);
-            Assert.AreSame(sprite,graphic.CurrentSprite);Assert.AreEqual(poses,graphic.PoseCount);
         }
         finally{Object.DestroyImmediate(go);}
     }

@@ -37,39 +37,50 @@ namespace MonsterPouch.Local
             }
             var ball = Box("gum-ball", root, Vector2.one * (buff.HasValue ? 23 : 29), Color.white);
             ball.sprite = GumSprite(buff, false);
-            Vector3 start = source.transform.position + Vector3.up * .5f;
+            Vector3 start = new ProjectileVisualTarget(source,Vector3.up*.5f).Sample();
+            var endpoint=ProjectileVisualTarget.Center(target);
             float elapsed = 0;
             duration = Mathf.Max(.1f, duration);
-            while (root != null && elapsed < duration && Current(simulation) && target != null &&
-                target.IsAlive && !target.IsReviving)
+            var heading=new ProjectileFlightHeading();
+            Vector2 FlightPoint(float phase,Vector3 end)=>Point(Vector3.Lerp(start,end,phase))+Vector2.up*Mathf.Sin(phase*Mathf.PI)*(buff.HasValue?25:11);
+            while (root != null && elapsed < duration && Current(simulation) && endpoint.IsCurrent)
             {
                 elapsed += EffectDelta;
                 float t = Mathf.Clamp01(elapsed / duration);
-                Vector2 from = Point(start), to = Point(target.transform.position + Vector3.up * .5f);
+                Vector3 end = endpoint.Sample();
+                Vector3 position = Vector3.Lerp(start, end, t);
                 Vector2 arc = Vector2.up * Mathf.Sin(t * Mathf.PI) * (buff.HasValue ? 25 : 11);
-                Vector2 head = Vector2.Lerp(from, to, t) + arc;
+                Vector2 head = Point(position) + arc;
                 root.anchoredPosition = Round(head);
-                var pose=ProjectileFlightRendering.Gum(ball.sprite,buff.HasValue,t);pose.Apply(ball);
-                float sizeRatio = SizeProjectile(ball, source, pose.Size, buff.HasValue ? ProjectileVisualSource.Upgrade3 : ProjectileVisualSource.Ability, buff.HasValue ? buff.Value.ToString().ToLowerInvariant() : "flight");
+                ball.sprite=GumSprite(buff,false);
+                var pose=ProjectileFlightRendering.Gum(ball.sprite,buff.HasValue,ProjectileAnimationTime(source,t,buff.HasValue?ProjectileVisualSource.Upgrade3:ProjectileVisualSource.Ability,buff.HasValue?buff.Value.ToString().ToLowerInvariant():"flight"));
+                pose.Rotation=heading.Sample(head,heading.HasSample ? Vector2.zero : FlightPoint(Mathf.Min(1,t+.001f),end)-FlightPoint(Mathf.Max(0,t-.001f),end));pose.Apply(ball);
+                float sizeRatio = SizeProjectile(ball, source, pose.Size, position, buff.HasValue ? ProjectileVisualSource.Upgrade3 : ProjectileVisualSource.Ability, buff.HasValue ? buff.Value.ToString().ToLowerInvariant() : "flight");
+                    if(!buff.HasValue)OwnAttackFxRuntime.ApplyBound(ball,"tsu","passive","flight",heading.Direction,t,ProjectileVisualSizing.Resolve(projectileVisuals,source,ProjectileVisualSource.Ability),source:source);
+                if(buff.HasValue)AttackSpeedAuraBinding.Sample(ball,source,heading.Direction,t);
                 for (int i = 0; i < trail.Length; i++)
                 {
                     ProjectileFlightRendering.GumTrail(trail[i].sprite,buff,i,sizeRatio).Apply(trail[i]);
                     float tail = Mathf.Max(0, t - (i + 1) * .055f);
-                    Vector2 p = Vector2.Lerp(from, to, tail) + Vector2.up * Mathf.Sin(tail * Mathf.PI) * (buff.HasValue ? 25 : 11);
+                    Vector2 p = Point(Vector3.Lerp(start, end, tail)) + Vector2.up * Mathf.Sin(tail * Mathf.PI) * (buff.HasValue ? 25 : 11);
                     trail[i].rectTransform.anchoredPosition = Round(p - head);
                 }
                 yield return null;
             }
             if (root != null && target != null && target.IsAlive && !target.IsReviving && Current(simulation))
             {
+                AttackSpeedAuraBinding.Clear(ball);
+                ball.rectTransform.localRotation=Quaternion.identity;
                 ball.rectTransform.sizeDelta = Vector2.one * (buff.HasValue ? 23 : 29); // Restore the independent impact visual.
                 for (int i = 0; i < trail.Length; i++) trail[i].enabled = false;
-                Vector3 contact = target.transform.position + Vector3.up * (buff.HasValue ? .5f : .08f);
+                var landing=ProjectileVisualTarget.Center(target);
+                Vector3 contact = landing.Sample();
                 elapsed = 0;
                 while (root != null && elapsed < .18f && Current(simulation))
                 {
                     elapsed += EffectDelta;
                     float t = Mathf.Clamp01(elapsed / .18f);
+                    contact=landing.Sample();
                     root.anchoredPosition = Round(Point(contact));
                     ball.rectTransform.localScale = buff.HasValue ? Vector3.one * (1 + t * .55f) : new Vector3(1 + t * 1.4f, 1 - t * .6f, 1);
                     ball.color = Alpha(Color.white, 1 - t);
@@ -94,7 +105,9 @@ namespace MonsterPouch.Local
                         tile.sprite = GumSprite(null, true); tile.sortingOrder = 21;
                         gumTiles[unit] = tile; areaFloors.Add(tile.gameObject);
                     }
-                    tile.transform.position = match.Mapper.GetWorldPosition(unit.CurrentCell);
+                    var view=unit.GetComponent<MonsterPouch.Gameplay.Presentation.UnitPresentation>();
+                    if(view!=null&&view.TryGetPresentationAnchors(out var anchors)&&anchors.UnitResetVersion==unit.CombatResetVersion)
+                        tile.transform.position=anchors.GroundWorldPosition;
                     tile.transform.localScale = new Vector3(Mathf.Abs(match.Mapper.CellSize.x), Mathf.Abs(match.Mapper.CellSize.y), 1);
                     tile.color = new Color(1, 1, 1, .83f);
                 }
@@ -113,6 +126,11 @@ namespace MonsterPouch.Local
             gumTiles.Clear(); wantedGum.Clear(); gumRemoval.Clear();
         }
 
-        Sprite GumSprite(GumBuff? buff, bool floor) => ProjectileProceduralArt.Gum(buff, floor, pixels);
+        Sprite GumSprite(GumBuff? buff, bool floor)
+        {
+            if(!floor)return ProjectileProceduralArt.Gum(buff,false,pixels);
+            string layer=floor?"impact":buff==GumBuff.Speed?"speed":buff==GumBuff.Shield?"shield":buff==GumBuff.Damage?"damage":"flight";
+            return SmoothAttackFxRuntime.Sprite("tsu",layer);
+        }
     }
 }

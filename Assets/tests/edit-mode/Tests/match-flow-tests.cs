@@ -28,6 +28,7 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             mapper.Configure(board, root.transform, new Vector2(0.26f, -0.18f), new Vector2(-0.65f, 0.81f));
             match = root.AddComponent<MatchController>();
             match.Configure(config, board, mapper);
+            match.CurrentLocalTrophies = () => 1500; // Synthetic historical catalogue includes Aireola pieces.
         }
 
         [TearDown]
@@ -249,8 +250,10 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             Assert.AreEqual(UnitLocation.Bench, whelp.Location);
             Assert.AreEqual(-1, whelp.BriefSlot);
             Assert.AreEqual(1, whelp.Copies);
-            Assert.AreEqual(price, whelp.Paid);
-            Assert.AreEqual(balance - price, match.Player.Coins);
+            Assert.AreEqual(0, whelp.Paid, "A bank reservation is unpaid until deployment.");
+            Assert.AreEqual(price, whelp.BankReservedCost);
+            Assert.AreEqual(price, match.Player.GetDeploymentCost(whelp));
+            Assert.AreEqual(balance, match.Player.Coins);
             Assert.IsNull(match.Player.Offers[0]);
             Assert.IsFalse(match.Actors.ContainsKey(whelp));
             AssertPurchaseRejectedWithoutChanges(0, offer.Token, null, true);
@@ -259,6 +262,10 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             Assert.AreEqual(3, match.Player.RemainingCopies(offer.UnitId));
             BoardCell field = match.Board.GetCell(1, 7);
             Assert.IsTrue(match.Place(offer.UnitId, field));
+            Assert.AreEqual(price, whelp.Paid);
+            Assert.AreEqual(0, whelp.BankReservedCost);
+            Assert.AreEqual(balance - price, match.Player.Coins, "Deployment charges the reserved cost exactly once.");
+            Assert.IsTrue(match.Player.Offers.All(candidate => candidate == null), "Leaving the bank does not auto-fill shop holes.");
             Assert.IsTrue(match.Reroll(match.Player.OfferVersion));
             Assert.IsTrue(match.Player.Offers.Any(candidate => candidate != null && candidate.UnitId == offer.UnitId), "The type returns after leaving the Bench.");
             Assert.IsTrue(match.Actors.ContainsKey(whelp));
@@ -270,10 +277,16 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
         [Test]
         public void BuyAndPlace_FourthBankTypeRejectsWithoutBuyingAndOfferRemainsUsable()
         {
-            var definitions=new System.Collections.Generic.List<UnitDefinition>{config.Get("bugaloo"),config.Get("popow")};
-            for(int i=0;i<4;i++)definitions.Add(new UnitDefinition{Id="bank-test-"+i,BaseCost=0,
+            // Keep one real arena piece for the opponent; only the player uses the
+            // synthetic zero-cost bank catalogue. Otherwise StartMatch rejects before Player exists.
+            var definitions=new System.Collections.Generic.List<UnitDefinition>{config.Get("bugaloo"),config.Get("popow"),config.Get("bugui")};
+            var bankIds=Enumerable.Range(0,4).Select(i=>"bank-test-"+i).ToArray();
+            foreach(string id in bankIds)definitions.Add(new UnitDefinition{Id=id,BaseCost=0,
                 Tricks=new[]{new TrickDefinition(),new TrickDefinition(),new TrickDefinition()}});
-            config.Units=definitions.ToArray();StartPurchaseMatch(false);
+            config.Units=definitions.ToArray();config.RoundIncome=new[]{100};
+            Assert.IsTrue(match.StartMatch("bugaloo",bankIds,16),"The fixture needs a valid arena opponent before testing the bank.");
+            CollectionAssert.AreEquivalent(bankIds,match.Player.SelectedWhelpIds);
+            CollectionAssert.AreEquivalent(new[]{"bugui"},match.Bot.SelectedWhelpIds);
             for(int count=0;count<3;count++)
             {
                 int slot=Enumerable.Range(0,3).Where(i=>match.Player.Offers[i]!=null).DefaultIfEmpty(-1).First();
@@ -561,8 +574,8 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
         private void StartPurchaseMatch(bool onlyDummy = true)
         {
             config.RoundIncome = new[] { 100 };
-            if (onlyDummy) config.Units = new[] { config.Get("bugaloo"), config.Get("popow"), config.Get("dummy") };
-            match.StartMatch("bugaloo", 16);
+            if (onlyDummy) Assert.IsTrue(match.StartMatch("bugaloo", new[] { "dummy" }, 16));
+            else match.StartMatch("bugaloo", 16);
         }
 
         private void AssertPurchaseRejectedWithoutChanges(int slot, long token, BoardCell destination, bool bench = false)
@@ -630,8 +643,8 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
 
         private void FinishCurrentCombat()
         {
-            for (int tick = 0; tick < 405 && match.Phase == MatchPhase.Combat; tick++) match.Advance(0.1f);
-            Assert.AreNotEqual(MatchPhase.Combat, match.Phase, "Combat did not finish within the configured 40 seconds.");
+            for (int tick = 0; tick < 605 && match.Phase == MatchPhase.Combat; tick++) match.Advance(0.1f);
+            Assert.AreNotEqual(MatchPhase.Combat, match.Phase, "Combat did not finish within the configured 60 seconds.");
         }
 
         private void AssertActorInvariants()

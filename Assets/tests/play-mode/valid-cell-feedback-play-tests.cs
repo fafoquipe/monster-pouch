@@ -27,6 +27,7 @@ public sealed class ValidCellFeedbackPlayTests
 
     [UnitySetUp] public IEnumerator Setup()
     {
+        yield return FeedbackTestSession.RetireReaders();
         directory = Path.Combine(Path.GetTempPath(), "MonsterPouchValidCellFeedbackTests", Guid.NewGuid().ToString("N"));
         previousDirectories = Overrides.Select(p => (string)p.GetValue(null)).ToArray();
         for (int i = 0; i < Overrides.Length; i++) Overrides[i].SetValue(null, Path.Combine(directory, "store-" + i));
@@ -56,7 +57,7 @@ public sealed class ValidCellFeedbackPlayTests
                 Match.ActionRejected -= Rejected; Match.Sound -= Sound;
                 ui.CloseModal(); Match.Menu();
             }
-            yield return null;
+            yield return FeedbackTestSession.RetireReaders();
         }
         finally
         {
@@ -138,9 +139,20 @@ public sealed class ValidCellFeedbackPlayTests
         var gesture = Find("bank-unit-rosie").GetComponent<UnitCardGesture>();
         var pointer = new PointerEventData(EventSystem.current) { position = Center((RectTransform)gesture.transform), pointerId = 71 };
         gesture.OnPointerDown(pointer);
-        pointer.position = new Vector2(-100, -100);
+        pointer.position = ScreenPoint(Match.Board.GetCell(1, 7));
+        Assert.IsTrue(ui.GameCamera.pixelRect.Contains(pointer.position));
         gesture.OnDrag(pointer);
-        Assert.IsNotNull(Find("Dragged Whelp"));
+        Assert.IsNotNull(Find("Dragged Whelp"), "Dragging from the bank onto the board must show the preview.");
+        var group = Find("Bank contents").GetComponent<CanvasGroup>();
+        Assert.AreEqual(1f, group.alpha,"Inline bank places remain visible while dragging.");
+        Assert.IsTrue(group.blocksRaycasts);
+
+        pointer.position = new Vector2(-10,-10); // Outside the physical interaction area, including tall-screen UI.
+        Assert.IsFalse(ui.GameCamera.pixelRect.Contains(pointer.position));
+        gesture.OnDrag(pointer);
+        Assert.IsNull(Find("Dragged Whelp"), "Leaving the input viewport cancels the preview before release.");
+        Assert.AreEqual(1f, group.alpha);
+        Assert.IsTrue(group.blocksRaycasts);
         gesture.OnPointerUp(pointer);
         gesture.OnEndDrag(pointer);
         Assert.IsNull(Find("Dragged Whelp"));
@@ -197,4 +209,21 @@ public sealed class ValidCellFeedbackPlayTests
     RectTransform Find(string name) => ui.CanvasRoot.GetComponentsInChildren<RectTransform>().FirstOrDefault(r => r.name == name);
     static Vector2 Center(RectTransform rect)
     { Assert.IsNotNull(rect); Canvas.ForceUpdateCanvases(); return RectTransformUtility.WorldToScreenPoint(null, rect.TransformPoint(rect.rect.center)); }
+}
+
+// These fixtures own temporary guest stores. A surviving scene UI retains a reader
+// for its original directory even after the next fixture switches the static paths.
+internal static class FeedbackTestSession
+{
+    internal static IEnumerator RetireReaders()
+    {
+        var readers = Object.FindObjectsByType<LocalGameUI>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+        foreach (var reader in readers)
+        {
+            reader.gameObject.SetActive(false);
+            Object.Destroy(reader.gameObject);
+        }
+        yield return null;
+        Assert.IsTrue(readers.All(reader => reader == null), "A UI still holds its previous guest profile.");
+    }
 }

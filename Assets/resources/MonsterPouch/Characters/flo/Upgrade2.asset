@@ -13,13 +13,43 @@ MonoBehaviour:
   m_Name: Upgrade2
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: flo-full-energy
+    EffectId: floru-expanded-daisy
     Trigger: 0
     EveryAttacks: 0
     Id: flo-full-energy
-    Name: Brote Preparado
-    Description: "Empieza con la energ\xEDa al m\xE1ximo."
+    Name: "Floraci\xF3n extendida"
+    NameEs: "Floraci\xF3n extendida"
+    NameEn: Wider Bloom
+    AutoNameEs: "Floraci\xF3n extendida"
+    AutoNameEn: Wider Bloom
+    Description: "Aumenta el \xE1rea de curaci\xF3n de la margarita."
     Parameters: []
+    RangeArea:
+      Shape: 0
+      SquareSize: 0
+      DiamondRadius: 0
+      IncludeCenter: 0
+      UpWidth: 1
+      UpDepth: 0
+      RightWidth: 1
+      RightDepth: 0
+      DownWidth: 1
+      DownDepth: 0
+      LeftWidth: 1
+      LeftDepth: 0
+    Area:
+      Shape: 3
+      SquareSize: 0
+      DiamondRadius: 3
+      IncludeCenter: 1
+      UpWidth: 1
+      UpDepth: 0
+      RightWidth: 1
+      RightDepth: 0
+      DownWidth: 1
+      DownDepth: 0
+      LeftWidth: 1
+      LeftDepth: 0
     Cost: 3
     HealthBonus: 0
     DamageBonus: 0
@@ -29,6 +59,7 @@ MonoBehaviour:
     HealOnHit: 0
     BonusEveryHits: 0
     BonusDamage: 0
+  ProjectileVisuals: []
   Icon: {fileID: 0}
   Effect: {fileID: 0}
   Sound: {fileID: 0}

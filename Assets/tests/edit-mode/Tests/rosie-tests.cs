@@ -147,9 +147,12 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
         [Test] public void TenBasicAttacksChargeTwentyEnergy_AndSuperDoesNotGenerateEnergy()
         {
             var definition = DocumentedRoster.CreateRosie(); definition.AttackInterval = .3f; definition.AttackWindup = .1f; definition.AttackHold = definition.AttackRecovery = 0;
+            // Isolate ten credits from overlapping shots. Slower flights have their own coverage.
+            definition.ProjectileSpeed = 50;
             var rosie = Unit(definition, 2, 9); var enemy = Ally(2, 4, BoardSide.Red); Begin(rosie, enemy);
             int attacks = 0; bool cast = false; simulation.Attacked += (a, t, p) => { if (a == rosie) attacks++; };
             simulation.HealingRoseLaunched += f => cast = true;
+            simulation.Step(.2f); Assert.AreEqual(0, rosie.Energy, "The first shot has just launched.");
             simulation.Step(.1f); Assert.AreEqual(2, rosie.Energy);
             for (int i = 0; i < 100 && !cast; i++) simulation.Step(.1f);
             Assert.IsTrue(cast); Assert.AreEqual(10, attacks); Assert.AreEqual(0, rosie.Energy);
@@ -228,7 +231,7 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             var hymay = Unit(DocumentedRoster.CreateHymay(), 2, 3, BoardSide.Red);
             var tsu = Unit(DocumentedRoster.CreateTsu(), 5, 4, BoardSide.Red);
             Begin(rosie, ally, trapped, hymay, tsu);
-            InvokeCombat("Pull", Actor(hymay), Actor(ally)); Trap(tsu, trapped);
+            InvokeCombat("ApplyHymalSuperEffects", Actor(hymay), Actor(ally)); Trap(tsu, trapped);
             Assert.IsTrue(ally.IsBeingPulled && ally.IsStunned); Assert.IsTrue(trapped.IsRooted);
             InvokeCombat("ApplyHealingRose", Actor(rosie), Actor(ally));
             InvokeCombat("ApplyHealingRose", Actor(rosie), Actor(trapped));
@@ -253,7 +256,7 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
                 var cell = target.CurrentCell;
                 foreach(string visual in new[]{"impact","electric","popow"}) InvokeCombat("Stun", Actor(target), 20, visual);
                 GumHit(tsu, target); InvokeCombat("Radiation", Actor(jazar), Actor(target));
-                InvokeCombat("Pull", Actor(hymay), Actor(target));
+                InvokeCombat("ApplyHymalSuperEffects", Actor(hymay), Actor(target));
                 InvokeCombat("Reposition", Actor(target), board.GetCell(cell.X + 1, cell.Y), true);
                 Trap(tsu, target);
                 Assert.AreSame(cell, target.CurrentCell);

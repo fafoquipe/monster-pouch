@@ -45,16 +45,28 @@ public sealed class AbilityRecoveryPresentationPlayTests
     static void Sample(UnitPresentation view, float seconds) => Advance.Invoke(view, new object[] { seconds });
     static void Flag(BattleUnit actor, string name, bool value) => typeof(BattleUnit).GetProperty(name).SetValue(actor, value);
     static void Call(BattleUnit actor, string name, params object[] values) => typeof(BattleUnit).GetMethod(name, Hidden).Invoke(actor, values);
-    static bool IdleSprite(UnitPresentation view, UnitArt art) => art.Animation(view.Facing).Idle.Contains(view.Renderer.sprite);
+    static bool IdleSprite(UnitPresentation view, UnitArt art)
+    {
+        // The native illustrated presentation overrides directional clips for base art.
+        // Still require an actual registered idle/breath sprite in THIS render, not only a flag.
+        if (view.UsesIllustratedMotion)
+        {
+            string pose = view.IllustratedMotionPose;
+            if (pose != "idle" && pose != "breath") return false;
+            var registered = CharacterMotionCatalog.Load(art.Id)?.Sprite(pose, view.Facing);
+            return registered != null && view.Renderer.sprite == registered;
+        }
+        return art.Animation(view.Facing).Idle.Contains(view.Renderer.sprite);
+    }
 
     [UnityTest] public IEnumerator CurrentSpecialsReturnToIdleAtTheirExactEndInEveryDirection()
     {
-        string[] ids = { "bugaloo", "popow", "sepora", "tauris", "suki", "pokrak", "kazuru", "rosie", "flo", "kayon", "stein", "tokoro", "gochan", "hymay", "trimol", "blotan" };
+        string[] ids = { "bugaloo", "popow", "sepora", "tauris", "suki", "pokrak", "kazuru", "rosie", "flo", "kayon", "stein", "tokoro", "gochan", "hymay" };
         foreach (string id in ids)
         {
             var view = Create(id, out var actor, out var art);
             string artBefore = JsonUtility.ToJson(art), statsBefore = JsonUtility.ToJson(actor.BaseStats);
-            string kind = id == "trimol" ? "trimol-boulder" : id == "blotan" ? "blotan-income" : id + "-super";
+            string kind = id + "-super";
             for (int direction = 0; direction < 8; direction++)
             {
                 view.Configure(actor, null, art);
@@ -149,4 +161,29 @@ public sealed class AbilityRecoveryPresentationPlayTests
         Assert.IsTrue(guard.AttackContactReached);
         yield return null;
     }
+    [UnityTest] public IEnumerator PassiveReactionsFinishWithoutInventingASuperLifecycle()
+    {
+        foreach(string id in new[]{"trimol","blotan"})
+        {
+            var view=Create(id,out var actor,out var art);
+            string kind=id=="trimol"?"trimol-boulder":"blotan-income";
+            var profile=view.ResolveActionAnimation(kind);Assert.NotNull(profile);
+            Assert.AreSame(view.AnimationProfiles.Passive,profile,"This is a passive, never a Super.");
+            string stats=JsonUtility.ToJson(actor.BaseStats);
+            for(int direction=0;direction<8;direction++)
+            {
+                view.Configure(actor,null,art);float angle=direction*Mathf.PI/4;
+                view.Face(Mathf.RoundToInt(Mathf.Sin(angle)),-Mathf.RoundToInt(Mathf.Cos(angle)));
+                view.UseAbility(kind);Assert.IsFalse(view.IsUsingAbility);Assert.IsFalse(view.IsAttacking);
+                float duration=(float)typeof(UnitPresentation).GetField("reactionDuration",Hidden).GetValue(view);
+                Assert.Greater(duration,0);Sample(view,duration*.5f);
+                Assert.NotNull(view.Renderer.sprite);Assert.IsFalse(view.IsUsingAbility);
+                Sample(view,duration*.5f+.000001f);
+                Assert.IsTrue(IdleSprite(view,art),id+" passive must finish in the same render.");
+                Assert.IsFalse(view.IsAttacking);Assert.AreEqual(Vector3.zero,actor.transform.position);
+            }
+            Assert.AreEqual(stats,JsonUtility.ToJson(actor.BaseStats));yield return null;
+        }
+    }
+
 }

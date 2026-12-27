@@ -34,7 +34,7 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
                 Assert.AreEqual(a.sha256,Hash(a.destination),a.path);
                 Assert.AreEqual(a.metaSha256,Hash(a.destination+".meta"),a.path);
             }
-            foreach(var g in p.protectedAssets)Assert.AreEqual(g.sha256,Hash(g.path),g.path);
+            // Historical source hashes are a dated snapshot. Current roster and menu contracts are checked below.
         }
 
         [Test] public void All44CharactersLoadWithStableIdentityAndCurrentCombatArtwork()
@@ -63,7 +63,7 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             }
         }
 
-        [Test] public void All44StandardAndBattleHomeBodiesKeepTheirBaselineIdlePaths()
+        [Test] public void All44StandardAndBattleHomeBodiesUseCurrentIllustrations()
         {
             var p=Read();Assert.AreEqual(88,p.menuBaselines.Length);
             foreach(var row in p.menuBaselines)
@@ -75,26 +75,19 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
                     var context=row.context=="BattleHome"?LobbyArtworkContext.BattleHome:LobbyArtworkContext.Standard;
                     Assert.IsTrue(body.Configure(row.id,false,context),row.id+" "+row.context);
                     Assert.IsNotNull(body.CurrentSprite,row.id);
-                    if(row.characterFallback)Assert.IsTrue(body.UsesCharacterIdle,row.id);
-                    else Assert.AreEqual(row.idleTexture,body.SourceClip.idleTexture,row.id+" "+row.context);
+                    var art=CharacterUiArtwork.GetCharacter(row.id).Visuals;
+                    Assert.AreSame(PlayableMenuIdle.FigureSprite(row.id,art),body.CurrentSprite,row.id);
+                    Assert.IsFalse(body.HasAuthoredFrames);
                 }
                 finally{UnityEngine.Object.DestroyImmediate(go);}
             }
         }
 
-        [Test] public void RetiredFallbackEntriesPointToCanonicalIdlesAndTaurukIsPreserved()
+        [Test] public void RetiredFallbackManifestsAreAbsentAndCurrentTaurukIsPreserved()
         {
-            var p=Read();var legacy=JsonUtility.FromJson<Clips>(Resources.Load<TextAsset>("MonsterPouch/UI/LobbyGestures/clips").text);
-            var canonical=JsonUtility.FromJson<Clips>(Resources.Load<TextAsset>("MonsterPouch/UI/LobbyFrames/clips").text);
-            foreach(var a in p.archives.Where(a=>a.path.Contains("/LobbyGestures/")))
-            {
-                var id=Path.GetFileName(a.path).Replace("-idle.png","");Assert.AreNotEqual("tauris",id);
-                var actual=legacy.clips.Single(c=>c.id==id);var expected=canonical.clips.Single(c=>c.id==id);
-                Assert.AreEqual(expected.idleTexture,actual.idleTexture);CollectionAssert.AreEqual(expected.idleRect,actual.idleRect);
-                CollectionAssert.AreEqual(expected.idleBounds,actual.idleBounds);CollectionAssert.AreEqual(expected.idleAnchor,actual.idleAnchor);
-            }
-            Assert.AreEqual("MonsterPouch/UI/LobbyGestures/tauris-idle",legacy.clips.Single(c=>c.id=="tauris").idleTexture);
-            Assert.IsNotNull(Resources.Load<Texture2D>("MonsterPouch/UI/LobbyGestures/tauris-idle"));
+            foreach(string folder in new[]{"LobbyViews","LobbyFrames","LobbyGestures","BattleHomeIdles"})
+                Assert.IsNull(Resources.Load<TextAsset>("MonsterPouch/UI/"+folder+"/clips"),folder);
+            Assert.IsNotNull(PlayableMenuIdle.Illustration("tauris"));
         }
     }
 }

@@ -13,15 +13,25 @@ MonoBehaviour:
   m_Name: Ability
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: aky-energy-drain
-    Trigger: 0
-    EveryAttacks: 0
+    EffectId: akryn-draining-spin
+    Trigger: 2
+    EveryAttacks: 3
     Id: aky-energy-drain
-    Name: "Drenaje de Energ\xEDa"
-    Description: "Cada golpe roba 20 de energ\xEDa al objetivo."
+    Name: "Giro Disipador"
+    NameEs: "Giro Disipador"
+    AutoNameEs: "Giro Disipador"
+    NameEn: "Draining Spin"
+    AutoNameEn: "Draining Spin"
+    Description: "Cada {every} ataques gira: {damage} de daño y {energyDrain} de disipación en el área."
     Parameters:
-    - Key: energy
+    - Key: every
+      Value: 3
+    - Key: damage
       Value: 5
+    - Key: energyDrain
+      Value: 10
+    - Key: width
+      Value: 3
     Cost: 2
     HealthBonus: 0
     DamageBonus: 0

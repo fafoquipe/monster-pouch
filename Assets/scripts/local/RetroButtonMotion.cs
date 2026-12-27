@@ -13,18 +13,35 @@ namespace MonsterPouch.Local
         public static readonly Color Red = new Color(.57f,.25f,.26f);
         Button button;
         RetroButtonFace face;
+        Graphic surface;
         RetroButtonInk[] ink;
-        bool pressed, hovered, selected;
+        bool pressed, hovered, selected, lastAvailable;
+        float tapUntil, pressAmount;
+        internal bool Smooth { get; private set; }
+        internal float Press => pressAmount;
         float offset, velocity, punch;
         internal float Offset => offset;
-        internal float Scale => 1f + punch * .022f;
+        internal float Scale => Smooth ? 1f - .022f * Press : 1f + punch * .022f;
         internal bool Available => button != null && button.IsInteractable();
         internal RectTransform Bounds => (RectTransform)transform;
 
-        public static void Attach(RectTransform root, Button button, Color fill)
+        internal static RetroButtonMotion Bind(RectTransform root, Button button, Graphic surface, bool smooth = true)
         {
             var motion = root.gameObject.AddComponent<RetroButtonMotion>();
             motion.button = button;
+            motion.surface = surface;
+            motion.Smooth = smooth;
+            button.transition = Selectable.Transition.None;
+            button.targetGraphic = surface;
+            // OnEnable may already have tinted a newly added Button under the
+            // map input gate. None stops later transitions but retains that tint.
+            // The custom face owns disabled visuals and the hit gate stays intact.
+            if (surface != null) surface.CrossFadeColor(Color.white, 0f, true, true);
+            return motion;
+        }
+
+        public static void Attach(RectTransform root, Button button, Color fill, bool smooth = true)
+        {
             var hit = root.GetComponent<Image>();
             if (hit != null) { hit.color = Color.clear; hit.canvasRenderer.cullTransparentMesh = false; }
             for (int i = root.childCount - 1; i >= 0; i--)
@@ -36,25 +53,40 @@ namespace MonsterPouch.Local
             var go = new GameObject("Button face", typeof(RectTransform));
             var rt = (RectTransform)go.transform; rt.SetParent(root, false); rt.SetAsFirstSibling();
             rt.anchorMin = Vector2.zero; rt.anchorMax = Vector2.one; rt.offsetMin = rt.offsetMax = Vector2.zero;
-            motion.face = go.AddComponent<RetroButtonFace>();
-            motion.face.Owner = motion; motion.face.color = fill; motion.face.raycastTarget = false;
-            button.transition = Selectable.Transition.None;
-            button.targetGraphic = motion.face;
+            var face = go.AddComponent<RetroButtonFace>();
+            var motion = Bind(root, button, face, smooth);
+            motion.face = face;
+            face.Owner = motion; face.color = fill; face.raycastTarget = false;
         }
         void Start()
         {
             // Labels and icons may be appended after the button factory returns.
             foreach (var graphic in GetComponentsInChildren<Graphic>(true))
             {
-                if (graphic.transform == transform || graphic == face || !graphic.gameObject.activeSelf) continue;
-                var effect = graphic.GetComponent<RetroButtonInk>() ?? graphic.gameObject.AddComponent<RetroButtonInk>();
+                if (graphic.transform == transform || graphic == surface || !graphic.gameObject.activeSelf) continue;
+                if (graphic.GetComponentInParent<RetroButtonMotion>() != this) continue;
+                var effect = graphic.GetComponent<RetroButtonInk>();
+                if (effect == null) effect = graphic.gameObject.AddComponent<RetroButtonInk>();
                 effect.Owner = this;
             }
             ink = GetComponentsInChildren<RetroButtonInk>(true);
         }
         void Update()
         {
-            if (!Available) { pressed = hovered = selected = false; }
+            bool available = Available;
+            if (!available) { pressed = hovered = selected = false; tapUntil = 0; }
+            if (Smooth)
+            {
+                bool down = pressed || Time.unscaledTime < tapUntil;
+                float step = Time.unscaledDeltaTime / (down ? .095f : .16f);
+                float next = Mathf.MoveTowards(pressAmount, down ? 1f : 0f, step);
+                float lift = (hovered || selected) && available ? .65f : 0f;
+                float nextOffset = Mathf.Lerp(lift, -2.7f, Mathf.SmoothStep(0, 1, next));
+                if (next == pressAmount && nextOffset == offset && available == lastAvailable) return;
+                pressAmount = next; offset = nextOffset; lastAvailable = available;
+                Refresh();
+                return;
+            }
             float target = pressed ? -4f : hovered || selected ? 1f : 0f;
             float dt = Mathf.Min(Time.unscaledDeltaTime, .033f);
             float previous = offset, previousPunch = punch;
@@ -66,14 +98,24 @@ namespace MonsterPouch.Local
             if (face != null) { face.Disabled = !Available; face.SetVerticesDirty(); }
             if (ink != null) foreach (var effect in ink) if (effect != null) effect.Refresh();
         }
-        public void OnPointerDown(PointerEventData e) { if (Available && e.button == PointerEventData.InputButton.Left) pressed = true; }
-        public void OnPointerUp(PointerEventData e) { if (pressed && Available && e.eligibleForClick) punch = 1; pressed = false; }
+        public void OnPointerDown(PointerEventData e)
+        {
+            if (!Available || e.button != PointerEventData.InputButton.Left) return;
+            pressed = true;
+            if (Smooth) tapUntil = Time.unscaledTime + .065f;
+        }
+        public void OnPointerUp(PointerEventData e) { if (e.button != PointerEventData.InputButton.Left) return; if (pressed && Available && e.eligibleForClick) punch = 1; pressed = false; }
         public void OnPointerEnter(PointerEventData e) { if (e.pointerId < 0) hovered = true; }
-        public void OnPointerExit(PointerEventData e) { hovered = false; pressed = false; }
-        public void OnSelect(BaseEventData e) { selected = true; }
+        public void OnPointerExit(PointerEventData e) { hovered = false; pressed = false; tapUntil = 0; }
+        public void OnSelect(BaseEventData e) { selected = !Smooth || !(e is PointerEventData); }
         public void OnDeselect(BaseEventData e) { selected = false; }
-        public void OnSubmit(BaseEventData e) { if (Available) punch = 1; }
-        void ResetMotion() { pressed = hovered = selected = false; offset = velocity = punch = 0; if(face!=null)face.SetVerticesDirty(); }
+        public void OnSubmit(BaseEventData e) { if (!Available) return; if (Smooth) tapUntil = Time.unscaledTime + .10f; else punch = 1; }
+        void Refresh()
+        {
+            if (surface != null) surface.SetVerticesDirty();
+            if (ink != null) foreach (var effect in ink) if (effect != null && effect.Owner == this) effect.Refresh();
+        }
+        void ResetMotion() { pressed = hovered = selected = false; offset = velocity = punch = pressAmount = tapUntil = 0; Refresh(); }
         void OnDisable() { ResetMotion(); }
         void OnApplicationFocus(bool focused) { if (!focused) ResetMotion(); }
         internal Vector3 TransformPoint(Vector3 point)
@@ -92,6 +134,12 @@ namespace MonsterPouch.Local
         {
             vh.Clear(); if (Owner == null) return;
             Rect r = rectTransform.rect;
+            if (Owner.Smooth)
+            {
+                LobbyControlFace.Draw(vh, r, color, Color.Lerp(color, new Color32(15, 33, 48, 255), .78f),
+                    Color.Lerp(color, Color.white, .47f), Owner);
+                return;
+            }
             Color fill = Disabled ? Color.Lerp(color, new Color(.25f,.27f,.29f), .7f) : color;
             Draw(vh, new Rect(r.x, r.y-4, r.width, r.height), new Color(.10f,.12f,.14f), false);
             Draw(vh, r, new Color(.17f,.18f,.19f), true);

@@ -17,14 +17,19 @@ MonoBehaviour:
     Trigger: 0
     EveryAttacks: 0
     Id: anuik-bounce
-    Name: Ricochet Hearts
-    Description: Anuik's basic attacks ricochet once to another valid enemy for half
-      damage.
+    Name: Corazones rebote
+    NameEs: Corazones rebote
+    AutoNameEs: Corazones rebote
+    NameEn: Ricochet Hearts
+    AutoNameEn: Ricochet Hearts
+    Description: 'Cada básico rebota una vez. Daño: ×{bounceDamageMultiplier}. Alcance: {bounceRange}. Energía por rebote: {energy}.'
     Parameters:
     - Key: bounceDamageMultiplier
       Value: 0.8
     - Key: bounceRange
-      Value: 2
+      Value: 3
+    - Key: energy
+      Value: 1
     Cost: 4
     HealthBonus: 0
     DamageBonus: 0

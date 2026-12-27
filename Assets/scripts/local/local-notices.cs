@@ -8,12 +8,26 @@ namespace MonsterPouch.Local
         void SetupNotices()
         {
             Match.ActionRejected+=ShowRejectedAction;
-            online.ErrorReported+=ShowTransientNotice;
+            online.ErrorReported+=ShowOnlineNotice;
+        }
+        bool QuietLocalMatch => enteringOfflineMatch || (Match!=null && !Match.IsOnline && !Match.IsTraining &&
+            Match.Phase!=MonsterPouch.Gameplay.Match.MatchPhase.Menu);
+        void ShowOnlineNotice(string message,bool connection)
+        {
+            if(QuietLocalMatch)return;
+            if(!string.IsNullOrWhiteSpace(message)&&isActiveAndEnabled)PlaySound("UI_error");
+            if(ShowFriendlyRoomError(message))return;
+            // SetErrorStatus notifies Changed before ErrorReported. The duel
+            // panel already owns this specific failure, including its action.
+            if (duelErrorDisplayed && roomView == "duel" && modal != null &&
+                modal.gameObject.activeInHierarchy && online != null && online.StatusIsError &&
+                online.DuelState == AutomaticDuelState.Failed && message == online.Status) return;
+            ShowTransientNotice(message,connection);
         }
         void ShowRejectedAction(string message)=>ShowTransientNotice(message,false);
         void ShowTransientNotice(string message,bool connection)
         {
-            if(string.IsNullOrWhiteSpace(message)||!isActiveAndEnabled)return;
+            if(QuietLocalMatch||string.IsNullOrWhiteSpace(message)||!isActiveAndEnabled)return;
             if(errorNotice==null)
             {
                 var root=Panel(CanvasRoot,"Transient error notice",new Rect(30,330,480,172),Color.clear,false);
@@ -33,7 +47,7 @@ namespace MonsterPouch.Local
         void DisposeNotices()
         {
             if(Match!=null)Match.ActionRejected-=ShowRejectedAction;
-            if(online!=null)online.ErrorReported-=ShowTransientNotice;
+            if(online!=null)online.ErrorReported-=ShowOnlineNotice;
         }
     }
 }

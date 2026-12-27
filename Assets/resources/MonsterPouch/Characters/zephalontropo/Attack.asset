@@ -12,13 +12,57 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 511ff38c74f24bcaaebcfb1a3166968f, type: 3}
   m_Name: Attack
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAttack
+  EffectsAuthored: 0
+  BasicEffects: []
   Kind: 1
-  DisplayName: "Ataque b\xE1sico"
+  SlowPercent: 0
+  SlowDuration: 0
+  BurnDamage: 0
+  BurnDuration: 0
+  StunDuration: 0
+  EnergyDrain: 0
+  DisarmDuration: 0
+  Piercing: 0
+  AllyHeal: 0
+  TravelRange: 0
+  Width: 0
+  RangeArea:
+    Shape: 0
+    SquareSize: 0
+    DiamondRadius: 0
+    IncludeCenter: 0
+    UpWidth: 1
+    UpDepth: 0
+    RightWidth: 1
+    RightDepth: 0
+    DownWidth: 1
+    DownDepth: 0
+    LeftWidth: 1
+    LeftDepth: 0
+  ImpactArea:
+    Shape: 0
+    SquareSize: 0
+    DiamondRadius: 0
+    IncludeCenter: 0
+    UpWidth: 1
+    UpDepth: 0
+    RightWidth: 1
+    RightDepth: 0
+    DownWidth: 1
+    DownDepth: 0
+    LeftWidth: 1
+    LeftDepth: 0
+  ImpactAtCaster: 0
+  DisplayName: Disparo de Zeph
+  DisplayNameEs: Disparo de Zeph
+  DisplayNameEn: "Zeph\u2019s Shot"
+  AutoDisplayNameEs: Disparo de Zeph
+  AutoDisplayNameEn: "Zeph\u2019s Shot"
   Description: "Da\xF1o f\xEDsico: 8. Alcance: 8. Cada 1,4 s."
-  Damage: 4
-  Range: 7
-  Interval: 1.4
-  Windup: 0.3
+  Damage: 3
+  Range: 4
+  Interval: 0.95
+  Windup: 0.4
   Hold: 0.1
   Recovery: 0.22
   ProjectileSpeed: 6
@@ -28,6 +72,9 @@ MonoBehaviour:
     NameEnglish: Crossbow bolt
     NameSpanish: Virote de ballesta
     OverrideSize: 1
+    ArcHeightInCells: 0
+    OverridePlaybackSpeed: 0
+    PlaybackSpeed: 1
     SizePercent: 33.3
     LegacyPercent: -1
     LegacyNoteEnglish: Shared Aireola sampler; fixed flight envelope at alpha >=

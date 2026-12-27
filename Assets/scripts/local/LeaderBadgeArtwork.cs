@@ -41,6 +41,32 @@ namespace MonsterPouch.Local
         // factions fall back to Monsters. If the full catalog is missing, the HUD retains its legacy mark.
         public static Sprite Get(string characterId,bool upgraded)
         {Load();return State(FactionFor(characterId),upgraded)??State("monsters",upgraded);}
+        // The manifest separates citizens from the wild creatures found in their regions.
+        // The equipment slot selects the top (hero) or lower (piece) tier of that family.
+        public static Sprite RosterEmblem(string characterId,bool isLeader)
+        {
+#if ERONYA_BOT_BETA
+            if(isLeader)return Get(characterId,false);
+            Load();
+            return State("monsters",false);
+#else
+            Load();
+            if(string.IsNullOrEmpty(characterId)||!Factions.ContainsKey(characterId))return null;
+            return Get(characterId,isLeader);
+#endif
+        }
+#if !ERONYA_BOT_BETA
+        public static UnityEngine.UI.Image Place(Transform parent,MonsterPouch.Gameplay.Match.UnitDefinition definition,
+            Rect bounds,string name="Character role emblem")
+        {
+            if(definition==null)return null;
+            var sprite=RosterEmblem(definition.Id,definition.IsMonster);
+            if(sprite==null)return null;
+            var image=RosterCharacterCard.Box(parent,name,bounds,Color.clear).gameObject.AddComponent<UnityEngine.UI.Image>();
+            image.sprite=sprite;image.preserveAspect=true;image.raycastTarget=false;
+            return image;
+        }
+#endif
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void ResetCache(){loaded=false;Badges.Clear();Factions.Clear();Sprites.Clear();}
     }

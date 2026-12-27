@@ -83,7 +83,7 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
         [TestCase("tsu", 0f, .4f, UnitPresentation.ReferenceTileWidth)]
         [TestCase("tsu", 100f, 2f, UnitPresentation.ReferenceTileWidth)]
         [TestCase("atong", 100f, 2f, 2f)]
-        public void PreparationAndCombatScaleTogetherWithoutMovingFeetOrChangingStats(string id, float percent, float expectedTiles, float tileWidth)
+        public void RivalContactUsesTheSameEditableFigureAndShadowGeometry(string id, float percent, float expectedTiles, float tileWidth)
         {
             var character = Resources.Load<CharacterDefinition>("MonsterPouch/Characters/" + id + "/Character");
             var art = JsonUtility.FromJson<UnitArt>(JsonUtility.ToJson(character.Visuals));
@@ -106,11 +106,11 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
                 mapper.Configure(null, null, new Vector2(tileWidth, -1.1f), Vector2.zero);
                 view.Configure(actor, mapper, art);
                 var echo = echoObject.AddComponent<OpponentEchoView>();
-                echo.Configure(id, new Vector2Int(2, 3), actor.transform.position, art, false, tileWidth);
+                echo.Bind(1, new Vector2Int(2, 3), view);
                 Assert.That(view.VisualRoot.localScale.x, Is.EqualTo(originalScale * factor).Within(.0001f));
                 float visibleWidth = view.VisualRoot.localScale.x * art.ReferencePixelWidth / art.Portrait.pixelsPerUnit;
                 Assert.That(visibleWidth / tileWidth, Is.EqualTo(expectedTiles).Within(.0001f));
-                Assert.AreEqual(view.VisualRoot.localScale, echo.Renderer.transform.localScale);
+                Assert.AreSame(view.ContactShadowRenderer,echo.Renderer,"Use the figure contact without adding a second circle.");Assert.That(echo.Renderer.color.a,Is.InRange(.76f,.95f));
                 Assert.AreEqual(Vector3.zero, view.VisualRoot.localPosition);
                 Assert.AreEqual(new Vector3(2, 3, 0), actor.transform.position);
                 Assert.AreEqual(actor.transform.position, echo.FootPosition);
@@ -118,7 +118,7 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
                 var shadow = actor.transform.Find("ground-shadow");
                 Assert.That(shadow.localScale.x, Is.EqualTo(originalShadow.x * factor).Within(.0001f));
                 Assert.That(shadow.localScale.y, Is.EqualTo(originalShadow.y * factor).Within(.0001f));
-                Assert.AreEqual(shadow.localScale, echo.transform.Find("revealed-ground-shadow").localScale);
+                Assert.AreEqual(0,echo.GetComponentsInChildren<SpriteRenderer>().Length,"The handle has no duplicate figure or shadow.");
                 float windup = CombatSimulation.GetAttackWindup(actor);
                 view.Attack(Vector3.right * 4, definition.AttackKind == AttackKind.Ranged, windup);
                 Assert.That(view.AttackContactDelay, Is.EqualTo(windup));

@@ -38,8 +38,7 @@ namespace MonsterPouch.Local
             art.pivot=new Vector2(.5f,.5f);art.anchoredPosition=new Vector2(66,-88);
             cell.Art=art.gameObject.AddComponent<Image>();cell.Art.preserveAspect=true;cell.Art.raycastTarget=false;cell.Art.enabled=false;
             cell.Title=Label(cell.Root,"",new Rect(132,10,356,48),22,Color.white,FontStyle.Bold,TextAnchor.MiddleLeft);
-            cell.Swatches=new Image[3];
-            for(int j=0;j<3;j++)cell.Swatches[j]=Panel(cell.Root,"Palette "+j,new Rect(134+j*36,68,24,8),Color.white,false).GetComponent<Image>();
+            Panel(cell.Root,"Palette 2",new Rect(206,68,24,8),Color.white,false);
             cell.Use=GameButton(cell.Root,"",new Rect(132,80,356,68),()=>SelectLobbyStyle(cell.Id),false,19);
             cell.Caption=cell.Use.GetComponentInChildren<Text>();cell.Button=cell.Use.GetComponent<Button>();
             var trophy=Panel(cell.Use,"Lobby requirement trophy",new Rect(0,18,32,32),Color.clear,false);
@@ -59,17 +58,19 @@ namespace MonsterPouch.Local
             cell.Title.fontSize=Mathf.Max(22,Mathf.CeilToInt(12/Mathf.Max(.001f,scale)));
             cell.Caption.fontSize=Mathf.Max(19,Mathf.CeilToInt(12/Mathf.Max(.001f,scale)));
             SetRect(cell.Title.rectTransform,new Rect(132,10,356,48));
-            var palette=LobbySkinPreviewCatalog.Palette(id);
-            cell.Root.GetComponent<Image>().color=palette[0];
-            for(int j=0;j<3;j++)cell.Swatches[j].color=palette[j+1];
+            cell.Root.GetComponent<Image>().color = LobbySkinPreviewCatalog.Background(id);
             cell.Art.color=available?Color.white:new Color(.5f,.5f,.5f,1);
             var threshold=TrophyBoardThreshold(choice);
             bool showTrophy=!available&&threshold.HasValue&&choice!=TableStyle.GrandCasaHotel&&choice!=TableStyle.CasinoNight&&TrophyProfileReady;
-            cell.Caption.text=available?(selected?(GameText.Spanish?"✓ EN USO":"✓ SELECTED"):(GameText.Spanish?"USAR EN LOBBY":"USE FOR LOBBY")):
+            cell.Caption.text=available?(selected?"":(GameText.Spanish?"USAR EN LOBBY":"USE FOR LOBBY")):
                 showTrophy?"+"+LobbyAccountSummary.Number(threshold.Value):MapGalleryRequirement(choice,false);
             cell.Use.name=id=="aireola"?"use-lobby-aireola":"use-style-"+choice;
             cell.Button.interactable=available;
-            cell.Use.GetComponentInChildren<RetroButtonFace>(true).color=selected?CardTableTheme.PrimaryButton:CardTableTheme.Button;
+            var face=cell.Use.GetComponentInChildren<RetroButtonFace>(true);
+            face.color=CardTableTheme.Button;
+            var selectedEdge=face.GetComponent<Outline>()??face.gameObject.AddComponent<Outline>();
+            selectedEdge.effectColor=new Color32(102,171,133,255);selectedEdge.effectDistance=new Vector2(2,-2);
+            selectedEdge.useGraphicAlpha=true;selectedEdge.enabled=selected;
             cell.Caption.color=selected?CardTableTheme.PrimaryButtonText:CardTableTheme.ButtonText;
             cell.Caption.GetComponent<Shadow>().enabled=!selected;
             SetRect(cell.Caption.rectTransform,new Rect(6,6,344,56));

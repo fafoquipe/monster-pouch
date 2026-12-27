@@ -85,7 +85,15 @@ public sealed class OnlineMatchTests
                 match.Advance(.1f);Assert.AreEqual(MatchPhase.RoundResult,match.Phase);
             }
             Assert.AreEqual(host.OnlineDigest(),guest.OnlineDigest());
-            Assert.IsTrue(host.NextOnlineRound(round));Assert.IsTrue(guest.NextOnlineRound(round));
+            var prior = round < 4 ? (BoardSide?)null : BoardSide.Blue;
+            Assert.AreEqual(prior, host.DecisiveMusicSide, "Keep the old score during the round result.");
+            Assert.AreEqual(prior, guest.DecisiveMusicSide);
+            string seat = host.NextMusicSeat;
+            Assert.AreEqual(round < 3 ? "" : "Blue", seat);
+            Assert.IsFalse(guest.NextOnlineRound(round, "Red"));
+            Assert.IsTrue(host.NextOnlineRound(round, seat));Assert.IsTrue(guest.NextOnlineRound(round, seat));
+            Assert.AreEqual(round < 3 ? (BoardSide?)null : BoardSide.Blue, guest.DecisiveMusicSide);
+            Assert.AreEqual(host.DecisiveMusicSide, guest.DecisiveMusicSide, "The rival reaching 2-2 cannot change the track.");
         }
     }
     [TestCase(null)][TestCase("")][TestCase("../royal")][TestCase("unknown")][TestCase("Aireola")][TestCase("aireola ")][TestCase("../aireola")][TestCase("Naturalis")][TestCase("../naturalis")]
@@ -263,10 +271,40 @@ public sealed class OnlineMatchTests
         Reveal();Assert.IsTrue(host.OnlineReady);
         Assert.IsTrue(host.StartOnlineCombat(1));Assert.IsTrue(guest.StartOnlineCombat(1));
     }
+    [TestCase(false)]
+    [TestCase(true)]
+    public void ActualRoomAdvancesAfterTickCompletionEvenWhenFloatElapsedRoundsBelowDuration(bool covered)
+    {
+        // Same f32 boundary as default presentation with17 health contributors.
+        const System.Reflection.BindingFlags hidden=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
+        float duration=System.BitConverter.ToSingle(System.BitConverter.GetBytes(0x412A3D71),0);
+        host.Config.RoundUI=new RoundPresentationSettings{delayBeforeBetweenRoundsUI=duration,betweenRoundsPanelAnimationDuration=0,flagStampAnimationDuration=0,delayAfterFlagStamp=0,nextRoundStartDelay=0};
+        typeof(MatchController).GetField("<Phase>k__BackingField",hidden).SetValue(host,MatchPhase.RoundResult);
+        int ticks=Bo5MatchReplay.TransitionTicks(host.RoundTransitionDuration);Assert.AreEqual(1064,ticks);Assert.Less(ticks*.01f,duration);
+        var go=new GameObject("actual-room-round-completion");var room=go.AddComponent<OnlineRoom>();room.Configure(host);
+        try
+        {
+            var next=typeof(OnlineRoom).GetMethod("TryAdvanceCompletedRound",hidden);
+            typeof(OnlineRoom).GetField("localDigest",hidden).SetValue(room,new string('a',64));
+            typeof(OnlineRoom).GetField("peerDigest",hidden).SetValue(room,new string('a',64));
+            for(int tick=0;tick<ticks-1;tick++)host.Advance(.01f);
+            Assert.IsFalse((bool)next.Invoke(room,new object[]{true}));Assert.AreEqual(1,host.Round);
+            host.Advance(.01f);Assert.AreEqual(ticks,host.OnlinePhaseTicks);Assert.GreaterOrEqual(host.RoundResultElapsed,host.RoundTransitionDuration);
+            host.Advance(10);Assert.AreEqual(ticks,host.OnlinePhaseTicks,"No extra economic ticks to satisfy a UI comparison.");
+            Assert.IsFalse((bool)next.Invoke(room,new object[]{false}));
+            System.Action complete=null;if(covered)host.RoundTransitionRequested+=done=>complete=done;
+            Assert.IsTrue((bool)next.Invoke(room,new object[]{true}));
+            Assert.IsFalse((bool)next.Invoke(room,new object[]{true}),"A covered transition cannot send the next round twice.");
+            if(covered){Assert.AreEqual(1,host.Round);Assert.NotNull(complete);complete();}
+            Assert.AreEqual(2,host.Round);Assert.AreEqual(MatchPhase.Preparation,host.Phase);
+        }
+        finally{Object.DestroyImmediate(go);}
+    }
     [Test] public void OneReadyPlayerWaitsUntilTheOtherReadiesOrPreparationTimeExpires()
     {
         host.Ready();guest.SetOpponentReady();
-        host.Advance(39);guest.Advance(39);
+        // Advance consumes bounded work per rendered frame; feed 39 logical seconds.
+        for(int frame=0;frame<39;frame++){host.Advance(1);guest.Advance(1);}
         Assert.IsTrue(host.OnlineReady);Assert.IsFalse(guest.OnlineReady);
         Assert.AreEqual(MatchPhase.Preparation,host.Phase);Assert.AreEqual(MatchPhase.Preparation,guest.Phase);
         Assert.IsFalse(host.StartOnlineCombat(1));Assert.IsFalse(guest.StartOnlineCombat(1));
@@ -290,7 +328,18 @@ public sealed class OnlineMatchTests
     [TestCase("mp-2026-10-25-v17-forward-mark",false)]
     [TestCase("mp-2026-10-25-v18-nearest-duel",false)]
     [TestCase("mp-2026-10-25-v19-nation-ladder",false)]
-    [TestCase("mp-2026-10-27-v20-eronya-rules",true)]
+    [TestCase("mp-2026-10-27-v20-eronya-rules",false)]
+    [TestCase("mp-2026-11-08-v21-anonymous-preparation-positions",false)]
+    [TestCase("mp-2026-11-15-v22-decisive-music",false)]
+    [TestCase("mp-2026-11-29-v23-casual-ready-ack",false)]
+    [TestCase("mp-2026-12-02-v24-covered-rounds",false)]
+    [TestCase("mp-2026-12-04-v25-authority-wss",false)]
+    [TestCase("mp-2026-12-10-v26-round-intro",false)]
+    [TestCase("mp-2026-12-12-v27-baltrik-hp",false)]
+    [TestCase("mp-2026-12-13-v28-energy-release",false)]
+    [TestCase("mp-2026-12-23-v29-miko-release",false)]
+    [TestCase("mp-2026-12-23-v30-miko-contact",false)]
+    [TestCase("mp-2026-12-24-v31-combat60",true)]
     [TestCase("mp-2026-10-23-v13-bank-economy",false)]
     public void ConnectionApprovalRejectsPreviousCombatRuntimeEvenWithMatchingBalance(string protocol,bool accepted)
     {
@@ -300,7 +349,7 @@ public sealed class OnlineMatchTests
     }
     [Test] public void ConnectionApprovalRejectsDifferentBalanceAndMissingPayload()
     {
-        var payload=System.Text.Encoding.UTF8.GetBytes("mp-2026-10-27-v20-eronya-rules:other-catalogue");
+        var payload=System.Text.Encoding.UTF8.GetBytes("mp-2026-11-15-v22-decisive-music:other-catalogue");
         Assert.IsFalse(OnlineRoom.AcceptsConnectionVersion(payload,"same-approved-catalogue"));
         Assert.IsFalse(OnlineRoom.AcceptsConnectionVersion(null,"same-approved-catalogue"));
     }

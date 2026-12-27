@@ -17,14 +17,19 @@ MonoBehaviour:
     Trigger: 0
     EveryAttacks: 0
     Id: korran-mandato-firme
-    Name: Mandato firme
-    Description: "Ruptura: {breakDamage} f\xEDsico. Provocaci\xF3n: {tauntDuration}
-      s."
+    Name: "Fuerza Aislada"
+    NameEs: "Fuerza Aislada"
+    AutoNameEs: "Fuerza Aislada"
+    NameEn: "Lone Strength"
+    AutoNameEn: "Lone Strength"
+    Description: "Si el objetivo no tiene aliados a {isolationRadius} casillas, daño básico +{basicBonusDamage} y daño de habilidad +{superBonusDamage}."
     Parameters:
-    - Key: breakDamage
-      Value: 18
-    - Key: tauntDuration
+    - Key: isolationRadius
+      Value: 1
+    - Key: basicBonusDamage
       Value: 3
+    - Key: superBonusDamage
+      Value: 6
     Cost: 3
     HealthBonus: 0
     DamageBonus: 0

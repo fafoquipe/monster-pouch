@@ -66,6 +66,9 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             simulation.Step(.1f);
 
             Assert.IsTrue(atori.IsTaunted);
+            // Baltrik keeps his authored opening Flash. Wait for the real first basic.
+            Until(() => target != null);
+            Assert.IsTrue(atori.IsTaunted, "The forced target is checked while the taunt is still active.");
             Assert.AreSame(bugaloo, target);
         }
 
@@ -77,15 +80,37 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             var other = Target("20-other", 3, 5);
             Begin(stein, bugaloo, other);
             var targets = new List<BattleUnit>();
-            simulation.Impacted += (actor, victim, _) => { if (actor == stein) targets.Add(victim); };
+            var superDamage = new List<int>();
+            var basicTargets = new List<BattleUnit>();
+            simulation.Impacted += (actor, victim, amount) => {
+                if (actor != stein) return;
+                var context = simulation.CurrentImpactPresentation;
+                Assert.IsNotNull(context, "Every settled impact must retain its existing read-only context.");
+                if (context.IsAbility)
+                {
+                    Assert.AreEqual("stein-super", context.EffectId);
+                    targets.Add(victim); superDamage.Add(amount);
+                }
+                else
+                {
+                    Assert.IsTrue(context.IsBasic);
+                    Assert.IsFalse(context.IsPeriodic);
+                    Assert.AreEqual(20, amount, "Tune authors only the ordinary basic for 20 damage.");
+                    basicTargets.Add(victim);
+                }
+            };
             Charge(bugaloo);Charge(stein);
             simulation.Step(.1f);
 
             Assert.IsTrue(stein.IsTaunted);Assert.IsEmpty(targets);
             simulation.Step(.8f);
-            CollectionAssert.AreEqual(new[] { bugaloo, other }, targets);
-            Assert.AreEqual(980, bugaloo.CurrentHealth);
-            Assert.AreEqual(980, other.CurrentHealth);
+            CollectionAssert.AreEqual(new[] { bugaloo, other }, targets,
+                "Exactly one Super impact per distinct opponent; a duplicate Super must fail.");
+            CollectionAssert.AreEqual(new[] { 5, 5 }, superDamage, "Stenko's authored Super deals five per enemy.");
+            CollectionAssert.AreEqual(new[] { bugaloo }, basicTargets,
+                "Account for the single following basic separately; ignore no extra impact.");
+            Assert.AreEqual(975, bugaloo.CurrentHealth, "Five from the Super and twenty from its following taunted basic.");
+            Assert.AreEqual(995, other.CurrentHealth);
         }
 
         [Test]
@@ -117,6 +142,14 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             var previous = Target("20-previous", 1, 5);
             var bugaloo = Taunter(4, 5);
             Begin(tauris, previous, bugaloo);
+            int settledSupers = 0;
+            simulation.Impacted += (actor, victim, _) => {
+                if (actor != tauris) return;
+                Assert.AreSame(bugaloo, victim, "The canceled victim cannot receive the redirected Super.");
+                Assert.IsTrue(simulation.CurrentImpactPresentation.IsAbility);
+                Assert.AreEqual("tauris-super", simulation.CurrentImpactPresentation.EffectId);
+                settledSupers++;
+            };
             Charge(tauris);
             simulation.Step(.1f);
             Assert.AreEqual(0, tauris.Energy);
@@ -130,7 +163,9 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             if (previousTargetDies) previous.ApplyDamage(10000);
             Until(() => !bugaloo.IsAlive);
             Assert.IsFalse(bugaloo.IsAlive, "The cancelled Super must remain available after reacquiring the taunter.");
-            Assert.AreEqual(0, tauris.Energy, "The retry consumes exactly the refunded energy bar.");
+            Assert.AreEqual(1, settledSupers, "Cancellation/refund cannot duplicate the retried Super.");
+            Assert.AreEqual(10, tauris.Energy,
+                "The retry spends the refunded bar exactly once, then the authored Super recharges ten per victim.");
             if (!previousTargetDies) Assert.AreEqual(1000, previous.CurrentHealth);
         }
 
@@ -172,7 +207,7 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
         [TestCase(true)]
         public void BounceLeavesFirstVictimAndReachesAnotherEnemyThreeCellsFromThatVictim(bool lethalFirstHit)
         {
-            var anuik = Unit(Tune(DocumentedRoster.CreateAnuik()), "10-anuik", 2, 6, BoardSide.Blue, 2);
+            var anuik = Unit(Tune(DocumentedRoster.CreateAnuik()), "10-anuik", 2, 6, BoardSide.Blue, 1);
             var first = Target("20-first", 2, 5);
             var next = Target("30-next", 5, 2);
             Begin(anuik, first, next);
@@ -192,7 +227,7 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             Assert.AreSame(first, origin);
             Assert.AreSame(next, destination, "The bounce radius is measured from the first victim, even beyond Anuik's own range.");
             Assert.AreEqual(.1f, travel, .0001f);
-            Assert.AreEqual(990, next.CurrentHealth);
+            Assert.AreEqual(984, next.CurrentHealth, "The current bounce retains 80% of the tuned twenty-damage basic.");
             Assert.AreEqual(1, attacks, "A bounce cannot start another Anuik attack animation.");
             Assert.AreEqual(1, bounces);
             Assert.AreEqual(0, bounceAbilities, "The bounce event must not trigger a Super animation.");
@@ -226,8 +261,9 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
         public void BounceRangeRejectsDistantEnemiesAndHonorsEditedRange(float range, bool reaches)
         {
             var definition = Tune(DocumentedRoster.CreateAnuik());
-            definition.Tricks[2].Parameters = new[] { new AbilityParameter { Key = "bounceRange", Value = range } };
-            var anuik = Unit(definition, "10-anuik", 2, 6, BoardSide.Blue, 2);
+            Assert.AreEqual("anuik-bounce", definition.Tricks[1].EffectId);
+            definition.Tricks[1].Parameters.Single(p => p.Key == "bounceRange").Value = range;
+            var anuik = Unit(definition, "10-anuik", 2, 6, BoardSide.Blue, 1);
             var first = Target("20-first", 2, 5);
             var distant = Target("30-distant", 2, 1);
             Begin(anuik, first, distant);
@@ -236,7 +272,7 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             simulation.Step(.5f);
 
             Assert.AreEqual(reaches ? 1 : 0, bounces);
-            Assert.AreEqual(reaches ? 990 : 1000, distant.CurrentHealth);
+            Assert.AreEqual(reaches ? 984 : 1000, distant.CurrentHealth);
         }
 
         private static UnitDefinition Tune(UnitDefinition definition, int damage = 20)

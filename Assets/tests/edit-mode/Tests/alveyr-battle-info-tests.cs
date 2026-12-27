@@ -26,27 +26,29 @@ public sealed class AlveyrBattleInfoTests
         // JSON copies are detached from every ScriptableObject, including unsaved human edits.
         var owner=JsonUtility.FromJson<UnitDefinition>(JsonUtility.ToJson(source.CreateRuntimeDefinition()));
         var ability=owner.BaseAbility;
-        ability.Parameters=new[]{P("duration",7),P("reduction",.25f),P("receivedDamageThreshold",80),P("manaPerThreshold",12),P("manaPerCastCap",18)};
+        ability.Parameters=new[]{P("duration",7),P("reduction",.25f),P("reflectPercent",80)};
         owner.EnergyMax=37;
         foreach(bool spanish in new[]{true,false})
         {
             string copy=GameText.AbilityDescription(ability,owner,spanish);
-            foreach(string number in new[]{"7","25%","80","12","18"})StringAssert.Contains(number,copy);
+            foreach(string number in new[]{"7 s","25 %","80 %"})StringAssert.Contains(number,copy);
             Assert.IsFalse(copy.Contains("{"),copy);
             Assert.IsFalse(Regex.IsMatch(copy,@"(?:Energía|Energy):\s*37"),copy);
-            StringAssert.Contains(spanish?"lo evitado":"amount prevented",copy);
+            StringAssert.Contains(spanish?"enemigo más cercano":"nearest enemy",copy);
+            StringAssert.Contains(spanish?"REFLEJACIÓN CONCENTRADA":"CONCENTRATED REFLECTION",copy);
         }
         Assert.AreEqual(characterBefore,EditorJsonUtility.ToJson(source));
         Assert.AreEqual(abilityBefore,EditorJsonUtility.ToJson(source.Ability));
     }
     static AbilityParameter P(string key,float value)=>new AbilityParameter{Key=key,Value=value};
 
-    [TestCase(true,"Tiempo bajo tierra (s)")]
-    [TestCase(false,"Time underground (s)")]
-    public void ConsumedUndergroundDurationHasAnExplicitLabel(bool spanish,string expected)
+    [TestCase(true,"Duración antigua (sin efecto)","Velocidad del flash inicial (s/casilla)")]
+    [TestCase(false,"Legacy duration (unused)","Opening flash speed (s/tile)")]
+    public void UndergroundTravelLabelsSeparateActiveSpeedFromRetiredDuration(bool spanish,string expected,string speed)
     {
         var labels=System.Type.GetType("EronyaEditorParameterLabels, Assembly-CSharp-Editor");
         Assert.AreEqual(expected,labels.GetMethod("Label").Invoke(null,new object[]{"la-minera-tunel-subterraneo","duration",spanish}));
+        Assert.AreEqual(speed,labels.GetMethod("Label").Invoke(null,new object[]{"la-minera-tunel-subterraneo","initialStepSeconds",spanish}));
     }
 
     [TestCase("zephalontropo-camara-de-precision","armorPenetration")]

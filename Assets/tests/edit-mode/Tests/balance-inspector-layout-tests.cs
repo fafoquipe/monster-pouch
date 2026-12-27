@@ -13,6 +13,19 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
 {
     public sealed class BalanceInspectorLayoutTests
     {
+        const string LanguagePreference="MonsterPouch.Balance.Spanish";
+        bool hadLanguage,previousSpanish;
+        [SetUp] public void SelectTheLanguageAssertedByTheseLayoutTests()
+        {
+            hadLanguage=EditorPrefs.HasKey(LanguagePreference);
+            previousSpanish=EditorPrefs.GetBool(LanguagePreference,false);
+            EditorPrefs.SetBool(LanguagePreference,true);
+        }
+        [TearDown] public void RestoreTheEditorsChosenLanguage()
+        {
+            if(hadLanguage)EditorPrefs.SetBool(LanguagePreference,previousSpanish);
+            else EditorPrefs.DeleteKey(LanguagePreference);
+        }
         static Type Inspector=>Type.GetType("MonsterPouchBalanceInspector, Assembly-CSharp-Editor");
         static object Call(string method,params object[] args)=>Inspector.GetMethod(method).Invoke(null,args);
         static string Summary(TrickDefinition ability,UnitDefinition owner,float fallback=99)
@@ -82,7 +95,8 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
                 {
                     var asset=found.Single(c=>c.Id==definition.Id);
                     Assert.IsNotNull(asset.Attack,definition.Id);
-                    Assert.IsNotNull(asset.Ability,definition.Id);
+                    if(definition.Id=="jabalinero")Assert.IsNull(asset.Ability,"Zarek has no passive/super or energy slot.");
+                    else Assert.IsNotNull(asset.Ability,definition.Id);
                     Assert.AreEqual(3,asset.Upgrades.Length,definition.Id);
                     Assert.IsTrue(asset.Upgrades.All(u=>u!=null),definition.Id);
                     Assert.AreEqual(definition.IsMonster,asset.General.IsMonster,definition.Id);
@@ -126,14 +140,14 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             Assert.That(Summary(blotan.BaseAbility,blotan,.48f),Does.Contain("0,48 s").And.Contain("respaldo"));
             Set(blotan.BaseAbility,"animationDuration",1.6f);
             Assert.That(Summary(blotan.BaseAbility,blotan,.48f),Does.Contain("1,6 s").And.Not.Contain("respaldo"));
-            Assert.AreEqual(1.6f,AbilityTiming.Duration(UnitStats.FromDefinition(blotan),"blotan-income",.48f));
+            Assert.AreEqual(1.6f,AbilityTiming.Duration(UnitStats.FromDefinition(blotan),"blotun-moonken-generation",.48f));
         }
         [Test] public void ReviveAndConeAnimationsShowTheirOwnTimers()
         {
             var anuik=DocumentedRoster.CreateAnuik();anuik.ReviveDelay=1.25f;
             Assert.That(Summary(anuik.Tricks[0],anuik),Does.Contain("1,3 s").And.Contain("Comparte"));
-            var tokoro=DocumentedRoster.CreateTokoro();Set(tokoro.Tricks[1],"travelDuration",.8f);
-            Assert.That(Summary(tokoro.Tricks[1],tokoro),Does.Contain("helados: 0,8 s"));
+            var tokoro=DocumentedRoster.CreateTokoro();var cones=tokoro.Tricks.Single(t=>t.EffectId=="tokoro-ice-cream");Set(cones,"travelDuration",.8f);
+            Assert.That(Summary(cones,tokoro),Does.Contain("helados: 0,8 s"));
         }
         [TestCase("popow-dash","travelDuration",true)]
         [TestCase("popow-dash","duration",false)]

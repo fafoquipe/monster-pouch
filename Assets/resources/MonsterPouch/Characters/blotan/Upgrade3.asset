@@ -13,27 +13,19 @@ MonoBehaviour:
   m_Name: Upgrade3
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: blotan-steal
+    EffectId: blotun-coin-heist
     Trigger: 0
     EveryAttacks: 0
     Id: blotan-steal
-    Name: "Bot\xEDn de Guerra"
-    Description: Si sobrevive, roba 2 munkens al rival.
+    Name: "Robo de Monedas"
+    NameEs: "Robo de Monedas"
+    AutoNameEs: "Robo de Monedas"
+    NameEn: "Coin Heist"
+    AutoNameEn: "Coin Heist"
+    Description: "Si sobrevive hasta el final de la ronda, roba {coins} Moonken."
     Parameters:
     - Key: coins
-      Value: 3
-    Area:
-      Shape: 0
-      SquareSize: 0
-      IncludeCenter: 0
-      UpWidth: 1
-      UpDepth: 0
-      RightWidth: 1
-      RightDepth: 0
-      DownWidth: 1
-      DownDepth: 0
-      LeftWidth: 1
-      LeftDepth: 0
+      Value: 1
     Cost: 4
     HealthBonus: 0
     DamageBonus: 0

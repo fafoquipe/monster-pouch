@@ -173,21 +173,27 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             definition.AttackHold=definition.AttackRecovery=0;
             var actor = Unit(definition, BoardSide.Blue); var enemy = Enemy(); Begin(actor, enemy);
             int specials = 0;
-            simulation.AbilityUsed += (source, kind) => { if (source == actor && kind == "atong-critical") specials++; };
+            simulation.AbilityUsed += (source, kind) => { if (source == actor && kind == "robtron-alternating-critical") specials++; };
             simulation.Step(.2f); Assert.AreEqual(0, specials);
             simulation.Step(.1f); Assert.AreEqual(0, specials);
             simulation.Step(.1f); Assert.AreEqual(1, specials);
         }
 
-        [Test] public void JazarEmitsSpecialForNewRadiationWithoutRepeatingOnUnchangedSlow()
+        [Test] public void JazzyUsesItsSuperAnimationOnlyWhenThrowingABarrel()
         {
             var definition = DocumentedRoster.CreateJazar(); definition.AttackInterval = .2f;
             definition.AttackWindup = .1f; definition.ProjectileSpeed = 100;
+            definition.AttackHold=definition.AttackRecovery=0; // This fixture isolates event delivery from the normal basic tail.
+            Assert.AreEqual(JazzyReworkDefinition.Main,definition.BaseAbility.EffectId);
+            Assert.AreEqual(AbilityTrigger.Energy,definition.BaseAbility.Trigger);Assert.IsNull(definition.PassiveAbility);
             var actor = Unit(definition, BoardSide.Blue); var enemy = Enemy(); Begin(actor, enemy);
-            int specials = 0;
-            simulation.AbilityUsed += (source, kind) => { if (source == actor && kind == "jazar-radiation") specials++; };
-            simulation.Step(.4f); Assert.IsTrue(enemy.IsSlowed); Assert.AreEqual(1, specials);
-            simulation.Step(.6f); Assert.AreEqual(1, specials);
+            int passiveSignals=0,superSignals=0,barrels=0;
+            simulation.Summoned+=(unit,kind)=>{if(kind.Id=="toxic-barrel")barrels++;};
+            simulation.AbilityUsed+=(source,kind)=>{if(source!=actor)return;if(kind=="jazar-radiation")passiveSignals++;if(kind=="jazar-super")superSignals++;};
+            simulation.Step(.4f);Assert.IsTrue(enemy.IsSlowed);Assert.AreEqual(0,passiveSignals);Assert.AreEqual(0,superSignals);Assert.AreEqual(0,barrels);
+            actor.AddEnergy(actor.BaseStats.EnergyMax);simulation.Step(.1f);Assert.AreEqual(1,superSignals);
+            simulation.Step(.6f);Assert.AreEqual(1,superSignals);Assert.AreEqual(0,passiveSignals);
+            Assert.AreEqual(1,simulation.CombatOnlyUnits.Count);Assert.AreEqual(1,barrels);
         }
     }
 }

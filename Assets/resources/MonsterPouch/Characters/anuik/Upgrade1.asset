@@ -17,11 +17,17 @@ MonoBehaviour:
     Trigger: 0
     EveryAttacks: 0
     Id: anuik-second-revive
-    Name: "Una Vez M\xE1s"
-    Description: Revive otra vez con 25% de vida.
+    Name: Una vez más
+    NameEs: Una vez más
+    AutoNameEs: Una vez más
+    NameEn: One More Time
+    AutoNameEn: One More Time
+    Description: Revive {revives} veces con {healthPercent} % de vida.
     Parameters:
+    - Key: revives
+      Value: 2
     - Key: healthPercent
-      Value: 60
+      Value: 50
     Cost: 3
     HealthBonus: 0
     DamageBonus: 0

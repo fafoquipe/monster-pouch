@@ -324,9 +324,9 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             BattleUnit enemy = Unit("enemy", BoardSide.Red, 2, 1, new UnitStats(9999, 0, 9));
             Assert.IsTrue(board.TrySetCellBlocked(2, 7, true)); Assert.IsTrue(board.TrySetCellBlocked(1, 8, true));
             Assert.IsTrue(board.TrySetCellBlocked(3, 8, true)); Assert.IsTrue(board.TrySetCellBlocked(2, 9, true));
-            CombatSimulation sim = Begin(kayon, enemy); sim.Step(40f);
+            CombatSimulation sim = Begin(kayon, enemy); sim.Step(60f);
             Assert.AreEqual(0, sim.CombatOnlyUnits.Count); Assert.IsTrue(sim.Finished);
-            Assert.NotNull(sim.TimeoutResult); Assert.AreEqual(BoardSide.Red,sim.Winner); Assert.AreEqual(40f, sim.Elapsed, .0001f);
+            Assert.NotNull(sim.TimeoutResult); Assert.AreEqual(BoardSide.Red,sim.Winner); Assert.AreEqual(60f, sim.Elapsed, .0001f);
         }
 
         [Test] public void NewFactories_ProduceSelectableDefinitionsAndDetachedCombatValues()
@@ -368,11 +368,11 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             {
                 Assert.AreSame(anuik, unit); Assert.IsFalse(unit.IsReviving); Assert.IsNull(unit.CurrentCell); finalDeaths++;
             };
-            sim.Step(39.7f); Assert.IsFalse(sim.Finished);
+            sim.Step(59.7f); Assert.IsFalse(sim.Finished);
             anuik.ApplyDamage(anuik.CurrentHealth); sim.Step(.1f);
             Assert.IsTrue(anuik.IsReviving); Assert.AreSame(anuik, origin.OccupiedBy); Assert.AreEqual(0, finalDeaths);
             sim.Step(.2f); Assert.IsTrue(sim.Finished); Assert.AreEqual(BoardSide.Red,sim.Winner);
-            Assert.NotNull(sim.TimeoutResult); Assert.AreEqual(40f, sim.Elapsed, .0001f);
+            Assert.NotNull(sim.TimeoutResult); Assert.AreEqual(60f, sim.Elapsed, .0001f);
             Assert.IsFalse(anuik.IsReviving); Assert.IsNull(anuik.CurrentCell); Assert.IsNull(origin.OccupiedBy);
             Assert.AreEqual(1, finalDeaths); sim.Step(1f); Assert.AreEqual(1, finalDeaths);
         }

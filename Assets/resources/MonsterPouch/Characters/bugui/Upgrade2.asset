@@ -13,15 +13,19 @@ MonoBehaviour:
   m_Name: Upgrade2
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: bugui-unlimited-stacks
+    EffectId: pinny-peak-momentum
     Trigger: 0
     EveryAttacks: 0
     Id: bugui-unlimited-stacks
-    Name: "Aceleraci\xF3n Infinita"
-    Description: "Cada ataque da +5% de velocidad, sin l\xEDmite."
+    Name: "Escalador Máximo"
+    NameEs: "Escalador Máximo"
+    AutoNameEs: "Escalador Máximo"
+    NameEn: "Peak Momentum"
+    AutoNameEn: "Peak Momentum"
+    Description: "Máximo de Escalador: {stacks} acumulaciones."
     Parameters:
-    - Key: speedPercent
-      Value: 5
+    - Key: stacks
+      Value: 50
     Cost: 2
     HealthBonus: 0
     DamageBonus: 0

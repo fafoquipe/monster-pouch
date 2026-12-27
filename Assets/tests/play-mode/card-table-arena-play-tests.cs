@@ -107,7 +107,11 @@ public sealed class CardTableArenaPlayTests
         Assert.AreEqual(ui.Match.Config.RoundUI.enemyPanelPosition,ToTopLeft(Find("Enemy round HUD")));
         Assert.AreEqual(new Vector2(399,44)+ui.Match.Config.RoundUI.timerPositionOffset,ToTopLeft(Find("Clock")));
         Assert.AreEqual(new Vector2(374,13)+ui.Match.Config.RoundUI.roundLabelPositionOffset,ToTopLeft(Find("Round label")));
-        Assert.AreEqual(new Vector2(287,42),ToTopLeft(Find("Battle pause"))+Find("Battle pause").rect.size*.5f);
+        var pauseFace=(RectTransform)Find("Battle pause").Find("Button face");
+        var pauseCorners=new Vector3[4];pauseFace.GetWorldCorners(pauseCorners);
+        float hudScale=ui.CanvasRoot.GetComponentInParent<Canvas>().scaleFactor;
+        Assert.AreEqual(Screen.safeArea.yMax-12*hudScale,pauseCorners[1].y,.6f,
+            "The pause face follows the safe top on tall screens.");
         yield return new WaitForSecondsRealtime(.12f);
         Assert.AreEqual(cartPosition,cart.position,"The original wooden cart should stay planted.");
         Assert.AreEqual(cartScale,cart.localScale);

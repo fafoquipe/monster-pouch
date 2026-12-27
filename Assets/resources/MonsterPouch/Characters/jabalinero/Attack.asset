@@ -12,23 +12,116 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 511ff38c74f24bcaaebcfb1a3166968f, type: 3}
   m_Name: Attack
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAttack
+  EffectsAuthored: 1
+  BasicEffects:
+  - Payload:
+      Effect: 17
+      DamageScope: 0
+      Amount: 20
+      SecondaryAmount: 0
+      DurationSeconds: 1
+      IntervalSeconds: 1
+      Target: 0
+      TargetLimit: 1
+      Area:
+        Shape: 3
+        SquareSize: 0
+        DiamondRadius: 0
+        IncludeCenter: 1
+        UpWidth: 1
+        UpDepth: 0
+        RightWidth: 1
+        RightDepth: 0
+        DownWidth: 1
+        DownDepth: 0
+        LeftWidth: 1
+        LeftDepth: 0
+      Stacking: 0
+      MaxStacks: 1
+      StackLimitTrick: -1
+      AdditionalStacks: 0
+      PersistBetweenRounds: 0
+    Destination: 0
+    Area:
+      Shape: 3
+      SquareSize: 0
+      DiamondRadius: 0
+      IncludeCenter: 1
+      UpWidth: 1
+      UpDepth: 0
+      RightWidth: 1
+      RightDepth: 0
+      DownWidth: 1
+      DownDepth: 0
+      LeftWidth: 1
+      LeftDepth: 0
+    AtCaster: 0
+    Orientation: 0
+    GroundDuration: 3
+    GroundInterval: 1
+    Activation: 2
   Kind: 1
-  DisplayName: "Ataque b\xE1sico"
+  SlowPercent: 15
+  SlowDuration: 2
+  BurnDamage: 0
+  BurnDuration: 0
+  StunDuration: 0
+  EnergyDrain: 0
+  DisarmDuration: 0
+  Piercing: 0
+  AllyHeal: 0
+  TravelRange: 0
+  Width: 0
+  RangeArea:
+    Shape: 0
+    SquareSize: 0
+    DiamondRadius: 0
+    IncludeCenter: 0
+    UpWidth: 1
+    UpDepth: 0
+    RightWidth: 1
+    RightDepth: 0
+    DownWidth: 1
+    DownDepth: 0
+    LeftWidth: 1
+    LeftDepth: 0
+  ImpactArea:
+    Shape: 0
+    SquareSize: 0
+    DiamondRadius: 0
+    IncludeCenter: 0
+    UpWidth: 1
+    UpDepth: 0
+    RightWidth: 1
+    RightDepth: 0
+    DownWidth: 1
+    DownDepth: 0
+    LeftWidth: 1
+    LeftDepth: 0
+  ImpactAtCaster: 0
+  DisplayName: Lanzamiento de Jabalina
+  DisplayNameEs: Lanzamiento de Jabalina
+  DisplayNameEn: Javelin Throw
+  AutoDisplayNameEs: Lanzamiento de Jabalina
+  AutoDisplayNameEn: Javelin Throw
   Description: Lanza una jabalina contra su objetivo.
-  Damage: 6
-  Range: 3
-  Interval: 1.25
-  Windup: 1
+  Damage: 2
+  Range: 10
+  Interval: 0.9
+  Windup: 0.95
   Hold: 0.06
   Recovery: 0.14
-  ProjectileSpeed: 4
+  ProjectileSpeed: 5
   ProjectileVisuals:
   - VariantId: flight
     RendererId: aquarion-javelin
     NameEnglish: Javelin
     NameSpanish: Jabalina
     OverrideSize: 1
-    SizePercent: 49.5
+    ArcHeightInCells: 0.75
+    OverridePlaybackSpeed: 0
+    PlaybackSpeed: 1
+    SizePercent: 68.9
     LegacyPercent: -1
     LegacyNoteEnglish: 
     LegacyNoteSpanish: 

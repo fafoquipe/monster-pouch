@@ -135,7 +135,7 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
         }
 
         [TestCase(BoardSide.Blue)] [TestCase(BoardSide.Red)]
-        public void ReservationsDoNotChangeDistanceAndArrivalDoesNotStealValidLock(BoardSide side)
+        public void BareReservationsDoNotChangeDistanceOrStealACommittedBasic(BoardSide side)
         {
             var actor = Unit("actor", side, 2, Y(side, 8), Basic(6));
             var lateral = Unit("z-lateral", Other(side), 4, Y(side, 6)); // sqrt(8)
@@ -152,7 +152,13 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             Assert.IsTrue(step.Advance(board, 4)); Assert.IsTrue(step.Arrived);
             Assert.AreSame(moving, CombatTargetSelector.SelectTarget(board, actor, new[] { lateral, moving }).Target);
             sim.Step(.8f);
-            Assert.AreSame(lateral, sim.CurrentTarget(actor), "Arrival must preserve the approved in-range lock.");
+            Assert.AreSame(lateral, sim.CurrentTarget(actor), "Arrival cannot steal a basic already committed to a valid opponent.");
+            Assert.AreEqual(1000, moving.CurrentHealth, "An arriving opponent must not receive that committed basic.");
+            Assert.Less(lateral.CurrentHealth, 1000);
+            Assert.IsTrue(board.TryRepositionUnit(lateral, board.GetCell(5, Y(side, 0))));
+            sim.Step(2f);
+            Assert.AreSame(moving, sim.CurrentTarget(actor), "Losing the original reach permits a fresh nearest acquisition.");
+            Assert.Less(moving.CurrentHealth, 1000);
         }
 
         [TestCase(BoardSide.Blue, 1)] [TestCase(BoardSide.Red, 1)]
@@ -177,16 +183,22 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
         }
 
         [TestCase(BoardSide.Blue)] [TestCase(BoardSide.Red)]
-        public void LowestHealthAndItsExistingLockRemainExplicitExceptions(BoardSide side)
+        public void LowestHealthPolicyCannotOverrideNearerBasicEnemy(BoardSide side)
         {
             var definition = Basic(6); definition.TargetPolicy = TargetPolicy.LowestHealth;
             var actor = Unit("hunter", side, 2, Y(side, 8), definition);
             var nearby = Unit("nearby", Other(side), 3, Y(side, 8));
             var weak = Unit("weak", Other(side), 2, Y(side, 5));
             Begin(actor, nearby, weak); weak.ApplyDamage(500);
-            sim.Step(.1f); Assert.AreSame(weak, sim.CurrentTarget(actor));
-            nearby.ApplyDamage(990); sim.Step(.8f);
-            Assert.AreSame(weak, sim.CurrentTarget(actor));
+            sim.Step(.1f); Assert.AreSame(nearby, sim.CurrentTarget(actor));
+            nearby.ApplyDamage(100); sim.Step(.8f);
+            Assert.IsTrue(nearby.IsAlive, "The fixture must keep the nearer opponent valid.");
+            Assert.Greater(nearby.PreciseHealth, weak.PreciseHealth,
+                "Health policy must still favor the farther enemy while proximity wins.");
+            Assert.AreSame(nearby, sim.CurrentTarget(actor));
+            Assert.IsTrue(board.TryRepositionUnit(nearby, board.GetCell(5, Y(side, 0))));
+            sim.Step(.8f);
+            Assert.AreSame(weak, sim.CurrentTarget(actor), "A new nearest enemy replaces the living old target.");
         }
 
         [TestCase(BoardSide.Blue)] [TestCase(BoardSide.Red)]
@@ -210,9 +222,11 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             int actorX = side == BoardSide.Blue ? 3 : 1;
             int nearX = side == BoardSide.Blue ? 4 : 0;
             var definition = DocumentedRoster.CreateHymay();
+            // This fixture tests forced targeting; author an area that contains its diagonal ally.
+            definition.Tricks[0].Area=new AbilityAreaDefinition{Shape=AbilityAreaShape.Diamond,DiamondRadius=2};
             definition.MaxHealth = 1000; definition.AttackWindup = .1f;
             var hook = Unit("00-hymay", side, 2, Y(side, 7), definition, 0);
-            Assert.IsTrue(hook.BaseStats.HasEffect("hymay-focus"));
+            Assert.IsTrue(hook.BaseStats.HasEffect(HymalReworkDefinition.Focus));
             var actor = Unit("10-ally", side, actorX, Y(side, 6), Basic(1));
             var chosen = Unit("chosen", Other(side), 2, Y(side, 5));
             var near = Unit("near", Other(side), nearX, Y(side, 6));
@@ -257,13 +271,16 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             var primary = Unit("primary", Other(side), 2, Y(side, 7));
             var lateral = Unit("z-lateral", Other(side), 4, Y(side, 6));
             var frontal = Unit("a-frontal", Other(side), 2, Y(side, 5));
-            Begin(actor, frontal, lateral, primary);
+            var excluded = Unit("excluded-fourth", Other(side), 5, Y(side, 4));
+            Begin(actor, frontal, excluded, lateral, primary);
             var hits = new List<BattleUnit>();
             sim.Impacted += (source, target, _) => { if (source == actor) hits.Add(target); };
             sim.Step(.5f);
-            CollectionAssert.AreEqual(new[] { primary, lateral }, hits);
+            CollectionAssert.AreEqual(new[] { primary, lateral, frontal }, hits,
+                "The second Trick adds two targets while preserving distance order and the primary.");
             Assert.AreSame(primary, sim.CurrentTarget(actor));
-            Assert.AreEqual(1000, frontal.CurrentHealth);
+            Assert.Less(frontal.CurrentHealth, 1000);
+            Assert.AreEqual(1000, excluded.CurrentHealth, "The fourth eligible enemy exceeds the authored three-target basic.");
         }
 
         [TestCase(BoardSide.Blue)] [TestCase(BoardSide.Red)]
@@ -271,8 +288,10 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
         {
             var definition = DocumentedRoster.CreateAnuik();
             definition.AttackRange = 6; definition.AttackWindup = .1f; definition.ProjectileSpeed = 100;
-            definition.Tricks[2].Parameters = new[] { new AbilityParameter { Key = "bounceRange", Value = 4 } };
-            var actor = Unit("anuik", side, 2, Y(side, 9), definition, 2);
+            Assert.AreEqual("anuik-bounce", definition.Tricks[1].EffectId, "Rebounce is the current second Trick.");
+            foreach (var parameter in definition.Tricks[1].Parameters)
+                if (parameter.Key == "bounceRange") parameter.Value = 4;
+            var actor = Unit("anuik", side, 2, Y(side, 9), definition, 1);
             var primary = Unit("primary", Other(side), 2, Y(side, 8));
             var lateral = Unit("z-lateral", Other(side), 4, Y(side, 6));
             var frontal = Unit("a-frontal", Other(side), 2, Y(side, 5));

@@ -21,8 +21,8 @@ namespace MonsterPouch.Gameplay.Match
         readonly List<OwnedUnit> trainingTargets = new List<OwnedUnit>();
         MatchConfig trainingRivalConfig;
         TrainingCombatOptions trainingCombatOptions;
-        bool trainingCombatStarting;
-        bool TrainingEconomyAllowed => IsTraining && (CurrentTrainingLesson==TrainingLesson.PreparationEconomy||CurrentTrainingLesson==TrainingLesson.TacticalBank);
+        bool trainingCombatStarting,starterCombat;
+        bool TrainingEconomyAllowed => IsTraining && (starterCombat||CurrentTrainingLesson==TrainingLesson.PreparationEconomy||CurrentTrainingLesson==TrainingLesson.TacticalBank);
 
         /// <summary>
         /// Creates the first-contact practice board, without a combat session,
@@ -33,6 +33,15 @@ namespace MonsterPouch.Gameplay.Match
             => StartTraining(monsterId,whelpIds,TrainingLesson.FirstContact);
 
         public bool StartTraining(string monsterId, IEnumerable<string> whelpIds, TrainingLesson lesson, TrainingCombatOptions options=null)
+            => StartTrainingCore(monsterId,whelpIds,lesson,options,false,null);
+
+        // Only this local introductory duel combines real offers and a weakened
+        // opponent. Both phases use the same pouch and actor instances.
+        public bool StartStarterTraining(string monsterId,IEnumerable<string> whelpIds,Vector2Int? deployment)
+            => StartTrainingCore(monsterId,whelpIds,TrainingLesson.SimpleCombat,TrainingCombatOptions.ForStarterOpponent("popow"),true,deployment);
+
+        bool StartTrainingCore(string monsterId,IEnumerable<string> whelpIds,TrainingLesson lesson,
+            TrainingCombatOptions options,bool starter,Vector2Int? deployment)
         {
             if (IsOnline) return Reject("Sal de la sala antes de iniciar el tutorial.");
             if (Phase != MatchPhase.Menu && !IsTraining) return Reject("Vuelve al menú antes de iniciar el tutorial.");
@@ -41,7 +50,7 @@ namespace MonsterPouch.Gameplay.Match
             UnitDefinition monster = Config.Get(monsterId);
             if (monster == null || !monster.IsMonster) return Reject("Elige un Monster válido.");
             if(!Enum.IsDefined(typeof(TrainingLesson),lesson))return Reject("Módulo de entrenamiento inválido.");
-            bool economy=lesson==TrainingLesson.PreparationEconomy||lesson==TrainingLesson.TacticalBank;
+            bool economy=starter||lesson==TrainingLesson.PreparationEconomy||lesson==TrainingLesson.TacticalBank;
             if((economy||lesson==TrainingLesson.Positioning)&&selection.Length==0)return Reject("El equipo necesita un Whelp para esta práctica.");
             int trainingSeed = CreateRuntimeSeed(seed);
             PouchState nextPlayer, nextBot;
@@ -62,6 +71,10 @@ namespace MonsterPouch.Gameplay.Match
                     nextRivalConfig.Units[index]=TrainingStatScaling.Weaken(source,resolvedOptions.StatMultiplier);
                 }
                 nextBot = new PouchState(nextRivalConfig??Config, trainingSeed ^ 0x45fa1, rivalId, BoardSide.Red, selection);
+#if !ERONYA_BOT_BETA
+                nextPlayer.UseSoloBalance();
+                nextBot.UseSoloBalance();
+#endif
             }
             catch (ArgumentException error) { DisposeTrainingConfig(nextRivalConfig);return Reject(error.Message); }
 
@@ -69,7 +82,7 @@ namespace MonsterPouch.Gameplay.Match
             ClearActors(); Board.BuildBoard(); ResetOnlinePreparation();
             ResetTrainingState();trainingRivalConfig=nextRivalConfig;
             previousOpponent.Clear(); InitialOpponent = null;
-            IsTraining = true;CurrentTrainingLesson=lesson;trainingCombatOptions=resolvedOptions;
+            IsTraining = true;starterCombat=starter;CurrentTrainingLesson=lesson;trainingCombatOptions=resolvedOptions;
             Paused = false; Time.timeScale = 1; Mapper.Flipped = false;
             seed = trainingSeed; chosenMonster = monsterId; chosenWhelpIds = selection.ToArray();
             Player = nextPlayer; Bot = nextBot;
@@ -77,11 +90,14 @@ namespace MonsterPouch.Gameplay.Match
             TrainingWhelpId=selection.FirstOrDefault();
             Bot.Monster.Location = UnitLocation.Brief;
             Bot.Monster.BriefSlot = -1;
-            SessionId = null; Round = 1; PlayerWins = BotWins = 0;
-            LastRoundWinner = null; RoundResultElapsed = 0; accumulator = 0;
+            SessionId = null; Round = 1; PlayerWins = BotWins = 0; ResetWonRoundPresentation();
+            LastRoundWinner = null; RoundResultElapsed = 0;
             Phase = MatchPhase.Preparation; Remaining = 0; Result = Notice = "";
             if(lesson==TrainingLesson.Positioning||economy)
             {
+                if(starter&&deployment.HasValue&&Config.IsDeploymentLegal(LocalSide,deployment.Value)&&
+                    Board.GetCell(deployment.Value.x,deployment.Value.y) is BoardCell cellForHero&&!cellForHero.IsBlocked)
+                    Player.TrySetLocation(monsterId,UnitLocation.Field,deployment.Value,out _);
                 EnsureMonsterPosition(Player);
                 if(lesson==TrainingLesson.Positioning||lesson==TrainingLesson.TacticalBank)
                 {
@@ -89,7 +105,7 @@ namespace MonsterPouch.Gameplay.Match
                     var cell=FormationCell(Player,practice);
                     if(cell!=null)Player.TrySetLocation(TrainingWhelpId,UnitLocation.Field,cell.Coordinates,out _);
                 }
-                if(economy)Player.PrepareTrainingOffers(lesson==TrainingLesson.PreparationEconomy);
+                if(economy)Player.PrepareTrainingOffers(starter||lesson==TrainingLesson.PreparationEconomy);
             }
             if(lesson==TrainingLesson.SimpleCombat)
             {
@@ -111,7 +127,7 @@ namespace MonsterPouch.Gameplay.Match
             return Phase==MatchPhase.Combat;
         }
 
-        public bool RestartTraining()=>IsTraining&&StartTraining(chosenMonster,chosenWhelpIds,CurrentTrainingLesson,trainingCombatOptions);
+        public bool RestartTraining()=>IsTraining&&StartTrainingCore(chosenMonster,chosenWhelpIds,CurrentTrainingLesson,trainingCombatOptions,starterCombat,null);
 
         void CreateTrainingDummy()
         {
@@ -142,16 +158,12 @@ namespace MonsterPouch.Gameplay.Match
         void AdvanceTraining(float dt)
         {
             if(Phase!=MatchPhase.Combat||TrainingCombatFinished||Simulation==null)return;
-            accumulator+=dt;
-            while(accumulator+.00001f>=.1f&&!TrainingCombatFinished)
-            {
-                accumulator-=.1f;Simulation.Step(.1f);
-                if(!Simulation.Finished)continue;
-                TrainingCombatFinished=true;TrainingCombatWon=Simulation.Winner==LocalSide;
-                // Keep the practice result visible for retry/continue, without
-                // entering RoundResult/MatchResult or incrementing BO5 counters.
-                Remaining=0;Changed?.Invoke();
-            }
+            Simulation.Step(dt);
+            if(!Simulation.Finished)return;
+            TrainingCombatFinished=true;TrainingCombatWon=Simulation.Winner==LocalSide;
+            // Keep the practice result visible for retry/continue, without
+            // entering RoundResult/MatchResult or incrementing BO5 counters.
+            Remaining=0;Changed?.Invoke();
         }
 
         int TrainingEnergyCycleTickBudget()
@@ -167,7 +179,7 @@ namespace MonsterPouch.Gameplay.Match
         {
             IsTraining=false;CurrentTrainingLesson=TrainingLesson.FirstContact;trainingTargets.Clear();TrainingTarget=null;
             TrainingCombatFinished=TrainingCombatWon=false;TrainingAttackCount=TrainingDamageDealt=TrainingAbilityCount=0;
-            TrainingWhelpId=null;trainingCombatOptions=null;trainingCombatStarting=false;
+            TrainingWhelpId=null;trainingCombatOptions=null;trainingCombatStarting=starterCombat=false;
             DisposeTrainingConfig(trainingRivalConfig);trainingRivalConfig=null;
         }
 

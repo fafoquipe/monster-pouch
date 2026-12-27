@@ -90,10 +90,12 @@ public sealed class SharedMapHudPlayTests
             foreach(var actor in actorPositions)Assert.AreEqual(actor.Value,actor.Key.transform.position);
             var snapshot=Snapshot("Brief tray","Enemy round HUD","Player round HUD","Round label","Clock","Battle pause");
             if(expected==null)expected=snapshot;else Same(expected,snapshot,style.ToString());
-            Assert.AreEqual(new Vector2(350,202),Node("Brief drop").sizeDelta);
+            Assert.AreEqual(516,Node("Brief drop").rect.width);Assert.GreaterOrEqual(Node("Brief drop").rect.height,146);
             Assert.AreEqual(Vector3.one,Node("Shared brief").localScale);
             Assert.IsFalse(ui.CanvasRoot.GetComponentsInChildren<Transform>(true).Any(t=>t.name=="Casino reference brief"));
-            foreach(string name in new[]{"Bench drop","LISTO","Reroll"})Assert.IsNotNull(Node(name).GetComponent<Button>());
+            foreach(string name in new[]{"LISTO","Reroll"})Assert.IsNotNull(Node(name).GetComponent<Button>());
+            Assert.AreEqual(3,Node("Bank contents").Cast<Transform>().Count(t=>t.name.StartsWith("bank-")));
+            Assert.IsTrue(Node("Bank contents").gameObject.activeInHierarchy);
             ui.ToggleBankContents();yield return null;Canvas.ForceUpdateCanvases();
             var bank=Snapshot("Bank contents");if(expectedBank==null)expectedBank=bank;else Same(expectedBank,bank,style+" open bank");
             Invoke("CloseBankContents");yield return null;

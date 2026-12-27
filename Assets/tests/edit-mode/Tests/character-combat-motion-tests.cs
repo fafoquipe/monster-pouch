@@ -118,7 +118,7 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             var view=Create("atong",out var actor,out var art,out _);
             float windup=CombatSimulation.GetAttackWindup(actor);
             view.Attack(Vector3.right,false,windup);view.AdvancePresentation(windup);
-            view.UseAbility("atong-critical");view.AdvancePresentation(.01f);
+            view.UseAbility("robtron-alternating-critical");view.AdvancePresentation(.01f);
             Assert.IsFalse(view.IsUsingAbility);Assert.IsTrue(view.AttackContactReached);
             Assert.AreSame(art.Animation(UnitFacing.East).Attack[1],view.Renderer.sprite);
             Assert.Greater(view.VisualRoot.localPosition.x,.4f);

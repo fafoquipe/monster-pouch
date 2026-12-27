@@ -56,6 +56,9 @@ public static class MonsterPouchProjectileFieldPreview
             VariantId=property.FindPropertyRelative("VariantId").stringValue,
             RendererId=property.FindPropertyRelative("RendererId").stringValue,
             OverrideSize=property.FindPropertyRelative("OverrideSize").boolValue,
+            OverridePlaybackSpeed=property.FindPropertyRelative("OverridePlaybackSpeed").boolValue,
+            PlaybackSpeed=property.FindPropertyRelative("PlaybackSpeed").floatValue,
+            ArcHeightInCells=property.FindPropertyRelative("ArcHeightInCells").floatValue,
             SizePercent=property.FindPropertyRelative("SizePercent").floatValue
         };
         var source=property.FindPropertyRelative("Frames");slot.Frames=new ProjectileVisualFrame[source.arraySize];

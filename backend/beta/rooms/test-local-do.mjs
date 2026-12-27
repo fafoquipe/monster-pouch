@@ -1,0 +1,13 @@
+import assert from "node:assert/strict";
+import { RoomClient } from "./client.mjs";
+const clients = ["local-alice","local-bob"].map(token => new RoomClient("http://127.0.0.1:18762",token));
+await Promise.all(clients.map(c => c.activate()));
+await Promise.all(clients.map(c => c.queue()));
+const prepare = await Promise.all(clients.map(c => c.status()));
+assert.equal(prepare[0].room.id,prepare[1].room.id);
+await Promise.all(clients.map((c,i) => c.ready(prepare[i])));
+const states = await Promise.all(clients.map(c => c.status()));
+assert.equal(states[0].room.state,"active");
+assert.equal(states[1].room.state,"active");
+assert.equal(states[0].room.id,states[1].room.id);
+console.log(JSON.stringify({engine:"workerd",store:"SQLite Durable Object",authenticatedTestClients:2,activeRooms:1,remote:false}));

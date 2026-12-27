@@ -29,7 +29,8 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
                 var owned = new OwnedUnit(altered);
                 for (int i = 0; i < 3; i++) owned.Tricks[i] = !expected.IsMonster || i==selected;
                 var stats = UnitStats.FromDefinition(altered, owned);
-                var effects = new[] { expected.BaseAbility.EffectId }.Concat(expected.Tricks.Where((t,i)=>!expected.IsMonster || i==selected).Select(t => t.EffectId));
+                var effects = new[] { expected.BaseAbility, expected.Ruleset==CombatRuleset.Eronya?expected.PassiveAbility:null }
+                    .Where(t=>t!=null).Concat(expected.Tricks.Where((t,i)=>!expected.IsMonster || i==selected)).Select(t=>t.EffectId);
                 CollectionAssert.AreEquivalent(effects, stats.EffectIds, expected.Id + " <- " + foreign.Id);
                 Assert.AreEqual(0, stats.LethalEveryHits);
                 Assert.AreEqual(0, stats.SummonInterval);
@@ -50,7 +51,9 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
                 Assert.AreEqual(157, stats.MaxHealth);
                 Assert.AreEqual(23, stats.Attack);
                 Assert.AreEqual(6, stats.AttackRange);
-                CollectionAssert.AreEquivalent(new[] { expected.BaseAbility.EffectId }, stats.EffectIds);
+                var effects = new[] { expected.BaseAbility, expected.Ruleset==CombatRuleset.Eronya?expected.PassiveAbility:null }
+                    .Where(t=>t!=null).Select(t=>t.EffectId);
+                CollectionAssert.AreEquivalent(effects, stats.EffectIds);
                 Assert.IsFalse(stats.HasEffect(unit.Tricks[2].EffectId));
             }
         }

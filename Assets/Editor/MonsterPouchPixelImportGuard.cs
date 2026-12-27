@@ -47,11 +47,6 @@ public sealed class MonsterPouchPixelImportGuard : AssetPostprocessor
         "Assets/art/units/prototypes/dummy-whelp-prototype.png",
         "Assets/art/units/prototypes/popow-hero-prototype.png",
         "Assets/Resources/MonsterPouch/UI/home-background.png",
-        "Assets/Resources/MonsterPouch/UI/MenuItems/batalla.png",
-        "Assets/Resources/MonsterPouch/UI/MenuItems/brief.png",
-        "Assets/Resources/MonsterPouch/UI/MenuItems/figuras.png",
-        "Assets/Resources/MonsterPouch/UI/MenuItems/guia.png",
-        "Assets/Resources/MonsterPouch/UI/MenuItems/sonido.png"
     };
     static readonly string[] Platforms = { "Standalone", "Android", "iPhone", "WebGL", "Windows Store Apps", "tvOS" };
     static readonly Dictionary<string, CleanupStats> LastImported = new Dictionary<string, CleanupStats>(StringComparer.OrdinalIgnoreCase);

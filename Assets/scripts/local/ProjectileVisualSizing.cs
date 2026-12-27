@@ -8,7 +8,7 @@ using UnityEngine.UI;
 
 namespace MonsterPouch.Local
 {
-    public enum ProjectileVisualSource { Basic, Ability, Upgrade1, Upgrade2, Upgrade3 }
+    public enum ProjectileVisualSource { Basic, Ability, Upgrade1, Upgrade2, Upgrade3, Passive }
 
     public sealed class ProjectileVisualRegistry
     {
@@ -43,6 +43,7 @@ namespace MonsterPouch.Local
 
         public static ProjectileVisualSlot Resolve(CharacterDefinition character, ProjectileVisualSource source, string variant)
         {
+            if (character == null) return null;
             ProjectileVisualSlot[] slots = null;
             if (source == ProjectileVisualSource.Basic) slots = character.Attack?.ProjectileVisuals;
             else if (source == ProjectileVisualSource.Ability) slots = character.Ability?.ProjectileVisuals;
@@ -52,9 +53,24 @@ namespace MonsterPouch.Local
                 if (character.Upgrades != null && index >= 0 && index < character.Upgrades.Length)
                     slots = character.Upgrades[index]?.ProjectileVisuals;
             }
-            if (slots != null) foreach (var slot in slots)
-                if (slot != null && slot.VariantId == variant) return slot;
-            return null;
+            ProjectileVisualSlot selected=null;
+            if(slots!=null)foreach(var slot in slots)if(slot!=null&&slot.VariantId==variant){selected=slot;break;}
+            // Read the former location until the targeted Editor migration moves it.
+            // The live sheet puts Toronko's cones on Trick 3, not its energy Trick 2.
+            if(selected==null&&character.Id=="tokoro"&&source==ProjectileVisualSource.Upgrade3&&variant=="flight"&&character.Upgrades?.Length>1)
+                foreach(var legacy in character.Upgrades[1]?.ProjectileVisuals??System.Array.Empty<ProjectileVisualSlot>())
+                    if(legacy?.VariantId==variant&&legacy.RendererId=="cone"){selected=legacy;break;}
+            return CapturePlayback(character,source,selected);
+        }
+        public static ProjectileVisualSlot CapturePlayback(CharacterDefinition character,ProjectileVisualSource source,ProjectileVisualSlot selected)
+        {
+            var profile=source==ProjectileVisualSource.Basic?character.Animations?.Basic:source==ProjectileVisualSource.Ability?character.Animations?.Main:source==ProjectileVisualSource.Passive?character.Animations?.Passive:
+                character.Animations?.Resolve(character,"visual-trick-"+((int)source-(int)ProjectileVisualSource.Upgrade1));
+            float inherited=CharacterActionAnimation.Speed(profile?.ProjectilePlaybackSpeed??1);
+            if(selected?.OverridePlaybackSpeed==true||inherited==1)return selected;
+            // Capture this emission's visual settings; do not mutate the shared asset slot.
+            var resolved=selected==null?new ProjectileVisualSlot():JsonUtility.FromJson<ProjectileVisualSlot>(JsonUtility.ToJson(selected));
+            resolved.OverridePlaybackSpeed=true;resolved.PlaybackSpeed=inherited;return resolved;
         }
 
         public static ProjectileVisualSlot ResolveEmission(ProjectileVisualRegistry registry,
@@ -66,12 +82,16 @@ namespace MonsterPouch.Local
                 return null;
             var character = registry?.Get(actor.BaseStats.DefinitionId);
             if (character == null) return null;
+            // The authoritative large note remains Basic damage, but owns a distinct visual variant.
+            if(emission.Note!=null&&emission.EffectId==character.Ability?.Definition?.EffectId)
+                return Resolve(character,ProjectileVisualSource.Ability,variant);
             if (!emission.IsAbility) return Resolve(character, ProjectileVisualSource.Basic, variant);
             if (character.Ability?.Definition?.EffectId == emission.EffectId)
                 return Resolve(character, ProjectileVisualSource.Ability, variant);
             if (character.Upgrades != null) for (int i = 0; i < character.Upgrades.Length && i < 3; i++)
                 if (character.Upgrades[i]?.Definition?.EffectId == emission.EffectId)
                     return Resolve(character, (ProjectileVisualSource)((int)ProjectileVisualSource.Upgrade1 + i), variant);
+            if(character.General?.PassiveAbility?.EffectId==emission.EffectId)return Resolve(character,ProjectileVisualSource.Passive,variant);
             return null; // Unknown/missing emission context retains the exact legacy visual.
         }
 
@@ -79,6 +99,13 @@ namespace MonsterPouch.Local
         {
             if (sprite != null)
                 proceduralBounds[sprite] = ProjectileVisualGeometry.AlphaBounds(pixels, width, height, sprite.rect);
+        }
+
+        public static void RegisterAuthoredBounds(Sprite sprite, Rect rect)
+        {
+            if(sprite==null||float.IsNaN(rect.x+rect.y+rect.width+rect.height)||rect.width<=0||rect.height<=0||rect.x<0||rect.y<0||rect.xMax>1.00001f||rect.yMax>1.00001f)
+                throw new System.ArgumentException("Authored sprite alpha bounds must fit its rectangle.");
+            proceduralBounds[sprite]=rect;
         }
 
         public static void UnregisterProcedural(Sprite sprite)
@@ -116,10 +143,12 @@ namespace MonsterPouch.Local
         {
             if(image==null||image.sprite==null)return Vector2.zero;
             var frame=slot?.Frame(image.sprite);
-            if(frame==null)return Vector2.zero;
+            Rect visible;
+            if(frame!=null)visible=frame.VisibleRect;
+            else if(!proceduralBounds.TryGetValue(image.sprite,out visible))return Vector2.zero;
             var drawn=ProjectileVisualGeometry.Fit(image.rectTransform.sizeDelta,image.sprite.rect.size,image.preserveAspect);
             drawn=Vector2.Scale(drawn,new Vector2(image.rectTransform.localScale.x,image.rectTransform.localScale.y));
-            return ProjectileFlightRendering.CenterOffset(frame.VisibleRect,drawn,image.rectTransform.localEulerAngles.z);
+            return ProjectileFlightRendering.CenterOffset(visible,drawn,image.rectTransform.localEulerAngles.z);
         }
         // Trails are presentation satellites: retain their trajectory and ratio, but disappear at visual zero.
         public static float Ratio(ProjectileVisualSlot slot, Vector2 original, Vector2 resized)

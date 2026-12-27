@@ -26,7 +26,7 @@ public sealed class LobbyViewRefreshPlayTests
         if(ui!=null){ui.CloseModal();ui.Match.Menu();}
         account?.Dispose();account=null;LobbyAnimationDirector.PlaybackEnabled=playbackBefore;yield return null;
     }
-    [UnityTest] public IEnumerator LobbyBriefAndPickerUse43NewStillsAndExistingTaurisWithoutReplacingProfileAvatars()
+    [UnityTest] public IEnumerator LobbyPickerAndBriefShareTheRoadIllustrations()
     {
         AssertMenuFigures();
         var avatars=ui.CanvasRoot.GetComponentsInChildren<PlayerAvatarGraphic>();Assert.IsNotEmpty(avatars);
@@ -40,7 +40,8 @@ public sealed class LobbyViewRefreshPlayTests
         var figures=ui.CanvasRoot.GetComponentsInChildren<LobbyFrameGraphic>();Assert.IsNotEmpty(figures);
         foreach(var figure in figures)
         {
-            Assert.AreEqual(figure.UnitId!="tauris",figure.UsesLobbyView,figure.UnitId);
+            Assert.IsTrue(figure.UsesIllustratedIdle,figure.UnitId);
+            Assert.AreSame(PlayableMenuIdle.Illustration(figure.UnitId),figure.CurrentSprite,figure.UnitId);
             Assert.IsNotNull(figure.CurrentSprite,figure.UnitId);
             Assert.IsFalse(figure.HasAuthoredFrames,figure.UnitId);Assert.IsTrue(figure.IsAtRest,figure.UnitId);
         }

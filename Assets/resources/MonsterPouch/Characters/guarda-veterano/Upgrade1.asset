@@ -13,18 +13,26 @@ MonoBehaviour:
   m_Name: Upgrade1
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: guarda-veterano-vinculo-profundo
+    EffectId: veldor-harmful-seeds
     Trigger: 0
     EveryAttacks: 0
     Id: guarda-veterano-vinculo-profundo
-    Name: "V\xEDnculo profundo"
-    Description: "Liana: ra\xEDces {rootDuration} s; inmoviliza, permite atacar."
+    Name: "Semillas Da\xF1inas"
+    NameEs: "Semillas Da\xF1inas"
+    NameEn: Harmful Seeds
+    AutoNameEs: "Semillas Da\xF1inas"
+    AutoNameEn: Harmful Seeds
+    Description: "Los enemigos enraizados por sus semillas reciben {damage} de da\xF1o
+      cada {interval} s."
     Parameters:
-    - Key: rootDuration
-      Value: 5.5
+    - Key: damage
+      Value: 5
+    - Key: interval
+      Value: 1
     Area:
       Shape: 0
       SquareSize: 0
+      DiamondRadius: 0
       IncludeCenter: 0
       UpWidth: 1
       UpDepth: 0

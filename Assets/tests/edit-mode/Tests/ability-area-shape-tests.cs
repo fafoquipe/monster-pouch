@@ -46,7 +46,7 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             Assert.AreEqual(1,events.Count);Assert.AreEqual(events[0].Length,events[0].Distinct().Count());
             CollectionAssert.AreEquivalent(expected,events[0].Select(c=>new AbilityAreaCell(c.X,c.Y)));
             foreach(var unit in units)
-                Assert.AreEqual(unit.Side==side&&events[0].Contains(unit.CurrentCell)?.2f:0,simulation.PokrakBubbleReduction(unit),.0001f,unit.UnitId);
+                Assert.AreEqual(unit.Side==side&&events[0].Contains(unit.CurrentCell)?.25f:0,simulation.PokrakBubbleReduction(unit),.0001f,unit.UnitId);
             Assert.AreEqual(0,simulation.PokrakBubbleReduction(caster),"Disabled center must not be implicitly included.");
         }
         [Test] public void CombatSnapshotCopiesAreaAndPreservesUnrelatedSavedValues()
@@ -127,24 +127,24 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             finally{Object.DestroyImmediate(ability);}
         }
         [TestCase(BoardSide.Blue)] [TestCase(BoardSide.Red)]
-        public void DiamondHealingTrickUsesTheSharedAreaAndExcludesTheSeparateSelfHeal(BoardSide side)
+        public void DiamondTreeExplosionUsesTheSharedAreaAndExcludesFriendlyDamage(BoardSide side)
         {
-            var go=new GameObject("healing-board");objects.Add(go);board=go.AddComponent<BoardManager>();board.BuildBoard();
+            var go=new GameObject("tree-area-board");objects.Add(go);board=go.AddComponent<BoardManager>();board.BuildBoard();
             var definition=EronyaRoster.CreateAll().Single(d=>d.Id=="arboreo");
-            definition.Tricks[2].Area=new AbilityAreaDefinition{Shape=AbilityAreaShape.Diamond,DiamondRadius=1};
-            var caster=Unit(definition,2,4,side,2);caster.IsPassiveTrainingTarget=true;
-            var adjacent=Unit(new UnitDefinition{Id="adjacent",MaxHealth=100},3,4,side);adjacent.IsPassiveTrainingTarget=true;
-            var diagonal=Unit(new UnitDefinition{Id="diagonal",MaxHealth=100},3,3,side);diagonal.IsPassiveTrainingTarget=true;
-            var enemy=Unit(new UnitDefinition{Id="enemy",MaxHealth=1000},5,9,side==BoardSide.Blue?BoardSide.Red:BoardSide.Blue);
-            enemy.IsPassiveTrainingTarget=true;
-            simulation=new CombatSimulation(board);simulation.Begin(new[]{caster,adjacent,diagonal,enemy});
-            caster.ApplyDamage(90);adjacent.ApplyDamage(30);diagonal.ApplyDamage(30);
-            var footprints=new List<BoardCell[]>();
-            simulation.AreaEffect+=(unit,effect,cells)=>{if(unit==caster&&effect=="edited-area:arboreo-corazon-ancestral")footprints.Add(cells);};
-            simulation.Step(.1f);
-            Assert.AreEqual(47,caster.CurrentHealth);Assert.AreEqual(80,adjacent.CurrentHealth);Assert.AreEqual(70,diagonal.CurrentHealth);
+            definition.Tricks[0].Area=new AbilityAreaDefinition{Shape=AbilityAreaShape.Diamond,DiamondRadius=1,IncludeCenter=true};
+            var caster=Unit(definition,2,4,side,0);caster.IsPassiveTrainingTarget=true;
+            var rival=side==BoardSide.Blue?BoardSide.Red:BoardSide.Blue;
+            var adjacent=Unit(new UnitDefinition{Id="adjacent",MaxHealth=100},3,5,rival);adjacent.IsPassiveTrainingTarget=true;
+            var diagonal=Unit(new UnitDefinition{Id="diagonal",MaxHealth=100},3,4,rival);diagonal.IsPassiveTrainingTarget=true;
+            var friend=Unit(new UnitDefinition{Id="friend",MaxHealth=100},1,5,side);friend.IsPassiveTrainingTarget=true;
+            simulation=new CombatSimulation(board);simulation.Begin(new[]{caster,adjacent,diagonal,friend});
+            typeof(CombatSimulation).GetMethod("SpawnBrolTree",Hidden).Invoke(simulation,new object[]{Actor(caster),board.GetCell(2,5),40,false});
+            var tree=simulation.CombatOnlyUnits.Single();var footprints=new List<BoardCell[]>();
+            simulation.AreaEffect+=(unit,effect,cells)=>{if(effect==BrolReworkDefinition.Burst)footprints.Add(cells);};
+            tree.ApplyDamage(10000);simulation.Step(.1f);
+            Assert.AreEqual(110,caster.CurrentHealth);Assert.AreEqual(90,adjacent.CurrentHealth);Assert.AreEqual(100,diagonal.CurrentHealth);Assert.AreEqual(100,friend.CurrentHealth);
             Assert.AreEqual(1,footprints.Count);
-            CollectionAssert.AreEquivalent(new[]{board.GetCell(1,4),board.GetCell(3,4),board.GetCell(2,3),board.GetCell(2,5)},footprints[0]);
+            CollectionAssert.AreEquivalent(new[]{board.GetCell(1,5),board.GetCell(3,5),board.GetCell(2,4),board.GetCell(2,6),board.GetCell(2,5)},footprints[0]);
         }
         [TestCase(BoardSide.Blue)] [TestCase(BoardSide.Red)]
         public void DiamondShieldTrickProtectsOnlyAlliesInItsArea(BoardSide side)

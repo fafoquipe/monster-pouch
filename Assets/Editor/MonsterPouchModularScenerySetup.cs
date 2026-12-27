@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Linq;
 using System.Collections.Generic;
@@ -13,22 +13,8 @@ public static class MonsterPouchModularScenerySetup
     [MenuItem("Monster Pouch/Art/Configure modular arenas")]
     public static string Apply()
     {
-        if(Application.isPlaying)throw new InvalidOperationException("Exit Play Mode before configuring scenery.");
-        foreach(string id in new[]{"classic","royal"})
-        {
-            var sprites=ImportAtlas(id);
-            string path="Assets/resources/MonsterPouch/Styles/"+id+"-scenery.asset";
-            var scenery=AssetDatabase.LoadAssetAtPath<ArenaSceneryDefinition>(path);
-            if(scenery==null)
-            {
-                scenery=ScriptableObject.CreateInstance<ArenaSceneryDefinition>();
-                if(id=="classic")ConfigurePark(scenery,sprites);else ConfigureRoyal(scenery,sprites);
-                AssetDatabase.CreateAsset(scenery,path);
-            }
-            var style=AssetDatabase.LoadAssetAtPath<EnvironmentStyle>("Assets/resources/MonsterPouch/Styles/"+id+".asset");
-            style.Scenery=scenery;EditorUtility.SetDirty(style);
-        }
-        AssetDatabase.SaveAssets();return "Park and royal maps now use independently editable props; existing custom layouts preserved.";
+        // Keep this entry point compatible with editor callers without recreating retired art.
+        return "The nine arenas use the current Styles/Nations artwork catalog.";
     }
     public static string ConfigureFurniture()
     {
@@ -44,10 +30,7 @@ public static class MonsterPouchModularScenerySetup
     }
     public static string ConfigureExistingLamps()
     {
-        var path="Assets/resources/MonsterPouch/Styles/royal-scenery.asset";
-        var style=AssetDatabase.LoadAssetAtPath<ArenaSceneryDefinition>(path);
-        foreach(var element in style.Elements)if(element.Sprite!=null&&element.Sprite.name=="candles")element.LightStrength=.20f;
-        EditorUtility.SetDirty(style);AssetDatabase.SaveAssets();return "Royal candles now illuminate nearby character sprites.";
+        return "Current map lighting remains editable in EnvironmentStyle and SceneCharacterLight.";
     }
     internal static Dictionary<string,Sprite> ImportAtlas(string id)
     {

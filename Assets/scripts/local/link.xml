@@ -1,0 +1,30 @@
+<linker>
+  <!-- GeneralShop validates native JSON fields by reflection and deserializes quotes with Json.NET. -->
+  <!-- Preserve only the reachable wire models, not the gameplay or client assemblies as a whole. -->
+  <assembly fullname="MonsterPouch.Gameplay">
+    <type fullname="MonsterPouch.Gameplay.Profiles.GuestShopQuote" preserve="all" />
+    <type fullname="MonsterPouch.Gameplay.Profiles.GuestShopOddsRow" preserve="all" />
+    <type fullname="MonsterPouch.Gameplay.Profiles.GuestShopOffer" preserve="all" />
+    <type fullname="MonsterPouch.Gameplay.Profiles.GuestShopResource" preserve="all" />
+    <type fullname="MonsterPouch.Gameplay.Profiles.GuestShopRequest" preserve="all" />
+    <type fullname="MonsterPouch.Gameplay.Profiles.GuestShopReceipt" preserve="all" />
+    <type fullname="MonsterPouch.Gameplay.Profiles.GuestWalletEvent" preserve="all" />
+    <type fullname="MonsterPouch.Gameplay.Profiles.GuestEconomyTable" preserve="all" />
+    <type fullname="MonsterPouch.Gameplay.Profiles.GuestEconomyCharacter" preserve="all" />
+    <type fullname="MonsterPouch.Gameplay.Profiles.GuestPouchRoomConfiguration" preserve="all" />
+    <type fullname="MonsterPouch.Gameplay.Profiles.GuestPouchResourceReward" preserve="all" />
+    <type fullname="MonsterPouch.Gameplay.Profiles.GuestPouchInstance" preserve="all" />
+    <type fullname="MonsterPouch.Gameplay.Profiles.GuestPouchOpenReceipt" preserve="all" />
+    <type fullname="MonsterPouch.Gameplay.Machines.MachineOwnership" preserve="all" />
+    <type fullname="MonsterPouch.Gameplay.Machines.MachineDrawReceipt" preserve="all" />
+    <type fullname="MonsterPouch.Gameplay.Machines.PlayerMachineAmount" preserve="all" />
+    <type fullname="MonsterPouch.Gameplay.Profiles.GuestShopStatus" preserve="all" />
+    <type fullname="MonsterPouch.Gameplay.Profiles.GuestShopOfferKind" preserve="all" />
+    <type fullname="MonsterPouch.Gameplay.Profiles.GuestShopPayment" preserve="all" />
+    <type fullname="MonsterPouch.Gameplay.Profiles.GuestWalletEventKind" preserve="all" />
+    <type fullname="MonsterPouch.Gameplay.Profiles.GuestPouchKind" preserve="all" />
+    <type fullname="MonsterPouch.Gameplay.Profiles.GuestPouchRewardKind" preserve="all" />
+    <type fullname="MonsterPouch.Gameplay.Profiles.PermanentCurrency" preserve="all" />
+    <type fullname="MonsterPouch.Gameplay.Machines.MachineGuarantee" preserve="all" />
+  </assembly>
+</linker>

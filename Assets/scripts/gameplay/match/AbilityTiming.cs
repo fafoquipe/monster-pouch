@@ -14,20 +14,23 @@ namespace MonsterPouch.Gameplay.Match
         {
             switch(kind)
             {
+                case "anuik-super": return "anuik-clone";
                 case "bugaloo-super": return "bugaloo-reflect";
                 case "popow-super": return "popow-dash";
                 case "sepora-super": return "sepora-storm";
                 case "tauris-super": return "tauris-execute";
-                case "suki-super": return "suki-fish-shield";
+                case "suki-super": return "suka-absorption-shield";
                 case "pokrak-super": return "pokrak-bubbles";
                 case "kazuru-super": return "kazuru-rising-rings";
-                case "rosie-super": return "rosie-healing-rose";
-                case "flo-super": return "flo-flower";
-                case "kayon-super": return "kayon-summon";
-                case "stein-super": return "stein-stun";
+                case "rosie-super": return "rosie-healing-bloom";
+                case "atori-super": return "baltrik-stunning-headbutt";
+                case "flo-super": return FloruReworkDefinition.Main;
+                case "kayon-super": return WudoReworkDefinition.Main;
+                case "stein-super": return "stenko-chain-lightning";
                 case "tokoro-super": return "tokoro-headbutt";
-                case "gochan-super": return "gochan-seal-burst";
-                case "hymay-super": return "hymay-pull";
+                case "gochan-super": return GocharReworkDefinition.Main;
+                case "jazar-super": return JazzyReworkDefinition.Main;
+                case "hymay-super": return HymalReworkDefinition.Main;
                 default: return kind ?? "";
             }
         }
@@ -40,11 +43,11 @@ namespace MonsterPouch.Gameplay.Match
         public static bool HasPhases(UnitStats stats,string kind) => stats.AbilityValue(Effect(kind),"castDuration",-2)>=-1;
         public static float Duration(UnitStats stats,string kind,float fallback=.65f)
         {
-            if(kind=="blotan-income")fallback=BlotanIncomeFallbackDuration;
+            if((kind=="blotan-income"||kind=="blotun-moonken-generation"))fallback=BlotanIncomeFallbackDuration;
             float duration=HasPhases(stats,kind)
                 ? Cast(stats,kind)+Hold(stats,kind)+Recovery(stats,kind)
                 : stats.AbilityValue(Effect(kind),"animationDuration",0)>0 ? stats.AbilityValue(Effect(kind),"animationDuration",0) : fallback;
-            return kind=="blotan-income"&&duration<=0?BlotanIncomeFallbackDuration:duration;
+            return (kind=="blotan-income"||kind=="blotun-moonken-generation")&&duration<=0?BlotanIncomeFallbackDuration:duration;
         }
         public static int Damage(UnitStats stats,string effect,int automatic)
         {

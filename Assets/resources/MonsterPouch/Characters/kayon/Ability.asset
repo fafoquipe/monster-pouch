@@ -13,15 +13,35 @@ MonoBehaviour:
   m_Name: Ability
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: kayon-summon
+    EffectId: wudo-wooden-dolls
     Trigger: 1
     EveryAttacks: 0
     Id: kayon-summon
-    Name: Refuerzo Dummy
-    Description: Invoca 1 Dummy para luchar a su lado.
+    Name: Muñecos de madera
+    NameEs: Muñecos de madera
+    AutoNameEs: Muñecos de madera
+    NameEn: Wooden Dolls
+    AutoNameEn: Wooden Dolls
+    Description: 'Invoca {count} muñecos de madera: {health} PV, {damage} de daño, alcance {range}, intervalo de ataque {attackInterval} s, primer ataque {firstAttack} s, movimiento {moveInterval} s por casilla e IQ {iq}.'
     Parameters:
     - Key: count
       Value: 2
+    - Key: health
+      Value: 3
+    - Key: damage
+      Value: 7
+    - Key: range
+      Value: 1
+    - Key: attackInterval
+      Value: 1
+    - Key: firstAttack
+      Value: 0.5
+    - Key: moveInterval
+      Value: 0.8
+    - Key: iq
+      Value: 5
+    - Key: maxSummons
+      Value: 20
     - Key: castDuration
       Value: 0.35
     - Key: holdDuration

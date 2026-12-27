@@ -13,7 +13,7 @@ namespace MonsterPouch.Gameplay.Profiles
             var profile = LoadExisting();
             if (NeedsRecovery) throw new InvalidDataException("Recover the profile before claiming tutorial rewards.");
             if (profile == null || profile.CollectionMode != GuestCollectionMode.StarterInventory || profile.HasLegacyAccess || profile.Starter == null ||
-                profile.NextTutorialModuleId != module && !profile.CompletedTutorialModules.Contains(module))
+                !profile.CanPlayTutorialModule(module))
                 throw new InvalidOperationException("This tutorial module is not available.");
             return profile;
         }
@@ -34,7 +34,7 @@ namespace MonsterPouch.Gameplay.Profiles
                 CommitPouchProfile(next); return next;
             }
         }
-        public LocalGuestProfile OpenTutorialPouch()
+        public LocalGuestProfile OpenTutorialPouch(MatchConfig catalogue=null)
         {
             using (Lock())
             {
@@ -49,6 +49,7 @@ namespace MonsterPouch.Gameplay.Profiles
                 next.WalletEvents.Add(new GuestWalletEvent { Id = pouch.Id, SourceId = LocalGuestProfile.TutorialPouchApproval,
                     TimestampUtc = pouch.OpenedUtc, Kind = GuestWalletEventKind.FreeCredit,
                     Amounts = new[] { new PlayerMachineAmount { Currency = resource.Currency, Amount = resource.Amount } } });
+                if(next.QuickOnboarding)pouch.CharacterId=GrantQuickTutorialCharacter(next,catalogue,GuestTutorialModules.ProgressionCollection,pouch.OpenedUtc);
                 CommitPouchProfile(next); return next;
             }
         }

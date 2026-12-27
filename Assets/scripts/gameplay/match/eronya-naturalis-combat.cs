@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Collections.Generic;
 using MonsterPouch.Gameplay.Board;
 
@@ -13,6 +14,7 @@ namespace MonsterPouch.Gameplay.Match
             public int StationarySince;
             public bool StationaryReductionAttempted;
             public int LandedBasics;
+            public int PassiveActivations; // Presentation sequence; never used by combat rules.
             public int AncestralHeartUses;
         }
 
@@ -35,7 +37,7 @@ namespace MonsterPouch.Gameplay.Match
         }
 
         private int EronyaNaturalisTicks(ActorClock actor, string effect, string key, float fallback) =>
-            (int)Math.Round(V(actor, effect, key, fallback) * 10f, MidpointRounding.AwayFromZero);
+            FactionParameterTicks(key, V(actor, effect, key, fallback));
 
         private int EronyaNaturalisInt(ActorClock actor, string effect, string key, int fallback) =>
             (int)Math.Round(V(actor, effect, key, fallback), MidpointRounding.AwayFromZero);
@@ -47,10 +49,13 @@ namespace MonsterPouch.Gameplay.Match
         {
             EronyaNaturalisStates.Remove(actor);
             EronyaNaturalisStateFor(actor);
+            if(CurrentVeldor(actor))ResetVeldorStillness(actor);
         }
 
         private void EronyaNaturalisTick(ActorClock actor)
         {
+            TickCaelPropagation(actor);
+            if(CurrentVeldor(actor)){TickVeldorStillness(actor);return;}
             if(!EronyaNaturalisAlive(actor)||Id(actor)!="guarda-veterano")return;
             if(EronyaIsMoving(actor)){EronyaNaturalisMovementStarted(actor);return;}
             var state=EronyaNaturalisStateFor(actor);
@@ -64,7 +69,7 @@ namespace MonsterPouch.Gameplay.Match
 
         private void EronyaNaturalisEndTick(ActorClock actor)
         {
-            if (!EronyaNaturalisAlive(actor) || Id(actor) != "arboreo" || !EronyaHasTrick(actor,2)) return;
+            if (CurrentBrol(actor)||!EronyaNaturalisAlive(actor) || Id(actor) != "arboreo" || !EronyaHasTrick(actor,2)) return;
             var state = EronyaNaturalisStateFor(actor);
             const string effect = "arboreo-corazon-ancestral";
             decimal threshold = (decimal)V(actor, effect, "thresholdPercent", 30f) / 100m;
@@ -100,17 +105,19 @@ namespace MonsterPouch.Gameplay.Match
             {
                 case "cael":
                     effect = "cael-torbellino-de-hojas";
-                    target = EronyaNaturalisEnemy(actor, EronyaNaturalisInt(actor, effect, "range", 3));
+                    target = CaelCastTarget(actor);
                     break;
                 case "guarda-veterano":
+                    if(CurrentVeldor(actor)){if(VeldorSeedCells(actor).Count==0)return false;effect=VeldorSeeds;target=actor;break;}
                     effect = "guarda-veterano-liana-vinculante";
                     target = EronyaNaturalisEnemy(actor, EronyaNaturalisInt(actor, effect, "range", 2));
                     break;
                 case "arboreo":
-                    effect = "arboreo-abrazo-del-bosque";
-                    target = EronyaNaturalisArboreoPlanTarget(actor);
+                    effect = CurrentBrol(actor)?BrolReworkDefinition.Main:"arboreo-abrazo-del-bosque";
+                    target = CurrentBrol(actor)?BrolPlanTarget(actor):EronyaNaturalisArboreoPlanTarget(actor);
                     break;
                 case "antidota":
+                    if(CurrentNidra(actor)){effect=NidraPetal;target=NidraPetalTarget(actor);break;}
                     effect = "antidota-brote-vital";
                     target = EronyaMostInjured(actor, EronyaNaturalisInt(actor, effect, "range", 3));
                     if (target != null && EronyaHealthFraction(target) >= 1m) target = null;
@@ -153,45 +160,60 @@ namespace MonsterPouch.Gameplay.Match
             switch (Id(actor))
             {
                 case "cael": EronyaNaturalisCaelCast(actor, plan); break;
-                case "guarda-veterano": EronyaNaturalisGuardaCast(actor, plan); break;
-                case "arboreo": EronyaNaturalisArboreoCast(actor); break;
-                case "antidota": EronyaNaturalisAntidotaCast(actor); break;
+                case "guarda-veterano": if(CurrentVeldor(actor))PlantVeldorSeeds(actor);else EronyaNaturalisGuardaCast(actor, plan); break;
+                case "arboreo": if(CurrentBrol(actor))CastBrolTree(actor);else EronyaNaturalisArboreoCast(actor); break;
+                case "antidota": if(CurrentNidra(actor))LaunchNidraPetal(actor);else EronyaNaturalisAntidotaCast(actor); break;
             }
         }
 
-        private void EronyaNaturalisCaelCast(ActorClock actor, EronyaCastPlan plan)
+        private sealed class CaelRootPropagation
         {
-            const string active = "cael-torbellino-de-hojas";
-            const string last = "cael-mandato-de-raiz-madre";
-
-            var target = EronyaNaturalisEnemy(actor, EronyaNaturalisInt(actor, active, "range", 3), plan);
-            if (target == null) return;
-            var affected = SelectAbilityArea(actor,active,target.Unit.CurrentCell,target.Unit.Side,()=>
-                EronyaInRadius(target.Unit.CurrentCell,target.Unit.Side,EronyaNaturalisInt(actor,active,"radius",1)));
-            var cells = new List<BoardCell>();
-            foreach (var enemy in affected)
+            public ActorClock Source;public int Version,Next,Remaining;
+            public BoardCell LastCell;public readonly HashSet<ActorClock> Visited=new HashSet<ActorClock>();
+        }
+        private readonly List<CaelRootPropagation> caelRoots=new List<CaelRootPropagation>();
+        private int CaelRootTicks(ActorClock actor) => EffectDurationTicks(V(actor,"cael-torbellino-de-hojas","rootDuration",2)+
+            (EronyaHasTrick(actor,0)?V(actor,"cael-hojas-tenaces","extraRootDuration",1):0));
+        private void ApplyCaelRoot(ActorClock actor,ActorClock target)
+        {
+            int duration=CaelRootTicks(actor);
+            if(EronyaApplyStatus(actor,target,EronyaStatusKind.Root,"cael-torbellino-de-hojas",1,duration)&&EronyaHasTrick(actor,2))
+                ApplyWeakness(target,1+V(actor,"cael-mandato-de-raiz-madre","vulnerabilityPercent",25)/100f,tick+duration);
+        }
+        private void EronyaNaturalisCaelCast(ActorClock actor,EronyaCastPlan plan)
+        {
+            const string active="cael-torbellino-de-hojas";
+            var target=CaelCastTarget(actor,plan);
+            if(target==null)return;
+            EronyaDealDamage(actor,target,V(actor,active,"damage",12),active);
+            EronyaPush(actor,target,EronyaNaturalisInt(actor,active,"pushCells",1),V(actor,active,"pushTravelSeconds",.3f));
+            ApplyCaelRoot(actor,target);
+            int count=EronyaNaturalisInt(actor,active,"propagationTargets",2)+
+                (EronyaHasTrick(actor,1)?EronyaNaturalisInt(actor,"cael-savia-dorada","extraPropagationTargets",2):0);
+            if(count>0)
             {
-                bool primary = enemy == target;
-                float amount = V(actor, EronyaHasTrick(actor,2) ? last : active,
-                    primary ? "damage" : "secondaryDamage", primary ? (EronyaHasTrick(actor,2) ? 25 : 19) : (EronyaHasTrick(actor,2) ? 15 : 11));
-                EronyaDealDamage(actor, enemy, amount, active);
-                if (EronyaHasTrick(actor,0))
-                    EronyaApplyStatus(actor, enemy, EronyaStatusKind.Slow, "cael-hojas-tenaces",
-                        V(actor, "cael-hojas-tenaces", "slowPercent", 20f) / 100f,
-                        EronyaNaturalisTicks(actor, "cael-hojas-tenaces", "duration", 3f));
-                if (primary && EronyaHasTrick(actor,2))
-                    EronyaApplyStatus(actor, enemy, EronyaStatusKind.Root, last, 1f,
-                        EronyaNaturalisTicks(actor, last, "rootDuration", 1.2f));
-                cells.Add(enemy.Unit.CurrentCell);
+                var propagation=new CaelRootPropagation{Source=actor,Version=actor.Unit.CombatResetVersion,LastCell=target.Unit.CurrentCell,
+                    Remaining=count,Next=tick+Math.Max(1,EronyaNaturalisTicks(actor,active,"propagationInterval",.5f))};
+                propagation.Visited.Add(target);caelRoots.Add(propagation);
             }
-            if (EronyaHasTrick(actor,1))
+            EmitCaelContact(actor,target);
+        }
+        private void TickCaelPropagation(ActorClock actor)
+        {
+            const string active="cael-torbellino-de-hojas";
+            foreach(var propagation in caelRoots.Where(p=>p.Source==actor).ToArray())
             {
-                const string heal = "cael-savia-dorada";
-                var other = EronyaMostInjured(actor, EronyaNaturalisInt(actor, heal, "range", 2), false);
-                EronyaHeal(actor, actor, EronyaNaturalisInt(actor, heal, "heal", 10), heal);
-                if (other != null) EronyaHeal(actor, other, EronyaNaturalisInt(actor, heal, "allyHeal", 7), heal);
+                if(actor.Unit.CombatResetVersion!=propagation.Version||!EronyaValidActor(actor)){caelRoots.Remove(propagation);continue;}
+                if(tick<propagation.Next)continue;
+                var candidates=CaelPropagationCandidates(actor,propagation.LastCell);
+                var target=candidates.Where(e=>!propagation.Visited.Contains(e))
+                    .OrderBy(e=>EronyaDistance(e.Unit.CurrentCell,propagation.LastCell)).ThenBy(e=>e.Unit.UnitId,StringComparer.Ordinal).FirstOrDefault();
+                if(target==null){caelRoots.Remove(propagation);continue;}
+                propagation.Visited.Add(target);propagation.LastCell=target.Unit.CurrentCell;
+                ApplyCaelRoot(actor,target);if(!RuleBlocks(target,RuleEffectId.RootVines))NotifyEffectVisual(target,"spread");EmitCaelContact(actor,target);
+                propagation.Next=tick+Math.Max(1,EronyaNaturalisTicks(actor,active,"propagationInterval",.5f));
+                if(--propagation.Remaining<=0)caelRoots.Remove(propagation);
             }
-            EronyaEmitAbility(actor, active, cells.ToArray());
         }
 
         private void EronyaNaturalisGuardaCast(ActorClock actor, EronyaCastPlan plan)
@@ -274,22 +296,16 @@ namespace MonsterPouch.Gameplay.Match
         {
             if (!EronyaNaturalisAlive(actor) || hit == null || !hit.Landed || hit.Origin != EronyaDamageOrigin.Basic) return;
             string id = Id(actor);
-            if (id != "cael" && id != "antidota") return;
+            if (id != "antidota"||CurrentNidra(actor)) return;
             var state = EronyaNaturalisStateFor(actor);
             string effect = id == "cael" ? "cael-voluntad-del-guardian" : "antidota-savia-compartida";
             int period = Math.Max(1, EronyaNaturalisInt(actor, effect, "everyAttacks", 3));
             state.LandedBasics = (state.LandedBasics + 1) % period;
             if (state.LandedBasics != 0) return;
-            if (id == "cael")
-            {
-                if (EronyaNaturalisAlive(hit.Target))
-                    EronyaApplyStatus(actor, hit.Target, EronyaStatusKind.Root, effect, 1f,
-                        EronyaNaturalisTicks(actor, effect, "rootDuration", .8f));
-            }
-            else
             {
                 var ally = EronyaMostInjured(actor, EronyaNaturalisInt(actor, effect, "range", 4));
                 if (ally == null) return;
+                state.PassiveActivations++;
                 // Core snapshots effective antiheal when Heal is queued. Cleanse removes one,
                 // poison before burn, and must not retroactively change this queued healing.
                 EronyaHeal(actor, ally, EronyaNaturalisInt(actor, effect, "heal", 4), effect);
@@ -303,9 +319,13 @@ namespace MonsterPouch.Gameplay.Match
             actor != null && actor.Unit != null && EronyaNaturalisStates.TryGetValue(actor, out var state) &&
             state.ResetVersion == actor.Unit.CombatResetVersion ? state.LandedBasics : 0;
 
+        private int EronyaNaturalisPassiveActivations(ActorClock actor) =>
+            actor != null && actor.Unit != null && EronyaNaturalisStates.TryGetValue(actor, out var state) &&
+            state.ResetVersion == actor.Unit.CombatResetVersion ? state.PassiveActivations : 0;
+
         private void EronyaNaturalisStatusAttempt(ActorClock target, ActorClock source, EronyaStatusKind kind, string effectId)
         {
-            if (!EronyaNaturalisAlive(target) || Id(target) != "arboreo" || kind != EronyaStatusKind.Root) return;
+            if (CurrentBrol(target)||!EronyaNaturalisAlive(target) || Id(target) != "arboreo" || kind != EronyaStatusKind.Root) return;
             const string effect = "arboreo-raices-profundas";
             EronyaApplyStatus(target, target, EronyaStatusKind.AttackSpeed, effect,
                 V(target, effect, "speedPercent", 15f) / 100f,
@@ -314,6 +334,7 @@ namespace MonsterPouch.Gameplay.Match
 
         private void EronyaNaturalisMovementStarted(ActorClock actor)
         {
+            if(CurrentVeldor(actor)){ResetVeldorStillness(actor);return;}
             if(Id(actor)!="guarda-veterano")return;
             var state=EronyaNaturalisStateFor(actor);
             state.StationarySince=EronyaNowTick;state.StationaryReductionAttempted=false;
@@ -336,7 +357,7 @@ namespace MonsterPouch.Gameplay.Match
         private void EronyaNaturalisShieldEnded(ActorClock owner, EronyaShieldEvent ended) { }
         private void EronyaNaturalisInterrupt(ActorClock actor, EronyaInterruptReason reason) { }
         private void EronyaNaturalisDied(ActorClock actor) => EronyaNaturalisStates.Remove(actor);
-        private void EronyaNaturalisEnd(ActorClock actor) => EronyaNaturalisStates.Remove(actor);
-        private void EronyaNaturalisClear() => EronyaNaturalisStates.Clear();
+        private void EronyaNaturalisEnd(ActorClock actor) { EronyaNaturalisStates.Remove(actor);caelRoots.RemoveAll(p=>p.Source==actor); }
+        private void EronyaNaturalisClear(){EronyaNaturalisStates.Clear();ClearVeldorSeeds();}
     }
 }

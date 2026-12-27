@@ -13,32 +13,19 @@ MonoBehaviour:
   m_Name: Upgrade3
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: tsu-colored-gum
+    EffectId: tsu-chocolate
     Trigger: 0
     EveryAttacks: 0
     Id: tsu-colored-gum
-    Name: Chicles de Colores
-    Description: "Alterna regalos: +50% velocidad de ataque y movimiento, reduce
-      30% el da\xF1o recibido o +50% da\xF1o."
+    Name: "Chicle Abrasivo"
+    NameEs: "Chicle Abrasivo"
+    AutoNameEs: "Chicle Abrasivo"
+    NameEn: "Burning Gum"
+    AutoNameEn: "Burning Gum"
+    Description: "Mientras dure el chicle:\nDaño por segundo: {damage}."
     Parameters:
-    - Key: bonusPercent
-      Value: 50
-    - Key: shieldPercent
-      Value: 30
-    - Key: projectileSpeed
-      Value: 0
-    Area:
-      Shape: 0
-      SquareSize: 0
-      IncludeCenter: 0
-      UpWidth: 1
-      UpDepth: 0
-      RightWidth: 1
-      RightDepth: 0
-      DownWidth: 1
-      DownDepth: 0
-      LeftWidth: 1
-      LeftDepth: 0
+    - Key: damage
+      Value: 5
     Cost: 3
     HealthBonus: 0
     DamageBonus: 0

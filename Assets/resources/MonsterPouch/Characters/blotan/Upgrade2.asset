@@ -13,20 +13,21 @@ MonoBehaviour:
   m_Name: Upgrade2
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: blotan-health
+    EffectId: blotun-vanishing-escape
     Trigger: 0
     EveryAttacks: 0
     Id: blotan-health
-    Name: Truco de Fuga
-    Description: Cada vez que genera monedas, Blotan desaparece durante 1 segundo
-      y se teletransporta a una casilla libre aleatoria mientras saca sus monedas.
+    Name: "Escape Mercurial"
+    NameEs: "Escape Mercurial"
+    AutoNameEs: "Escape Mercurial"
+    NameEn: "Vanishing Escape"
+    AutoNameEn: "Vanishing Escape"
+    Description: "Al generar Moonkens, invisible durante {duration} s y teletransporte a una casilla libre del área."
     Parameters:
     - Key: duration
-      Value: 0.5
-    - Key: radiusX
-      Value: 2
-    - Key: radiusY
-      Value: 2
+      Value: 1
+    - Key: width
+      Value: 3
     Cost: 2
     HealthBonus: 0
     DamageBonus: 0

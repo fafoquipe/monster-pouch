@@ -10,22 +10,42 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: bfac424d24ff4f558d38e1c7e5d82e9a, type: 3}
-  m_Name: "Ability"
-  m_EditorClassIdentifier: "MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility"
+  m_Name: Ability
+  m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: "protectora-del-mausoleo-sello-ancestral"
+    EffectId: protectora-del-mausoleo-sello-ancestral
     Trigger: 1
     EveryAttacks: 0
-    Id: "protectora-del-mausoleo-sello-ancestral"
-    Name: "Sello ancestral"
-    Description: "Escudo: {shield}, {duration} s, al aliado más herido a alcance {range}. Maná: {manaCost}."
+    Id: protectora-del-mausoleo-sello-ancestral
+    Name: Barrera Espejo
+    NameEs: Barrera Espejo
+    NameEn: Mirror Ward
+    AutoNameEs: Barrera Espejo
+    AutoNameEn: Mirror Ward
+    Description: "Escudo reductor del {reduction}% y reflejaci\xF3n espejo del {mirrorPercent}%
+      durante {duration} s a aliados del \xE1rea."
     Parameters:
-    - Key: "shield"
-      Value: 19
-    - Key: "duration"
+    - Key: duration
       Value: 5
-    - Key: "range"
-      Value: 4
+    - Key: reduction
+      Value: 10
+    - Key: mirrorPercent
+      Value: 100
+    - Key: superEnergy
+      Value: 1
+    Area:
+      Shape: 1
+      SquareSize: 5
+      DiamondRadius: 0
+      IncludeCenter: 1
+      UpWidth: 1
+      UpDepth: 0
+      RightWidth: 1
+      RightDepth: 0
+      DownWidth: 1
+      DownDepth: 0
+      LeftWidth: 1
+      LeftDepth: 0
     Cost: 0
     HealthBonus: 0
     DamageBonus: 0
@@ -35,7 +55,7 @@ MonoBehaviour:
     HealOnHit: 0
     BonusEveryHits: 0
     BonusDamage: 0
+  ProjectileVisuals: []
   Icon: {fileID: 21300000, guid: 3539474530b75285b1f93855d983d649, type: 3}
   Effect: {fileID: 0}
   Sound: {fileID: 0}
-  ProjectileVisuals: []

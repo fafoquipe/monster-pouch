@@ -19,33 +19,36 @@ public sealed class AndroidDeveloperIconTests
         string.Join("#", Kinds.Select(k => string.Join("|", PlayerSettings.GetPlatformIcons(NamedBuildTarget.Android, k)
             .Select(icon => string.Join(",", icon.GetTextures().Select(AssetDatabase.GetAssetPath))))));
 
-    [Test] public void NormalBuildDoesNotChangeIcons()
+    [TestCase(false, "player")]
+    [TestCase(true, "dev")]
+    public void BothVariantsUseSeparateLayersAndRestoreAfterFailure(bool developer, string variant)
     {
-        string before = Signature(); Assert.IsNull(Call("UseForBuild", false)); Assert.AreEqual(before, Signature());
-    }
-    [Test] public void DedicatedDevUsesExactImageAndRestoresEverySlotEvenAfterBuildFailure()
-    {
+        const string folder = "Assets/Editor/Branding/MoE/";
         string before = Signature(); IDisposable scope = null;
-        string source = (string)Adapter.GetField("Source").GetRawConstantValue();
         try
         {
-            scope = (IDisposable)Call("UseForBuild", true);
-            var image = AssetDatabase.LoadAssetAtPath<Texture2D>(source);
-            Assert.IsNotNull(image); Assert.AreEqual(1254, image.width); Assert.AreEqual(1254, image.height);
-            var importer = (TextureImporter)AssetImporter.GetAtPath(source);
-            Assert.AreEqual(TextureImporterCompression.Uncompressed, importer.textureCompression); Assert.IsFalse(importer.mipmapEnabled);
-            CollectionAssert.AreEqual(new[] { image }, PlayerSettings.GetIcons(NamedBuildTarget.Unknown, IconKind.Any));
+            scope = (IDisposable)Call("UseForBuild", developer);
+            var legacy = AssetDatabase.LoadAssetAtPath<Texture2D>(folder + variant + "-legacy.png");
+            var background = AssetDatabase.LoadAssetAtPath<Texture2D>(folder + variant + "-adaptive-background.png");
+            var foreground = AssetDatabase.LoadAssetAtPath<Texture2D>(folder + variant + "-adaptive-foreground.png");
+            Assert.IsNotNull(legacy); Assert.AreEqual(1024, legacy.width); Assert.AreEqual(1024, legacy.height);
+            Assert.IsNotNull(background); Assert.IsNotNull(foreground); Assert.AreEqual(432, foreground.width);
+            foreach (var texture in new[] { legacy, background, foreground })
+            {
+                var importer = (TextureImporter)AssetImporter.GetAtPath(AssetDatabase.GetAssetPath(texture));
+                Assert.AreEqual(TextureImporterCompression.Uncompressed, importer.textureCompression);
+                Assert.AreEqual(TextureImporterNPOTScale.None, importer.npotScale);
+                Assert.IsFalse(importer.mipmapEnabled); Assert.IsFalse(importer.isReadable);
+            }
+            CollectionAssert.AreEqual(new[] { legacy }, PlayerSettings.GetIcons(NamedBuildTarget.Unknown, IconKind.Any));
             foreach (var kind in Kinds)
             {
                 var slots = PlayerSettings.GetPlatformIcons(NamedBuildTarget.Android, kind); Assert.IsNotEmpty(slots);
                 foreach (var icon in slots)
                 {
-                    Assert.AreSame(image, icon.GetTexture(0));
                     if (kind == AndroidPlatformIconKind.Adaptive)
-                    {
-                        Assert.AreEqual(2, icon.GetTextures().Length);
-                        Assert.IsTrue(icon.GetTexture(1).GetPixels().All(pixel => pixel.a == 0));
-                    }
+                        CollectionAssert.AreEqual(new[] { background, foreground }, icon.GetTextures());
+                    else Assert.AreSame(legacy, icon.GetTexture(0));
                 }
             }
             throw new IOException("Synthetic build failure");

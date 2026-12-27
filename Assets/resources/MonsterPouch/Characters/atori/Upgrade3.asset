@@ -13,15 +13,21 @@ MonoBehaviour:
   m_Name: Upgrade3
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: atori-kill-heal
+    EffectId: baltrik-haste-chase
     Trigger: 0
     EveryAttacks: 0
     Id: atori-kill-heal
-    Name: Instinto Voraz
-    Description: Recupera 20 de vida por cada baja.
+    Name: "Persecución Acelerada"
+    NameEs: "Persecución Acelerada"
+    AutoNameEs: "Persecución Acelerada"
+    NameEn: "Haste Chase"
+    AutoNameEn: "Haste Chase"
+    Description: "Mientras persigue, gana +{moveSpeed} % de movimiento cada {interval} s hasta alcanzar a su presa."
     Parameters:
-    - Key: heal
-      Value: 25
+    - Key: moveSpeed
+      Value: 20
+    - Key: interval
+      Value: 0.5
     Cost: 2
     HealthBonus: 0
     DamageBonus: 0

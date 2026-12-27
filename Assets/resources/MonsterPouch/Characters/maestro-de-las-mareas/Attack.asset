@@ -12,13 +12,57 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 511ff38c74f24bcaaebcfb1a3166968f, type: 3}
   m_Name: Attack
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAttack
+  EffectsAuthored: 0
+  BasicEffects: []
   Kind: 1
-  DisplayName: "Ataque b\xE1sico"
+  SlowPercent: 0
+  SlowDuration: 0
+  BurnDamage: 0
+  BurnDuration: 0
+  StunDuration: 0
+  EnergyDrain: 0
+  DisarmDuration: 0
+  Piercing: 0
+  AllyHeal: 0
+  TravelRange: 0
+  Width: 0
+  RangeArea:
+    Shape: 0
+    SquareSize: 0
+    DiamondRadius: 0
+    IncludeCenter: 0
+    UpWidth: 1
+    UpDepth: 0
+    RightWidth: 1
+    RightDepth: 0
+    DownWidth: 1
+    DownDepth: 0
+    LeftWidth: 1
+    LeftDepth: 0
+  ImpactArea:
+    Shape: 0
+    SquareSize: 0
+    DiamondRadius: 0
+    IncludeCenter: 0
+    UpWidth: 1
+    UpDepth: 0
+    RightWidth: 1
+    RightDepth: 0
+    DownWidth: 1
+    DownDepth: 0
+    LeftWidth: 1
+    LeftDepth: 0
+  ImpactAtCaster: 0
+  DisplayName: Ataque de Tamar
+  DisplayNameEs: Ataque de Tamar
+  DisplayNameEn: "Tamar\u2019s Attack"
+  AutoDisplayNameEs: Ataque de Tamar
+  AutoDisplayNameEn: "Tamar\u2019s Attack"
   Description: "Lanza un proyectil de agua m\xE1gica."
-  Damage: 4
+  Damage: 2
   Range: 5
-  Interval: 1.05
-  Windup: 0.3
+  Interval: 1.1
+  Windup: 0.4
   Hold: 0.08
   Recovery: 0.18
   ProjectileSpeed: 6
@@ -28,6 +72,9 @@ MonoBehaviour:
     NameEnglish: Water bolt
     NameSpanish: Orbe de agua
     OverrideSize: 1
+    ArcHeightInCells: 0
+    OverridePlaybackSpeed: 0
+    PlaybackSpeed: 1
     SizePercent: 39.6
     LegacyPercent: -1
     LegacyNoteEnglish: 

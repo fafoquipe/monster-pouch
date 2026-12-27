@@ -12,6 +12,7 @@ namespace MonsterPouch.Local
         const string AireolaSphereEffect = "zephalontropo-esfera-comprimida";
         const string AireolaWindsEffect = "alveyr-escudo-de-los-vientos";
         AireolaVisualCatalog aireolaVisuals;
+        AireolaVisualClip windsProfile;
 
         AireolaVisualClip AireolaClip(string id)
         {
@@ -53,45 +54,43 @@ namespace MonsterPouch.Local
             int sourceReset = source.CombatResetVersion, targetReset = target.CombatResetVersion;
             // Zephalontropo travels on the line through the unit/cell centers; the other clip retains its authored height.
             float flightHeight=id=="zephalontropo"?0:.5f;
-            float cellPixels = AireolaCellPixels();
-            StartCoroutine(AireolaFlight(simulation, source, target, sourceReset, targetReset, flightHeight, cellPixels, art, slot, timing));
+            StartCoroutine(AireolaFlight(simulation, source, target, sourceReset, targetReset, flightHeight, art, slot, timing));
             return true;
-        }
-
-        float AireolaCellPixels()
-        {
-            var origin = match.Mapper.GetWorldPosition(match.Board.GetCell(0, 0));
-            return Vector2.Distance(Point(origin), Point(origin + Vector3.right * match.Mapper.CellSize.x));
         }
 
         bool AireolaCurrent(CombatSimulation simulation, BattleUnit source, int reset)
             => Current(simulation) && source != null && source.CombatResetVersion == reset;
 
         IEnumerator AireolaFlight(CombatSimulation simulation, BattleUnit source, BattleUnit target,
-            int sourceReset, int targetReset, float flightHeight, float cellPixels,
+            int sourceReset, int targetReset, float flightHeight,
             ProjectileArt art, ProjectileVisualSlot slot, FactionFlightTiming timing)
         {
             while(timing.Waiting&&Current(timing.Simulation)&&timing.CanLaunch)yield return null;
             if(!Current(timing.Simulation)||!timing.CanLaunch||timing.Elapsed>=timing.Duration)yield break;
             var root = EffectRoot("aireola-flight");
             var image = Box("flight", root, Vector2.one, Color.white);
-            Vector2 from=Point(source.transform.position+Vector3.up*flightHeight),to;
-            float visualElapsed=timing.Elapsed,visualDelta=0;
+            Vector3 origin = new ProjectileVisualTarget(source,Vector3.up*flightHeight).Sample();
+            var endpoint=ProjectileVisualTarget.Center(target);
+            var heading=new ProjectileFlightHeading();
+
             try
             {
                 while (timing.Elapsed < timing.Duration && root != null && image != null &&
-                    AireolaCurrent(simulation, source, sourceReset) && target != null && target.CombatResetVersion == targetReset)
+                    AireolaCurrent(simulation, source, sourceReset) && endpoint.IsCurrent)
                 {
-                    visualElapsed=ProjectileFlightRendering.VisualElapsed(visualElapsed,timing.Elapsed,visualDelta,timing.Duration,CombatSimulation.TickDuration);
-                    float elapsed = visualElapsed;
-                    to = Point(target.transform.position + Vector3.up * flightHeight);
-                    float angle = Mathf.Atan2(to.y-from.y,to.x-from.x)*Mathf.Rad2Deg;
-                    var pose = AireolaFlightRendering.Sample(art, elapsed, cellPixels, angle);
+                    float elapsed = timing.VisualElapsed;
+                    Vector3 end = endpoint.Sample();
+                    Vector3 position = Vector3.Lerp(origin, end, elapsed / timing.Duration);
+                    float cellPixels = ContactCellPixels(position);
+                    var projected=Point(position);
+                    float angle = heading.Sample(projected,heading.HasSample ? Vector2.zero : Point(end)-Point(origin));
+                    var pose = AireolaFlightRendering.Sample(art, slot?.AnimationTime(elapsed)??elapsed, cellPixels, angle);
                     pose.Apply(image);
                     ProjectileVisualSizing.Apply(image, slot, cellPixels, pose.Size);
-                    image.rectTransform.anchoredPosition = Vector2.Lerp(from, to, elapsed / timing.Duration)+ProjectileVisualSizing.CenterOffset(image,slot);
+                    image.rectTransform.anchoredPosition = projected + ProjectileVisualSizing.CenterOffset(image,slot);
+                    OwnAttackFxRuntime.ApplyBound(image,source.BaseStats.DefinitionId,timing.IsAbility?"special":"attack","flight",heading.Direction,elapsed/timing.Duration,slot,source:source);
                     yield return null;
-                    visualDelta=EffectDelta;
+
                 }
             }
             finally { ReleaseEffect(root); }
@@ -111,7 +110,7 @@ namespace MonsterPouch.Local
                         : source.BaseStats.DefinitionId == "palista" ? "basic-slash" : "basic-impact");
                     break;
                 case "alveyr-anillo-al-cielo": clipId = "alveyr/opening-halo"; break;
-                case AireolaWindsEffect: clipId = "alveyr/winds-loop"; break;
+                case AireolaWindsEffect: return true; // Reconciled from the Super window in LateUpdate.
                 case "alboguera-afinacion": case "alboguera-compas-ascendente": clipId = "alboguera/resonance-onset"; break;
                 case AireolaSphereEffect: clipId = "zephalontropo/sphere-impact"; break;
                 case "palista-golpe-de-vendaval": clipId = "palista/gale-impact"; break;
@@ -121,18 +120,14 @@ namespace MonsterPouch.Local
             if (clip?.Frames == null || clip.Frames.Length == 0) return false;
             var simulation = match.Simulation;
             int reset = source.CombatResetVersion;
-            float cellPixels = AireolaCellPixels();
-            if (kind == AireolaWindsEffect)
-            {
-                // The shared status snapshot, not an independent visual timeout, owns persistence.
-                StartCoroutine(AireolaWinds(simulation, source, reset, clip, cellPixels));
-            }
-            else foreach (var cell in cells)
+            foreach (var cell in cells)
             {
                 if (cell == null) continue;
                 bool basic=kind=="aireola-basic-contact";
-                Vector3 point = (basic&&contact!=null?contact.Position:match.Mapper.GetWorldPosition(cell)) + Vector3.up * (kind == "alveyr-anillo-al-cielo" ? .8f : .35f);
-                StartCoroutine(AireolaOnset(simulation, source, reset, clip, cellPixels*((basic||kind==AireolaSphereEffect||kind=="palista-golpe-de-vendaval")?ContactCells(source,!basic)/Mathf.Max(.01f,clip.WidthCells):1), Point(point)));
+                Vector3 point = basic&&contact?.Target!=null?ProjectileVisualTarget.Center(contact.Target).Sample():match.Mapper.GetWorldPosition(cell) + Vector3.up * (kind == "alveyr-anillo-al-cielo" ? .8f : .35f);
+                bool useContactSize = basic || kind == AireolaSphereEffect || kind == "palista-golpe-de-vendaval";
+                float scale = useContactSize ? ContactCells(source, !basic) / Mathf.Max(.01f, clip.WidthCells) : 1f;
+                StartCoroutine(AireolaOnset(simulation, source, reset, clip, scale, point,basic&&contact?.Target!=null?ProjectileVisualTarget.Center(contact.Target):null));
             }
             return true;
         }
@@ -146,17 +141,20 @@ namespace MonsterPouch.Local
         }
 
         IEnumerator AireolaOnset(CombatSimulation simulation, BattleUnit source, int reset,
-            AireolaVisualClip clip, float cellPixels, Vector2 point)
+            AireolaVisualClip clip, float scale, Vector3 point,ProjectileVisualTarget follow=null)
         {
             var root = EffectRoot("aireola-" + clip.Id);
             var image = Box("contact", root, Vector2.one, Color.white);
-            image.rectTransform.anchoredPosition = Round(point);
             float elapsed = 0, duration = clip.Frames.Length / Mathf.Max(1, clip.FramesPerSecond);
             try
             {
                 while (elapsed < duration && root != null && image != null && AireolaCurrent(simulation, source, reset))
                 {
-                    DrawAireolaClip(image, clip, Mathf.FloorToInt(elapsed * clip.FramesPerSecond), cellPixels);
+                    if(follow!=null)point=follow.Sample();
+                    image.rectTransform.anchoredPosition = Round(Point(point));
+                    DrawAireolaClip(image, clip, Mathf.FloorToInt(elapsed * clip.FramesPerSecond), ContactCellPixels(point) * scale);
+                    bool ownBasic=clip.Id.Contains("/basic-");
+                    if(ownBasic||clip.Id=="zephalontropo/sphere-impact"||clip.Id=="palista/gale-impact")OwnAttackFxRuntime.ApplyBound(image,source.BaseStats.DefinitionId,ownBasic?"attack":"special","impact",point-source.transform.position,elapsed/duration);
                     elapsed += EffectDelta;
                     yield return null;
                 }
@@ -164,20 +162,90 @@ namespace MonsterPouch.Local
             finally { ReleaseEffect(root); }
         }
 
-        IEnumerator AireolaWinds(CombatSimulation simulation, BattleUnit source, int reset,
-            AireolaVisualClip clip, float cellPixels)
+        // The original area event can be replaced by an edited footprint. The Super's
+        // authoritative window is available in both cases, even after a HUD rebind.
+        void RefreshAlveyrWinds(BattleUnit actor, Badge badge)
         {
-            var root = EffectRoot("aireola-winds");
-            var image = Box("winds", root, Vector2.one, Color.white);
-            float elapsed = 0;
+            var simulation = match.Simulation;
+            if (actor == null || !actor.isActiveAndEnabled || actor.IsUnderground ||
+                simulation == null || !Current(simulation) ||
+                !simulation.TryCaptureAireolaWinds(actor, out var winds) ||
+                winds.UnitResetVersion != actor.CombatResetVersion)
+            {
+                if (badge.Winds != null)
+                {
+                    badge.Winds.gameObject.SetActive(false);
+                    ReleaseEffect(badge.Winds.rectTransform);
+                    badge.Winds = null;
+                }
+                badge.WindsCenter = null;
+                return;
+            }
+
+            if (badge.Winds == null)
+            {
+                windsProfile ??= AireolaClip("alveyr/winds-loop");
+                var root = EffectRoot("aireola-winds");
+                badge.Winds = root.gameObject.AddComponent<AlveyrWindsGraphic>();
+                badge.Winds.raycastTarget = false;
+                var crest = Box("winds-crest", root, Vector2.one, Color.white);
+                crest.sprite = AbilityArtwork.Get("alveyr", "main");
+                crest.enabled = crest.sprite != null;
+                crest.preserveAspect = true;
+                var rect = crest.rectTransform;
+                rect.anchorMin = new Vector2(.36f, .01f);
+                rect.anchorMax = new Vector2(.64f, .29f);
+                rect.sizeDelta = Vector2.zero;
+                rect.anchoredPosition = Vector2.zero;
+            }
+            if (badge.WindsCenter == null || !badge.WindsCenter.IsCurrent)
+                badge.WindsCenter = ProjectileVisualTarget.Center(actor);
+            var center = badge.WindsCenter.Sample();
+            var shield = badge.Winds.rectTransform;
+            shield.anchoredPosition = Point(center);
+            // Reuse the authored envelope and two-frame opening cadence, minus the old sprite's glow padding.
+            float extent = (windsProfile?.WidthCells ?? 1.25f) * .84f;
+            float opening = 2f / Mathf.Max(1, windsProfile?.FramesPerSecond ?? 12);
+            shield.sizeDelta = Vector2.one * (ContactCellPixels(center) * extent);
+            float age = simulation.PresentationElapsed - winds.AppliedTick * CombatSimulation.TickDuration;
+            shield.localScale = Vector3.one * Mathf.SmoothStep(.84f, 1, Mathf.Clamp01(age / opening));
+        }
+
+        // The receipt already applied the damage. Animate just the reflected pulse
+        // towards that recipient, independently of Alveyr's current basic or facing.
+        IEnumerator AlveyrReflection(CombatSimulation simulation, CombatImpactPresentationSnapshot hit)
+        {
+            if (simulation == null || !Current(simulation)) yield break;
+            var end = ProjectileVisualTarget.Center(hit.Target);
+            var origin = ProjectileVisualTarget.Center(hit.Source).Sample();
+            var view = hit.Source.GetComponent<UnitPresentation>();
+            if (view != null && view.TryGetPresentationAnchors(out var anchors))
+                origin = Vector3.Lerp(origin, anchors.HeadWorldPosition, .7f);
+            float launch = simulation.PresentationElapsed;
+            float distance = Vector3.Distance(origin, end.Sample()) / Mathf.Max(.01f, Mathf.Abs(match.Mapper.CellSize.x));
+            float travel = Mathf.Clamp(.13f + distance * .035f, .16f, .30f);
+            float diameter = ContactCells(hit.Source, true) * .75f;
+            const float fade = .08f;
+            var root = EffectRoot("alveyr-reflected-wave");
+            var wave = root.gameObject.AddComponent<AlveyrWindsGraphic>();
+            wave.raycastTarget = false;
+            wave.AsWave();
             try
             {
-                while (root != null && image != null && AireolaCurrent(simulation, source, reset))
+                while (root != null && AireolaCurrent(simulation, hit.Source, hit.SourceResetVersion) &&
+                    end.IsCurrent && !simulation.Finished)
                 {
-                    if (!simulation.TryCaptureAireolaWinds(source, out var status) || status.UnitResetVersion != reset) yield break;
-                    DrawAireolaClip(image, clip, Mathf.FloorToInt(elapsed * clip.FramesPerSecond) % clip.Frames.Length, cellPixels);
-                    image.rectTransform.anchoredPosition = Round(Point(source.transform.position + Vector3.up * .35f));
-                    elapsed += EffectDelta;
+                    if (match.Paused) { yield return null; continue; }
+                    float age = Mathf.Max(0, simulation.PresentationElapsed - launch);
+                    if (age >= travel + fade) break;
+                    float t = Mathf.Clamp01(age / travel);
+                    float disperse = Mathf.Clamp01((age - travel) / fade);
+                    Vector2 from = Point(origin), to = Point(end.Sample()), direction = to - from;
+                    root.anchoredPosition = Vector2.Lerp(from, to, t);
+                    root.localRotation = Quaternion.Euler(0, 0, Mathf.Atan2(direction.y, direction.x) * Mathf.Rad2Deg);
+                    root.sizeDelta = Vector2.one * (ContactCellPixels(origin) * diameter);
+                    root.localScale = Vector3.one * (.8f + .2f * t + .35f * disperse);
+                    wave.canvasRenderer.SetAlpha(1 - disperse);
                     yield return null;
                 }
             }

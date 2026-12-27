@@ -12,9 +12,9 @@ namespace MonsterPouch.Gameplay.Profiles
         // opening a collection, match, or shop never invokes this operation.
         public UnlockResult UnlockCharacter(MatchConfig catalogue,string receiptId,string characterId,GuestUnlockSource source)
         {
-            if(!GuestAbilityCatalogue.KnownCharacter(catalogue,characterId)||
+            if(characterId=="miko"||!CharacterHasThreeTricks(catalogue,characterId)||
                 string.IsNullOrWhiteSpace(receiptId)||receiptId.Length>160||
-                receiptId==StarterRoster.LegacyReceiptId||receiptId==StarterRoster.CurrentReceiptId||
+                receiptId==StarterRoster.LegacyReceiptId||receiptId==StarterRoster.CurrentReceiptId||receiptId==StarterRoster.QuickReceiptId||
                 (!Enum.IsDefined(typeof(GuestUnlockSource),source)||source==GuestUnlockSource.Purchase||GuestPermanentEconomy.ReservedId(receiptId)))return UnlockResult.InvalidRequest;
             using(Lock())
             {
@@ -32,6 +32,7 @@ namespace MonsterPouch.Gameplay.Profiles
                 profile.CharacterUnlocks.Add(new GuestCharacterUnlockReceipt{
                     ReceiptId=receiptId,CharacterId=characterId,Source=source,TimestampUtc=DateTime.UtcNow.ToString("O")
                 });
+                EnsureCharacterTricks(profile,catalogue,characterId,source,profile.CharacterUnlocks.Last().TimestampUtc);
                 profile.Revision=checked(profile.Revision+1);
                 Save(profile);return UnlockResult.Unlocked;
             }

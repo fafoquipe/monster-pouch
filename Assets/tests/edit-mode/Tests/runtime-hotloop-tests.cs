@@ -52,12 +52,12 @@ public sealed class RuntimeHotloopTests
             Assert.AreEqual("2",passive.GetComponentInChildren<Text>().text);
             var icon = passive.GetComponentInChildren<Image>(); Assert.IsFalse(icon.enabled);
             badges.PresentFrame(legacy,new[] { new PassiveProgress("damage-reduction",0,4) },frame,0);
-            Assert.AreEqual("",passive.GetComponentInChildren<Text>().text);
+            Assert.AreEqual("4",passive.GetComponentInChildren<Text>().text);
             badges.Present(Array.Empty<ActiveStatus>(),Array.Empty<PassiveProgress>(),0);
             Assert.AreEqual(0,badges.VisibleCount);
             badges.Present(Array.Empty<ActiveStatus>(),new[] { new PassiveProgress("bonus-hit",1,4) },0);
             var rebound = root.GetComponentsInChildren<Text>().Single();
-            Assert.AreEqual("1",rebound.text);
+            Assert.AreEqual("3",rebound.text);
             Assert.AreEqual("passive-bonus-hit",rebound.transform.parent.name);
         }
         finally { Object.DestroyImmediate(root); }

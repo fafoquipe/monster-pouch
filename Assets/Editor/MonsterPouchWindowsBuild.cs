@@ -16,8 +16,6 @@ public static class MonsterPouchWindowsBuild
         public long bytes;public int errors;public bool platformRestored;
     }
     static MonsterPouchWindowsBuild(){EditorApplication.update+=Continue;}
-    [MenuItem("Monster Pouch/Build/Windows EXE")]
-    public static void FromMenu()=>Request();
     public static string Request()
     {
         if(EditorApplication.isPlayingOrWillChangePlaymode||EditorApplication.isCompiling||BuildPipeline.isBuildingPlayer||SessionState.GetString(Key+"folder","")!="")throw new InvalidOperationException("Unity is busy.");

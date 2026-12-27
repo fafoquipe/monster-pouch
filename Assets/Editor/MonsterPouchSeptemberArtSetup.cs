@@ -46,7 +46,6 @@ public static class MonsterPouchSeptemberArtSetup
         new Design("hymay", Background.White, .73f)
     };
 
-    [MenuItem("Monster Pouch/Art/Import September 14 character designs")]
     public static void Setup()
     {
         if (EditorApplication.isPlaying)
@@ -119,8 +118,9 @@ public static class MonsterPouchSeptemberArtSetup
         var importer = (TextureImporter)AssetImporter.GetAtPath(path);
         importer.textureType = TextureImporterType.Sprite;
         importer.spriteImportMode = SpriteImportMode.Single;
-        importer.filterMode = FilterMode.Point;
-        importer.mipmapEnabled = false;
+        importer.filterMode = FilterMode.Trilinear;
+        importer.maxTextureSize = 512;
+        importer.mipmapEnabled = true;
         importer.textureCompression = TextureImporterCompression.Uncompressed;
         importer.alphaIsTransparency = true;
         importer.npotScale = TextureImporterNPOTScale.None;

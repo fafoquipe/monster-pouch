@@ -267,10 +267,10 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             var flo = Unit(DocumentedRoster.CreateFlo(), 2, 7, BoardSide.Blue, 1);
             var ally = RawUnit(new UnitStats(100, 0, range: 9, attackInterval: 100), 1, 6);
             var enemy = Target(5, 0);
-            Begin(flo, ally, enemy);
-            var areas = new List<BoardCell>();
+            Begin(flo, ally, enemy);flo.AddEnergy(flo.BaseStats.EnergyMax);
+            var areas = new List<BoardCell[]>();
             var amounts = new List<int>();
-            simulation.HealingArea += areas.Add;
+            simulation.AreaEffect += (source,id,cells)=>{if(id=="floru-daisy-bloom")areas.Add(cells);};
             simulation.Healed += (unit, amount) =>
             {
                 Assert.AreSame(ally, unit, "Full-health Flo must not emit a healing event.");
@@ -285,7 +285,7 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             Until(() => areas.Count > 0, "A defeated flower must emit its healing area.");
             Tick(3);
 
-            CollectionAssert.AreEqual(new[] { flowerCell }, areas);
+            Assert.AreEqual(1,areas.Count);CollectionAssert.Contains(areas[0],flowerCell);
             CollectionAssert.AreEqual(expected > 0 ? new[] { expected } : new int[0], amounts);
             Assert.AreEqual(ally.BaseStats.MaxHealth - missingHealth + expected, ally.CurrentHealth);
             Assert.IsNull(flower.CurrentCell, "The event must preserve the cell even after death releases it.");

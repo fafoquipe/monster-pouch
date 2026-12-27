@@ -13,13 +13,65 @@ MonoBehaviour:
   m_Name: Ability
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: anuik-revive
-    Trigger: 0
+    EffectId: anuik-clone
+    Trigger: 1
     EveryAttacks: 0
     Id: anuik-revive
-    Name: Siempre de Pie
-    Description: Revive una vez con el 50% de vida.
-    Parameters: []
+    Name: "R\xE9plicas de Aniku"
+    NameEs: "R\xE9plicas de Aniku"
+    NameEn: "Aniku\u2019s Replicas"
+    AutoNameEs: "R\xE9plicas de Aniku"
+    AutoNameEn: "Aniku\u2019s Replicas"
+    Description: "Crea un clon con {health} PV, {damage} de da\xF1o y {range} de
+      alcance. M\xE1ximo: {maxClones} clones. Comparte su Trick con {trickEfficiency}
+      % de eficacia."
+    Parameters:
+    - Key: health
+      Value: 1
+    - Key: damage
+      Value: 2
+    - Key: range
+      Value: 2
+    - Key: maxClones
+      Value: 3
+    - Key: trickEfficiency
+      Value: 50
+    - Key: cloneRevives
+      Value: 1
+    - Key: cloneBouncePercent
+      Value: 50
+    - Key: castDuration
+      Value: 0.3
+    - Key: holdDuration
+      Value: 0.1
+    - Key: recoveryDuration
+      Value: 0.2
+    RangeArea:
+      Shape: 0
+      SquareSize: 0
+      DiamondRadius: 0
+      IncludeCenter: 0
+      UpWidth: 1
+      UpDepth: 0
+      RightWidth: 1
+      RightDepth: 0
+      DownWidth: 1
+      DownDepth: 0
+      LeftWidth: 1
+      LeftDepth: 0
+    Area:
+      Shape: 0
+      SquareSize: 0
+      DiamondRadius: 0
+      IncludeCenter: 0
+      UpWidth: 1
+      UpDepth: 0
+      RightWidth: 1
+      RightDepth: 0
+      DownWidth: 1
+      DownDepth: 0
+      LeftWidth: 1
+      LeftDepth: 0
     Cost: 0
     HealthBonus: 0
     DamageBonus: 0
@@ -29,6 +81,7 @@ MonoBehaviour:
     HealOnHit: 0
     BonusEveryHits: 0
     BonusDamage: 0
+  ProjectileVisuals: []
   Icon: {fileID: 0}
   Effect: {fileID: 0}
   Sound: {fileID: 0}

@@ -12,6 +12,7 @@ namespace MonsterPouch.Local
             ["martio-orbits"]=(0,0,1), ["martio-explosion"]=(0,0,1), ["martio-piercing"]=(0,1,1), ["martio-moons"]=(0,2,1),
             ["kazuru-rising-rings"]=(10,0,2), ["kazuru-ring-throw"]=(10,1,2),
             ["kazuru-last-halo"]=(10,2,2), ["kazuru-renewal"]=(10,3,2),
+            ["pokrak-expanded-bubbles"]=(9,1,2), ["pokrak-reinforced-bubbles"]=(9,2,2), ["pokrak-pulse-bubbles"]=(9,3,2),
             ["pokrak-bubbles"]=(9,0,2), ["pokrak-long-bubbles"]=(9,1,2),
             ["pokrak-wide-bubbles"]=(9,2,2), ["pokrak-strong-bubbles"]=(9,3,2),
             ["suki-fish-shield"]=(8,0,1), ["suki-shield-energy"]=(8,1,1),
@@ -75,11 +76,14 @@ namespace MonsterPouch.Local
             ["trimol-boulder"]=(4,4,4),
             ["trimol-opening-boulder"]=(4,5,4),
             ["trimol-infinite-boulder"]=(4,6,4),
+            ["trimol-stunning-boulder"]=(4,6,4),
             ["trimol-brutal-boulder"]=(4,7,4),
+            ["trimol-heavy-boulder"]=(4,7,4),
             ["tsu-root"]=(4,8,4),
             ["tsu-death-trap"]=(4,9,4),
             ["tsu-chocolate"]=(4,10,4),
             ["tsu-colored-gum"]=(4,11,4),
+            ["tsu-gum-cross"]=(4,11,4),
             ["atong-critical"]=(4,12,4),
             ["atong-critical-damage"]=(4,13,4),
             ["atong-always-critical"]=(4,14,4),
@@ -88,6 +92,7 @@ namespace MonsterPouch.Local
             ["tokoro-stun-heal"]=(5,1,3),
             ["tokoro-ice-cream"]=(5,2,3),
             ["tokoro-sleep"]=(5,3,3),
+            ["tokoro-stun-recharge"]=(5,3,3),
             ["aky-energy-drain"]=(5,4,3),
             ["aky-opening-flight"]=(5,5,3),
             ["aky-drain-heal"]=(5,6,3),
@@ -104,11 +109,35 @@ namespace MonsterPouch.Local
             if(missingArtwork.Add(key))Debug.LogWarning("Missing ability artwork: "+key+". Check its Sprite importer and catalog binding.");
         }
         public static int IllustrationCount=>entries.Count;
-        public static bool HasIllustration(string effect)=>effect!=null&&(entries.ContainsKey(effect)||AbilityUiCatalog.Contains(effect));
+        public static bool HasIllustration(string effect)=>SkillArtworkSlots.HasIllustration(effect)||effect!=null&&(entries.ContainsKey(effect)||AbilityUiCatalog.Contains(effect));
         public static Color Accent(string id)=>id=="jazar"?new Color(.55f,.88f,.16f):id=="stein"?new Color(.35f,.76f,1):new Color(.45f,.73f,1);
-        public static Sprite Get(string effect)
+        public static Sprite Get(string effect)=>SkillArtworkSlots.Get(effect)??GetLegacy(effect);
+        public static Sprite Get(string characterId,string slot)=>SkillArtworkSlots.Get(characterId,slot)??Get(characterId+"/"+slot);
+        public static bool HasIllustration(string characterId,string slot)=>HasIllustration(characterId+"/"+slot);
+        internal static Sprite GetLegacy(string effect)=>UiSpriteReferences.GetLegacy(effect)??GetCatalog(effect);
+        static readonly string[] kazuruCells = { "power", "throw", "halo", "renewal" };
+        static readonly string[] pokrakCells = { "bubble", "duration", "area", "reduction" };
+        static readonly string[] sukiCells = { "shield", "energy", "opening", "bonus" };
+        static readonly string[] rosieCells = { "rose", "haste", "shield", "immunity" };
+        static readonly Dictionary<(string path, string name), Sprite> namedIcons =
+            new Dictionary<(string, string), Sprite>();
+
+        static Sprite LoadIcon(string effect, string path, string name)
         {
-            var authored=AbilityUiCatalog.Get(effect);if(authored!=null)return authored;
+            if (!namedIcons.TryGetValue((path, name), out var icon) || icon == null)
+            {
+                // The four icons share one sheet. Index its slices on the first request.
+                foreach (var item in Resources.LoadAll<Sprite>(path))
+                    namedIcons[(path, item.name)] = item;
+                if (!namedIcons.TryGetValue((path, name), out icon) || icon == null) return null;
+            }
+            cache[effect] = icon;
+            return icon;
+        }
+
+        internal static Sprite GetCatalog(string effect)
+        {
+            var authored=AbilityUiCatalog.GetCatalog(effect);if(authored!=null)return authored;
             if(effect==null||!entries.TryGetValue(effect,out var entry))return null;
             if(cache.TryGetValue(effect,out var sprite)&&sprite!=null)return sprite;
             if(effect.StartsWith("martio-"))
@@ -117,30 +146,14 @@ namespace MonsterPouch.Local
                 if(art==null||art.UpgradeIcons==null||entry.cell>=art.UpgradeIcons.Length)return null;
                 cache[effect]=art.UpgradeIcons[entry.cell];return cache[effect];
             }
-            if(effect.StartsWith("kazuru-"))
-            {
-                foreach(var item in Resources.LoadAll<Sprite>("MonsterPouch/Kazuru/kazuru-abilities"))
-                    if(item.name==new[]{"power","throw","halo","renewal"}[entry.cell]){cache[effect]=item;return item;}
-                return null;
-            }
-            if(effect.StartsWith("pokrak-"))
-            {
-                foreach(var item in Resources.LoadAll<Sprite>("MonsterPouch/Pokrak/pokrak-abilities"))
-                    if(item.name==new[]{"bubble","duration","area","reduction"}[entry.cell]){cache[effect]=item;return item;}
-                return null;
-            }
-            if(effect.StartsWith("suki-"))
-            {
-                foreach(var item in Resources.LoadAll<Sprite>("MonsterPouch/Suki/suki-abilities"))
-                    if(item.name==new[]{"shield","energy","opening","bonus"}[entry.cell]){cache[effect]=item;return item;}
-                return null;
-            }
-            if(effect.StartsWith("rosie-"))
-            {
-                foreach(var item in Resources.LoadAll<Sprite>("MonsterPouch/Rosie/rosie-abilities"))
-                    if(item.name==new[]{"rose","haste","shield","immunity"}[entry.cell]){cache[effect]=item;return item;}
-                return null;
-            }
+            if (effect.StartsWith("kazuru-", System.StringComparison.Ordinal))
+                return LoadIcon(effect, "MonsterPouch/Kazuru/kazuru-abilities", kazuruCells[entry.cell]);
+            if (effect.StartsWith("pokrak-", System.StringComparison.Ordinal))
+                return LoadIcon(effect, "MonsterPouch/Pokrak/pokrak-abilities", pokrakCells[entry.cell]);
+            if (effect.StartsWith("suki-", System.StringComparison.Ordinal))
+                return LoadIcon(effect, "MonsterPouch/Suki/suki-abilities", sukiCells[entry.cell]);
+            if (effect.StartsWith("rosie-", System.StringComparison.Ordinal))
+                return LoadIcon(effect, "MonsterPouch/Rosie/rosie-abilities", rosieCells[entry.cell]);
             var texture=Resources.Load<Texture2D>("MonsterPouch/UI/AbilityArt/abilities-"+entry.atlas.ToString("00"));
             if(texture==null)return null;
             int col=entry.cell%4,row=entry.cell/4;
@@ -161,7 +174,7 @@ namespace MonsterPouch.Local
         }
         RectTransform AbilityIllustration(Transform parent,Sprite sprite,string key,string unitId,Rect rect)
         {
-            var tile=Panel(parent,"art-"+key,rect,new Color(.06f,.12f,.24f),false);
+            var tile=Panel(parent,"art-"+key,rect,sprite!=null?Color.clear:new Color(.06f,.12f,.24f),false);
             if(sprite!=null)Image(tile,sprite,new Rect(2,2,rect.width-4,rect.height-4));
             else
             {
@@ -169,7 +182,7 @@ namespace MonsterPouch.Local
                 Label(tile,"?",new Rect(2,2,rect.width-4,rect.height-4),Mathf.RoundToInt(rect.height*.6f),
                     new Color(.84f,.95f,1),FontStyle.Bold,TextAnchor.MiddleCenter).name="Missing ability artwork";
             }
-            PixelBorder(tile,new Color(.84f,.95f,1),2);
+            if(sprite==null)PixelBorder(tile,new Color(.84f,.95f,1),2);
             return tile;
         }
     }

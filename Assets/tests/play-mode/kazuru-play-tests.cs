@@ -44,8 +44,9 @@ public sealed class KazuruPlayTests
         typeof(LocalGameUI).GetMethod("ShowCollectionInfo",Private).Invoke(ui,new object[]{definition});yield return null;
         var graphic=ui.CanvasRoot.GetComponentsInChildren<LobbyFrameGraphic>().FirstOrDefault(g=>g.UnitId=="kazuru");
         Assert.NotNull(graphic);Assert.NotNull(graphic.CurrentSprite);
-        StringAssert.Contains("kazuru-idle-pixel-v2",graphic.CurrentSprite.texture.name);
-        Assert.AreEqual(128,graphic.CurrentSprite.texture.width);
+        var menuIdle=PlayableMenuIdle.Illustration("kazuru");Assert.NotNull(menuIdle);
+        Assert.IsTrue(graphic.UsesIllustratedIdle);
+        Assert.AreSame(menuIdle,graphic.CurrentSprite,"Collection uses the current Kazuru menu illustration.");
         foreach(var effect in new[]{definition.BaseAbility}.Concat(definition.Tricks))
         {
             Assert.NotNull(AbilityArtwork.Get(effect.EffectId));
@@ -55,8 +56,9 @@ public sealed class KazuruPlayTests
         typeof(LocalGameUI).GetField("chosen",Private).SetValue(ui,"kazuru");
         ui.OpenHome();ui.RenderPage();yield return null;yield return null;
         var home=ui.CanvasRoot.GetComponentsInChildren<LobbyFrameGraphic>().First(g=>g.UnitId=="kazuru");
-        Assert.That(home.CurrentSprite.texture.name,Is.EqualTo("kazuru-idle-v1"));
-        Assert.Greater(home.CurrentSprite.texture.width,128,"Detailed idle belongs to Battle Home; Brief retains its pixel version.");
+        Assert.IsTrue(home.UsesIllustratedIdle);
+        Assert.AreSame(menuIdle,home.CurrentSprite,"Battle Home and collection share the current Kazuru menu illustration.");
+        Assert.IsFalse(home.HasAuthoredFrames,"Menu presentation must not replay retired idle atlases.");
         Capture("lobby-idle");
         Assert.IsTrue(ui.Match.StartMatch("kazuru",new[]{"rosie","suki","pokrak"},321));
         ui.RenderPage();yield return null;yield return null;
@@ -68,7 +70,10 @@ public sealed class KazuruPlayTests
         var body=unit.GetComponent<UnitPresentation>().Renderer;var sprite=body.sprite;
         yield return new WaitForSeconds(.6f);
         Assert.IsTrue(rings.Where((r,i)=>Vector3.Distance(before[i],r.transform.position)>.02f).Any());
-        Assert.AreNotSame(sprite,body.sprite,"Preparation must animate the authored breathing pose.");
+        Assert.AreSame(sprite,body.sprite,"Preparation begins with a real neutral pause.");
+        var view=unit.GetComponent<UnitPresentation>();view.enabled=false;view.RestartIdleCadence();
+        var cadence=view.IdlePose;view.AdvancePreview(cadence.Pause+cadence.Duration*.4f);
+        Assert.AreNotSame(sprite,body.sprite,"The authored gesture still plays after its pause.");view.enabled=true;
         Capture("preparation");
         var character=Resources.Load<CharacterDefinition>("MonsterPouch/Characters/kazuru/Character");
         Assert.IsTrue(character.General.IsMonster);

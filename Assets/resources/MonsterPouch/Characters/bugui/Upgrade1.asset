@@ -13,18 +13,24 @@ MonoBehaviour:
   m_Name: Upgrade1
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: bugui-unlimited-range
+    EffectId: pinny-extended-reach
     Trigger: 0
     EveryAttacks: 0
     Id: bugui-unlimited-range
-    Name: Sin Fronteras
-    Description: Sus ataques alcanzan todo el tablero.
-    Parameters: []
+    Name: "Alcance Extendido"
+    NameEs: "Alcance Extendido"
+    AutoNameEs: "Alcance Extendido"
+    NameEn: "Extended Reach"
+    AutoNameEn: "Extended Reach"
+    Description: "Alcance: +{range} casillas."
+    Parameters:
+    - Key: range
+      Value: 20
     Cost: 3
     HealthBonus: 0
     DamageBonus: 0
     AttackIntervalMultiplier: 1
-    RangeBonus: 0
+    RangeBonus: 20
     Armor: 0
     HealOnHit: 0
     BonusEveryHits: 0

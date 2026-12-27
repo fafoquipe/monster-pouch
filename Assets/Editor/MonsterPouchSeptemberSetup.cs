@@ -24,8 +24,6 @@ public static class MonsterPouchSeptemberSetup
         EditorUtility.SetDirty(config);AssetDatabase.SaveAssets();
         return "Flo: melee, range 1; other configured character balance preserved.";
     }
-    public static string BuildAttacksWindows()=>Build(BuildTarget.StandaloneWindows64,"Builds/Windows-Attacks/Monster Pouch.exe");
-    public static string BuildIdleWindows()=>Build(BuildTarget.StandaloneWindows64,"Builds/Windows-Idle/Monster Pouch.exe");
     public static string CancelInterruptedValidation()
     {
         var api=typeof(UnityEditor.TestTools.TestRunner.Api.TestRunnerApi);
@@ -97,7 +95,6 @@ public static class MonsterPouchSeptemberSetup
         StageUtility.GoToMainStage();EditorSceneManager.OpenScene(ScenePath);
         EditorBuildSettings.scenes=new[]{new EditorBuildSettingsScene(ScenePath,true)};
     }
-    [MenuItem("Monster Pouch/Recovery/Apply September content")]
     public static void Setup()
     {
         OpenGame();
@@ -125,27 +122,5 @@ public static class MonsterPouchSeptemberSetup
         importer.textureType=TextureImporterType.Sprite;importer.spriteImportMode=SpriteImportMode.Single;
         importer.filterMode=FilterMode.Point;importer.mipmapEnabled=false;importer.npotScale=TextureImporterNPOTScale.None;
         importer.textureCompression=TextureImporterCompression.CompressedHQ;importer.maxTextureSize=2048;importer.SaveAndReimport();
-    }
-    [MenuItem("Monster Pouch/Build/Windows September")]
-    public static string BuildWindows()=>Build(BuildTarget.StandaloneWindows64,"Builds/Windows-September/Monster Pouch.exe");
-    [MenuItem("Monster Pouch/Build/Android September APK")]
-    public static string BuildAndroid()
-    {
-        if(!BuildPipeline.IsBuildTargetSupported(BuildTargetGroup.Android,BuildTarget.Android))throw new InvalidOperationException("Install Android Build Support for this Unity version.");
-        PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android,"com.monsterpouch.game");
-        PlayerSettings.SetScriptingBackend(NamedBuildTarget.Android,ScriptingImplementation.IL2CPP);
-        PlayerSettings.Android.targetArchitectures=AndroidArchitecture.ARM64;
-        EditorUserBuildSettings.buildAppBundle=false;
-        return Build(BuildTarget.Android,"Builds/Android-September/Monster Pouch.apk");
-    }
-    static string Build(BuildTarget target,string path)
-    {
-        if(EditorApplication.isPlaying)throw new InvalidOperationException("Exit Play Mode before building.");
-        Directory.CreateDirectory(Path.GetDirectoryName(path));
-        var report=BuildPipeline.BuildPlayer(new BuildPlayerOptions {scenes=new[]{ScenePath},locationPathName=path,target=target,options=BuildOptions.None});
-        string result=report.summary.result+"; errors="+report.summary.totalErrors+"; bytes="+report.summary.totalSize+"; path="+Path.GetFullPath(path);
-        Directory.CreateDirectory("Logs/local-validation");File.WriteAllText("Logs/local-validation/september-"+target+".txt",result);
-        if(report.summary.result!=BuildResult.Succeeded)throw new InvalidOperationException(result);
-        return result;
     }
 }

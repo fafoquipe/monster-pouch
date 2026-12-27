@@ -13,15 +13,21 @@ MonoBehaviour:
   m_Name: Ability
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: gochan-seal-burst
+    EffectId: gochar-explosive-leaf
     Trigger: 1
     EveryAttacks: 0
     Id: gochan-seal-burst
-    Name: "Explosi\xF3n del Sello"
-    Description: "Inflige 20 de da\xF1o en un \xE1rea de 3 \xD7 3."
+    Name: Hoja explosiva
+    NameEs: Hoja explosiva
+    AutoNameEs: Hoja explosiva
+    NameEn: Explosive Leaf
+    AutoNameEn: Explosive Leaf
+    Description: Lanza una hoja que inflige {damage} de daño en el área y recupera {recharge} de energía.
     Parameters:
     - Key: damage
       Value: 20
+    - Key: recharge
+      Value: 2
     - Key: castDuration
       Value: 0.4
     - Key: holdDuration
@@ -29,17 +35,9 @@ MonoBehaviour:
     - Key: recoveryDuration
       Value: 0.2
     Area:
-      Shape: 0
-      SquareSize: 0
-      IncludeCenter: 0
-      UpWidth: 1
-      UpDepth: 0
-      RightWidth: 1
-      RightDepth: 0
-      DownWidth: 1
-      DownDepth: 0
-      LeftWidth: 1
-      LeftDepth: 0
+      Shape: 1
+      SquareSize: 3
+      IncludeCenter: 1
     Cost: 0
     HealthBonus: 0
     DamageBonus: 0

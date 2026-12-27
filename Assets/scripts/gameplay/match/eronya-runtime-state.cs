@@ -7,7 +7,7 @@ namespace MonsterPouch.Gameplay.Match
 {
     public sealed partial class CombatSimulation
     {
-        private enum EronyaDamageOrigin { Basic, Ability, Periodic, Reflection }
+        private enum EronyaDamageOrigin { Basic, Ability, Periodic, Reflection, Absorption }
         private enum EronyaInterruptReason { Stun, Death, Reset, End, InvalidTarget }
         private enum EronyaShieldEndReason { Consumed, Expired, Replaced, Cleared, Death, Reset, End }
         private enum EronyaStatusKind { Root,Stun,Slow,Burn,Poison,Regeneration,Taunt,AntiHeal,AttackSpeed,DamageReduction,Armor,Damage,ArmorReduction }
@@ -28,7 +28,7 @@ namespace MonsterPouch.Gameplay.Match
             public long EventId,AttackId;
             public int PacketIndex,SourceResetVersion,TargetResetVersion;
             public float Amount,Reduction;
-            public bool Cancel,CanReflect,IsAttack;
+            public bool Cancel,CanReflect,IsAttack,ShieldBreakerVisual,IsolationVisual;
         }
         private sealed class EronyaHit
         {
@@ -37,7 +37,8 @@ namespace MonsterPouch.Gameplay.Match
             public EronyaDamageOrigin Origin;
             public long EventId,AttackId;
             public int PacketIndex,SourceResetVersion,TargetResetVersion;
-            public bool Landed,IsAttack,CanReflect,ValidContact,Settled;
+            public int SettledTick;
+            public bool Landed,IsAttack,CanReflect,ValidContact,Settled,ShieldBreakerVisual,IsolationVisual;public ActorClock VisualAbsorbedAlly;
             public int HealthDamage,ShieldDamage,PreventedDamage;
             public decimal PreciseHealthDamage,PreciseShieldDamage,PrecisePreventedDamage,PreciseOwnReductionPrevented;
         }
@@ -118,7 +119,7 @@ namespace MonsterPouch.Gameplay.Match
         private bool EronyaIsMoving(ActorClock actor) => actor!=null&&IsTravelling(actor);
         private void EronyaAddMana(ActorClock actor,float amount)
         {
-            if(!EronyaValidActor(actor)||amount<0||float.IsNaN(amount)||float.IsInfinity(amount))return;
+            if(AlveyrBlocksNormalEnergy(actor)||!EronyaValidActor(actor)||amount<0||float.IsNaN(amount)||float.IsInfinity(amount))return;
             var state=EronyaState(actor);
             if(state.Mana==null){actor.Unit.AddEnergy(amount);return;}
             state.Mana.Add((decimal)amount);actor.Unit.ClearEnergy();actor.Unit.AddEnergy((float)state.Mana.Value);
@@ -127,8 +128,9 @@ namespace MonsterPouch.Gameplay.Match
         {
             if(!EronyaValidActor(actor)||amount<=0||float.IsNaN(amount)||float.IsInfinity(amount))return;
             var state=EronyaState(actor);
-            if(state.Mana==null){actor.Unit.AddEnergy(-amount);return;}
-            state.Mana.Add(-(decimal)amount);actor.Unit.ClearEnergy();actor.Unit.AddEnergy((float)state.Mana.Value);
+            amount *= OffensiveFactor;float visualBefore=actor.Unit.Energy;
+            if(state.Mana==null){actor.Unit.AddEnergy(-amount);if(actor.Unit.Energy<visualBefore)NotifyEffectVisual(actor,"drain");return;}
+            state.Mana.Add(-(decimal)amount);actor.Unit.ClearEnergy();actor.Unit.AddEnergy((float)state.Mana.Value);if(actor.Unit.Energy<visualBefore)NotifyEffectVisual(actor,"drain");
         }
         private void EronyaSetAttackBlocked(ActorClock actor,string effectId,int untilTick)
         {
@@ -141,6 +143,13 @@ namespace MonsterPouch.Gameplay.Match
             if(state.DamageSuppressed.Apply(effectId,actor.Unit.UnitId,actor.Unit.CombatResetVersion,1m,tick,untilTick,++eronyaInstanceSequence))state.Revision++;
         }
         private void EronyaEmitAbility(ActorClock source,string effectId,BoardCell[] cells)
-        { if(source?.Unit==null)return;AbilityUsed?.Invoke(source.Unit,effectId);if(!HasEditedArea(source,effectId)&&cells!=null&&cells.Length>0)AreaEffect?.Invoke(source.Unit,effectId,cells); }
+        {
+            if(source?.Unit==null)return;
+            AbilityUsed?.Invoke(source.Unit,effectId);
+            // The edited main Drayven area selects recipients, while these cells
+            // describe the actual bomb arrivals. This is presentation only.
+            if((effectId=="drayven-marea-del-norte"||!HasEditedArea(source,effectId))&&cells!=null&&cells.Length>0)
+                AreaEffect?.Invoke(source.Unit,effectId,cells);
+        }
     }
 }

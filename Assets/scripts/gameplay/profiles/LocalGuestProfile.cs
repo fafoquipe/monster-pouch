@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-
 namespace MonsterPouch.Gameplay.Profiles
 {
     public enum GuestOnboardingStage { None, ChooseStarter, Tutorial, Complete }
@@ -12,7 +11,7 @@ namespace MonsterPouch.Gameplay.Profiles
     /// </summary>
     [Serializable] public sealed partial class LocalGuestProfile
     {
-        public const int CurrentVersion=11;
+        public const int CurrentVersion=17;
         public int Version=CurrentVersion;
         public string ProfileKind="local-guest";
         public string ProfileId;
@@ -23,13 +22,37 @@ namespace MonsterPouch.Gameplay.Profiles
         public StarterSelection Starter=>StarterSelections?.FirstOrDefault();
         public GuestOnboardingStage OnboardingStage;
         public List<string> CompletedTutorialModules=new List<string>();
+        public List<string> QuickTutorialRewardOrder=new List<string>();
+        public List<string> CompletedMiniTutorialModules=new List<string>();
+        public bool QuickOnboarding=>Starter?.ReceiptId==StarterRoster.QuickReceiptId;
+        public IReadOnlyList<string> OnboardingModules=>QuickOnboarding?GuestTutorialModules.QuickIds:GuestTutorialModules.OrderedIds;
+        public bool CanPlayTutorialModule(string id)=>QuickOnboarding&&OnboardingStage==GuestOnboardingStage.Complete&&GuestTutorialModules.MiniIds.Contains(id)||
+            NextTutorialModuleId==id||CompletedTutorialModules.Contains(id);
         public bool OnboardingRequired=>!AndroidDeveloperContent.IsUnlocked(this)&&
             (OnboardingStage==GuestOnboardingStage.ChooseStarter||OnboardingStage==GuestOnboardingStage.Tutorial);
         public string NextTutorialModuleId=>!AndroidDeveloperContent.IsUnlocked(this)&&OnboardingStage==GuestOnboardingStage.Tutorial&&CompletedTutorialModules!=null&&
-            CompletedTutorialModules.Count<GuestTutorialModules.OrderedIds.Count?GuestTutorialModules.OrderedIds[CompletedTutorialModules.Count]:null;
-
+            CompletedTutorialModules.Count<OnboardingModules.Count?OnboardingModules[CompletedTutorialModules.Count]:null;
         public void UpgradeSchema()
         {
+            int originalVersion=Version;
+            UpgradeCharacterSkinSchema(originalVersion);
+            UpgradeEconomySchema(originalVersion);
+            UpgradeRewardSourceSchema(originalVersion);
+            if(Version==16)Version=CurrentVersion;
+            if(Version==15)Version=CurrentVersion;
+            UpgradeDailyGiftSchema();
+            if(Version==14)Version=CurrentVersion;
+            if(Version>=1&&Version<=13)
+            {
+                if(Challenges!=null&&Challenges.Count!=0||WalletEvents!=null&&WalletEvents.Any(e=>e!=null&&
+                    (e.Kind==GuestWalletEventKind.ChallengeRestart||GuestChallengePolicy.Reserved(e.Id)||e.SourceId==GuestChallengePolicy.ApprovalId)))
+                    throw new InvalidDataException("An older guest cannot contain local challenge receipts.");
+                Challenges=new List<GuestChallengeCycle>();
+            }
+            if(Version==13)Version=CurrentVersion;
+            if(Version==12)Version=CurrentVersion;
+            if(Version>=1&&Version<=11){CompletedMiniTutorialModules=new List<string>();QuickTutorialRewardOrder=new List<string>();}
+            if(Version==11)Version=CurrentVersion;
             if(Version>=1&&Version<=10&&(ProgressionClaims!=null&&ProgressionClaims.Count!=0||
                 ProgressionPouches!=null&&ProgressionPouches.Count!=0||ProgressionOpenings!=null&&ProgressionOpenings.Count!=0||
                 !string.IsNullOrEmpty(ProgressionTutorialVisitedUtc)))
@@ -47,7 +70,6 @@ namespace MonsterPouch.Gameplay.Profiles
                     throw new InvalidDataException("An older guest cannot contain tutorial economy receipts.");
                 TutorialPouches=new List<GuestTutorialPouch>();TutorialMenuVisits=new List<string>();TutorialMachineReceiptId=null;
             }
-
             if(Version>=1&&Version<=7 &&
                 (WalletEvents!=null&&WalletEvents.Any(e=>e!=null&&(e.Kind==GuestWalletEventKind.AbilityPurchase||
                     e.PermanentPolicyVersion!=0||GuestPermanentEconomy.ReservedId(e.Id)||
@@ -122,10 +144,10 @@ namespace MonsterPouch.Gameplay.Profiles
             }
             else if(Version==5||Version==6||Version==7||Version==8||Version==9)Version=CurrentVersion;
             if(Version==10)Version=CurrentVersion;
+            if(originalVersion>=1&&originalVersion<=12)MigratePouchRoomSlots();
             UpgradeTrophyLadder();
             Validate();
         }
-
         public void Validate()
         {
             if(Version<1)throw new InvalidDataException("Missing guest profile version.");
@@ -133,26 +155,34 @@ namespace MonsterPouch.Gameplay.Profiles
             ValidateIdentityAndStarter();
             ValidateOnboarding(GuestTutorialModules.IsImplemented);
             ValidateCollection();
+            if(CompletedMiniTutorialModules==null||CompletedMiniTutorialModules.Distinct().Count()!=CompletedMiniTutorialModules.Count||
+                CompletedMiniTutorialModules.Any(id=>!GuestTutorialModules.MiniIds.Contains(id))||
+                CompletedMiniTutorialModules.Count>0&&(!QuickOnboarding||OnboardingStage!=GuestOnboardingStage.Complete))
+                throw new InvalidDataException("Invalid mini tutorial receipts.");
+            ValidateQuickTutorialRewards();
             ValidateAbilities();
             ValidateVending();
+            ValidateEconomyInventory();
             ValidatePouchRoom();
             ValidateTutorialEconomy();
             ValidateTrophyLadder();
             ValidateProgressionRewards();
+            ValidateDailyGifts();
+            ValidateChallenges();
         }
         void ValidateOnboarding(Func<string,bool> isImplemented)
         {
             if(!Enum.IsDefined(typeof(GuestOnboardingStage),OnboardingStage)||CompletedTutorialModules==null||
-                CompletedTutorialModules.Count>GuestTutorialModules.OrderedIds.Count||
+                CompletedTutorialModules.Count>OnboardingModules.Count||
                 CompletedTutorialModules.Any(id=>!isImplemented(id))||
-                !CompletedTutorialModules.SequenceEqual(GuestTutorialModules.OrderedIds.Take(CompletedTutorialModules.Count),StringComparer.Ordinal))
+                !CompletedTutorialModules.SequenceEqual(OnboardingModules.Take(CompletedTutorialModules.Count),StringComparer.Ordinal))
                 throw new InvalidDataException("Invalid tutorial sequence.");
             if(HasLegacyAccess&&OnboardingStage!=GuestOnboardingStage.None)
                 throw new InvalidDataException("Legacy accounts cannot enter new-account onboarding.");
             if(OnboardingStage==GuestOnboardingStage.None&&CompletedTutorialModules.Count!=0||
                 OnboardingStage==GuestOnboardingStage.ChooseStarter&&(Starter!=null||CompletedTutorialModules.Count!=0)||
-                OnboardingStage==GuestOnboardingStage.Tutorial&&(Starter==null||CompletedTutorialModules.Count>=GuestTutorialModules.OrderedIds.Count)||
-                OnboardingStage==GuestOnboardingStage.Complete&&(Starter==null||CompletedTutorialModules.Count!=GuestTutorialModules.OrderedIds.Count))
+                OnboardingStage==GuestOnboardingStage.Tutorial&&(Starter==null||CompletedTutorialModules.Count>=OnboardingModules.Count)||
+                OnboardingStage==GuestOnboardingStage.Complete&&(Starter==null||CompletedTutorialModules.Count!=OnboardingModules.Count))
                 throw new InvalidDataException("Onboarding stage does not match its persisted receipts.");
         }
         void ValidateIdentityAndStarter()
@@ -166,4 +196,3 @@ namespace MonsterPouch.Gameplay.Profiles
         }
     }
 }
-

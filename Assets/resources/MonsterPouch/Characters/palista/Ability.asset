@@ -13,33 +13,31 @@ MonoBehaviour:
   m_Name: Ability
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: palista-golpe-de-vendaval
+    EffectId: palko-whirling-burst
     Trigger: 1
     EveryAttacks: 0
     Id: palista-golpe-de-vendaval
-    Name: Golpe de vendaval
-    Description: "Inflige 12 de da\xF1o m\xE1gico al objetivo y lo empuja 1 casilla."
+    Name: "Ráfaga Circular"
+    NameEs: "Ráfaga Circular"
+    AutoNameEs: "Ráfaga Circular"
+    NameEn: "Circular Burst"
+    AutoNameEn: "Circular Burst"
+    Description: "Lanza {strikes} ataques básicos en ráfaga alrededor suyo."
     Parameters:
-    - Key: damage
-      Value: 12
-    - Key: pushCells
-      Value: 1
+    - Key: strikes
+      Value: 3
+    - Key: strikeInterval
+      Value: 0.2
+    - Key: width
+      Value: 3
+    - Key: rechargePerTarget
+      Value: 2
+    - Key: castDuration
+      Value: 0.3
     - Key: holdDuration
       Value: 0.2
     - Key: recoveryDuration
       Value: 0.2
-    Area:
-      Shape: 0
-      SquareSize: 0
-      IncludeCenter: 0
-      UpWidth: 1
-      UpDepth: 0
-      RightWidth: 1
-      RightDepth: 0
-      DownWidth: 1
-      DownDepth: 0
-      LeftWidth: 1
-      LeftDepth: 0
     Cost: 0
     HealthBonus: 0
     DamageBonus: 0

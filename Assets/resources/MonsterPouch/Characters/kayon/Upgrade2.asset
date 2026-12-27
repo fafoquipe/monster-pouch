@@ -13,16 +13,51 @@ MonoBehaviour:
   m_Name: Upgrade2
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: kayon-dummy-legacy
+    EffectId: wudo-doll-legacy
     Trigger: 0
     EveryAttacks: 0
     Id: kayon-dummy-legacy
-    Name: Legado del Dummy
-    Description: "Al caer un Dummy, los aliados cercanos ganan +1 de da\xF1o."
+    Name: Legado de madera
+    NameEs: Legado de madera
+    NameEn: Wooden Legacy
+    AutoNameEs: Legado de madera
+    AutoNameEn: Wooden Legacy
+    Description: "Al morir un mu\xF1eco, los aliados del \xE1rea ganan {damage} de
+      da\xF1o sumado."
     Parameters:
     - Key: damage
-      Value: 4
-    Cost: 4
+      Value: 5
+    - Key: duration
+      Value: 5
+    - Key: maxStacks
+      Value: 1
+    RangeArea:
+      Shape: 0
+      SquareSize: 0
+      DiamondRadius: 0
+      IncludeCenter: 0
+      UpWidth: 1
+      UpDepth: 0
+      RightWidth: 1
+      RightDepth: 0
+      DownWidth: 1
+      DownDepth: 0
+      LeftWidth: 1
+      LeftDepth: 0
+    Area:
+      Shape: 3
+      SquareSize: 0
+      DiamondRadius: 2
+      IncludeCenter: 1
+      UpWidth: 1
+      UpDepth: 0
+      RightWidth: 1
+      RightDepth: 0
+      DownWidth: 1
+      DownDepth: 0
+      LeftWidth: 1
+      LeftDepth: 0
+    Cost: 3
     HealthBonus: 0
     DamageBonus: 0
     AttackIntervalMultiplier: 1
@@ -31,6 +66,7 @@ MonoBehaviour:
     HealOnHit: 0
     BonusEveryHits: 0
     BonusDamage: 0
+  ProjectileVisuals: []
   Icon: {fileID: 0}
   Effect: {fileID: 0}
   Sound: {fileID: 0}

@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using MonsterPouch.Gameplay.Match;
+using MonsterPouch.Gameplay.Presentation;
 using MonsterPouch.Gameplay.Profiles;
 using MonsterPouch.Local;
 using NUnit.Framework;
@@ -41,7 +42,7 @@ public sealed class BriefCopyDragPlayTests
     {
         try
         {
-            if(ui!=null){ui.CloseModal();ui.Match.Pause(false);ui.Match.Menu();}
+            if(ui!=null){ui.CloseModal();ui.Match.Pause(false);ui.Match.Menu();ui.enabled=false;}
             Time.timeScale=timeScale;Application.targetFrameRate=frameRate;
             for(int i=0;i<Overrides.Length;i++)Overrides[i].SetValue(null,oldDirectories[i]);
             GameText.SetLanguage(spanish);
@@ -78,6 +79,135 @@ public sealed class BriefCopyDragPlayTests
     static string State(PouchState pouch)=>string.Join("|",pouch.Coins,pouch.OfferVersion,pouch.PoolCount,
         string.Join(";",pouch.Offers.Select(o=>o==null?"null":o.UnitId+":"+o.Token)),
         string.Join(";",pouch.Owned.Values.Select(u=>u.Definition.Id+":"+u.Copies+":"+u.Paid+":"+u.Location+":"+u.Deployment+":"+u.BriefSlot+":"+u.NextTrick+":"+string.Join(",",u.Tricks))));
+
+    [UnityTest] public IEnumerator AtoriGuideDistinguishesPlacementFromAnUpgrade()
+        => VerifyPlacementLight("atori");
+
+    [UnityTest] public IEnumerator DagataGuideDistinguishesPlacementFromAnUpgrade()
+        => VerifyPlacementLight("dagata");
+
+    static Vector2 RibbonEdge(Image ribbon,bool tip)
+    {
+        var rect=ribbon.rectTransform.rect;
+        var point=new Vector2(tip?rect.xMax:rect.xMin,rect.center.y);
+        return RectTransformUtility.WorldToScreenPoint(null,ribbon.rectTransform.TransformPoint(point));
+    }
+
+    static float PlacementLightOn(Renderer renderer)
+    {
+        var block=new MaterialPropertyBlock();renderer.GetPropertyBlock(block);
+        return block.GetFloat("_PlacementLight");
+    }
+
+    IEnumerator VerifyPlacementLight(string id)
+    {
+        if(ui.Match.Player.Offers[0]?.UnitId!=id)
+        {
+            ui.Match.Menu();
+            Assert.IsTrue(ui.Match.StartMatch("bugaloo",new[]{id},741));
+            ui.Match.Player.AddCombatCoins(100);
+            Assert.IsTrue(ui.Match.Place("bugaloo",ui.Match.Board.GetCell(4,7)));
+            ui.RenderPage();
+            yield return Ready();
+        }
+        var offer=ui.Match.Player.Offers[0];
+        var cell=ui.Match.Board.GetCell(1,7);
+        var finger=CellPoint(cell.X,cell.Y);
+        ui.PreviewOffer(0,offer.Token,finger);
+        var held=Named("Dragged Whelp");
+        var front=held.GetComponentsInChildren<Image>().Single(i=>i.sprite!=null);
+        var ghost=GameObject.Find("Placement hologram").GetComponent<SpriteRenderer>();
+        var tile=GameObject.Find("Placement cell light").GetComponent<SpriteRenderer>();
+        var catalog=(UnitArtCatalog)typeof(LocalGameUI).GetField("art",BindingFlags.NonPublic|BindingFlags.Instance).GetValue(ui);
+        Assert.AreSame(PlayableMenuIdle.Illustration(id),front.sprite);
+        Assert.AreSame(catalog.Get(id).Idle(UnitFacing.North),ghost.sprite);
+        Assert.Greater(front.color.a,ghost.color.a);
+        Assert.IsTrue(tile.enabled&&ghost.enabled);
+        Canvas.ForceUpdateCanvases();
+        var guide=Named("Placement guide").Find("Gold mist").GetComponent<Image>();
+        if(!UnitVisibleGeometry.TryBounds(id,ghost.sprite,UnitFacing.North,out var silhouette))silhouette=ghost.sprite.bounds;
+        var hologramCenter=silhouette.center;
+        if(ghost.flipX)hologramCenter.x=-hologramCenter.x;
+        Assert.Less(Vector2.Distance(RibbonEdge(guide,true),ui.GameCamera.WorldToScreenPoint(ghost.transform.TransformPoint(hologramCenter))),2);
+        Assert.AreEqual(ui.Match.Mapper.GetWorldPosition(cell),tile.transform.position);
+        var corners=new Vector3[4];held.GetWorldCorners(corners);
+        Assert.Greater(RectTransformUtility.WorldToScreenPoint(null,corners[0]).y,finger.y);
+        float bottom=RectTransformUtility.WorldToScreenPoint(null,corners[0]).y;
+        float top=RectTransformUtility.WorldToScreenPoint(null,corners[1]).y;
+        Assert.That(Mathf.InverseLerp(bottom,top,RibbonEdge(guide,false).y),Is.InRange(.25f,.75f));
+        Assert.Greater(held.rect.width,74);
+        Assert.IsFalse(ui.Match.Player.Owned.ContainsKey(id));
+        ui.PreviewOffer(0,offer.Token,CellPoint(4,7));
+        Assert.IsFalse(tile.enabled||ghost.enabled);
+        ui.EndDragPreview();
+        Assert.IsNull(GameObject.Find("Placement guide"));
+        ui.DropOffer(0,offer.Token,finger);
+        yield return Ready();
+        var unit=ui.Match.Player.Owned[id];
+        var duplicate=ui.Match.Player.Offers[1];
+        var otherCell=CellPoint(4,7);
+        int copies=unit.Copies,coins=ui.Match.Player.Coins;
+        Assert.IsTrue(ui.Match.ChooseTrick(id,2));
+        yield return Ready();
+        ui.PreviewOffer(1,duplicate.Token,otherCell);
+        tile=GameObject.Find("Placement cell light").GetComponent<SpriteRenderer>();
+        ghost=GameObject.Find("Placement hologram").GetComponent<SpriteRenderer>();
+        Assert.IsTrue(tile.enabled);
+        Assert.IsFalse(ghost.enabled);
+        var ribbon=Named("Placement guide").Find("Gold mist").GetComponent<Image>();
+        var receiver=ui.Match.Actors[unit].GetComponent<UnitPresentation>();
+        var otherPiece=ui.Match.Actors[ui.Match.Player.Monster].GetComponent<UnitPresentation>();
+        Assert.AreEqual(1,PlacementLightOn(receiver.Renderer));
+        Assert.AreEqual(0,PlacementLightOn(otherPiece.Renderer));
+        Assert.AreEqual(0,PlacementLightOn(receiver.ContactShadowRenderer));
+        Assert.IsTrue(receiver.TryGetPresentationAnchors(out var anchors));
+        var torso=(anchors.FootPivotWorldPosition+anchors.HeadWorldPosition)*.5f;
+        Assert.Less(Vector2.Distance(RibbonEdge(ribbon,true),ui.GameCamera.WorldToScreenPoint(torso)),2);
+        Assert.IsTrue(ribbon.isActiveAndEnabled);
+        Assert.Greater(ribbon.rectTransform.rect.width,60);
+        Assert.Greater(ribbon.color.a,.7f);
+        Assert.AreEqual("Tapered placement guide",ribbon.sprite.texture.name);
+        var towardTip=RectTransformUtility.WorldToScreenPoint(null,ribbon.rectTransform.TransformPoint(Vector3.right))-
+            RectTransformUtility.WorldToScreenPoint(null,ribbon.rectTransform.position);
+        Assert.Greater(Vector2.Dot(towardTip.normalized,(finger-otherCell).normalized),.9f);
+        if(id=="dagata")
+        {
+            yield return null;yield return null;
+            var directory=Path.GetFullPath(Path.Combine(Application.dataPath,"..","Logs","local-validation"));
+            Directory.CreateDirectory(directory);
+            ScreenCapture.CaptureScreenshot(Path.Combine(directory,"mejora-receptor-iluminado.png"));
+            yield return null;yield return null;
+        }
+        Assert.AreEqual(ui.Match.Mapper.GetWorldPosition(cell),tile.transform.position);
+        Assert.AreEqual(coins,ui.Match.Player.Coins);
+        Assert.AreEqual(copies,unit.Copies);
+        ui.PreviewOffer(1,duplicate.Token,new Vector2(-100,-100));
+        Assert.AreEqual(0,PlacementLightOn(receiver.Renderer));
+        ui.PreviewOffer(1,duplicate.Token,otherCell);
+        Assert.AreEqual(1,PlacementLightOn(receiver.Renderer));
+        ui.EndDragPreview();
+        Assert.AreEqual(0,PlacementLightOn(receiver.Renderer));
+        Assert.IsNull(GameObject.Find("Field upgrade light"));
+        ui.DropOffer(1,duplicate.Token,otherCell);
+        yield return null;
+        Assert.AreEqual(copies+1,unit.Copies);
+        Assert.AreEqual(cell.Coordinates,unit.Deployment);
+        Assert.IsNotNull(GameObject.Find("Field upgrade light"));
+        var icon=Named("Applied trick icon").GetComponent<Image>();
+        float until=Time.realtimeSinceStartup+2;
+        while(!icon.enabled && Time.realtimeSinceStartup<until)yield return null;
+        var purchased=unit.Definition.Tricks[2];
+        Assert.IsTrue(icon.enabled);
+        Assert.AreEqual(1,PlacementLightOn(receiver.Renderer));
+        var mist=Named("Field upgrade light").Find("Gold mist").GetComponent<Image>();
+        Assert.Greater(mist.rectTransform.rect.width,30);
+        Assert.IsNotNull(mist.sprite);
+        Assert.AreSame(AbilityArtwork.Get(purchased.EffectId??purchased.Id),icon.sprite);
+        yield return new WaitForSecondsRealtime(.75f);
+        yield return null;
+        Assert.IsNull(GameObject.Find("Field upgrade light"));
+        Assert.AreEqual(0,PlacementLightOn(receiver.Renderer));
+    }
 
     [UnityTest] public IEnumerator DraggingCopyOntoAnotherCharacterBuysItsSelectedUpgradeWithoutMovingEitherUnit()
     {
@@ -127,5 +257,51 @@ public sealed class BriefCopyDragPlayTests
         Assert.IsFalse(ui.Match.Actors.ContainsKey(own));Assert.IsNull(ownCell.OccupiedBy);
         Assert.IsTrue(ui.Match.Player.Offers.All(o=>o==null||o.UnitId!="atori"));before=State(ui.Match.Player);
         ui.DropOffer(2,suppressed.Token,CellPoint(4,7));Assert.AreEqual(before,State(ui.Match.Player));
+    }
+    sealed class CosmeticAccount : ICharacterSkinOwnership,ICharacterSkinPreferences
+    {
+        public string ProfileId=>"brief-costume-test";
+        public bool OwnsCharacter(string id)=>CharacterSkinSelection.KnownCharacter(id);
+        public bool OwnsEntitlement(string id)=>CharacterSkinCatalog.All.Any(s=>s.Entitlement==id);
+        readonly System.Collections.Generic.Dictionary<string,string> data=new System.Collections.Generic.Dictionary<string,string>();
+        public void Write(string key,string value)=>data[key]=value;
+        public string Read(string key)=>data.TryGetValue(key,out var value)?value:"";
+    }
+    [UnityTest] public IEnumerator AllCostumesRetainTheirPreviewAndLandingPoseDuringPlacement()
+    {
+        var account=new CosmeticAccount();
+        CharacterSkinRuntime.Bind(account,account);
+        const BindingFlags hidden=BindingFlags.Instance|BindingFlags.NonPublic;
+        try
+        {
+            var held=typeof(LocalGameUI).GetField("dragGhost",hidden);
+            var landing=typeof(LocalGameUI).GetField("landingFigure",hidden);
+            var target=ui.Match.Board.GetCell(2,8);
+            foreach(var skin in CharacterSkinCatalog.All)
+            {
+                Assert.True(CharacterSkinRuntime.Select(skin.CharacterId,skin.Id),skin.Id);
+                var offer=new OwnedUnit(ui.Match.Config.Get(skin.CharacterId));
+                var pointer=CellPoint(2,8);
+                ui.DragPreview(offer,pointer);
+                var ghost=(RectTransform)held.GetValue(ui);
+                Assert.NotNull(ghost,skin.Id);
+                Assert.True(ghost.GetComponentsInChildren<Image>().Any(i=>i.sprite==CharacterSkinArtwork.Preview(skin)),skin.Id);
+                var figure=(SpriteRenderer)landing.GetValue(ui);
+                Assert.IsNotNull(figure);
+                // Make the fixture independent of legal purchase level/price and bank contents.
+                typeof(LocalGameUI).GetField("rangeDragCell",hidden).SetValue(ui,target);
+                typeof(LocalGameUI).GetField("rangeDragUnit",hidden).SetValue(ui,offer);
+                typeof(LocalGameUI).GetMethod("PosePlacementDrag",hidden).Invoke(ui,new object[]{offer,pointer,true});
+                Assert.IsTrue(figure.enabled,skin.Id);
+                Assert.AreSame(CharacterSkinArtwork.Pose(skin,UnitFacing.North,"idle"),figure.sprite,skin.Id);
+                var saved=figure.sprite;
+                typeof(LocalGameUI).GetMethod("PosePlacementDrag",hidden).Invoke(ui,new object[]{offer,pointer+Vector2.one,true});
+                Assert.AreSame(saved,figure.sprite);
+                ui.EndDragPreview();
+                Assert.IsNull(held.GetValue(ui));
+            }
+        }
+        finally { ui.EndDragPreview(); CharacterSkinRuntime.Clear(); }
+        yield return null;
     }
 }

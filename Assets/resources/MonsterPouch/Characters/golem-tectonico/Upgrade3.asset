@@ -17,12 +17,15 @@ MonoBehaviour:
     Trigger: 0
     EveryAttacks: 0
     Id: golem-tectonico-relevo-de-guardia
-    Name: Relevo de guardia
-    Description: "Al expirar o consumirse Guardia por da\xF1o: Vida +{heal}, si sigue
-      vivo."
+    Name: "Recarga de Combate"
+    NameEs: "Recarga de Combate"
+    AutoNameEs: "Recarga de Combate"
+    NameEn: "Combat Charge"
+    AutoNameEn: "Combat Charge"
+    Description: "Al recibir daño gana {energyOnReceivedHit} de energía adicional."
     Parameters:
-    - Key: heal
-      Value: 15
+    - Key: energyOnReceivedHit
+      Value: 3
     Area:
       Shape: 0
       SquareSize: 0

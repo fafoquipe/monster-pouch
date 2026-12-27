@@ -5,7 +5,7 @@ using UnityEngine.UI;
 
 namespace MonsterPouch.Local
 {
-    public enum LobbyArtworkContext { Standard, BattleHome }
+    public enum LobbyArtworkContext { Standard, BattleHome, DeckShelf, CharacterSelection }
 
     // Display complete authored drawings. Each pose is exactly one unwarped
     // textured quad. Optional measured registration corrects drawing size with
@@ -15,8 +15,17 @@ namespace MonsterPouch.Local
     {
         static Dictionary<string,LobbyFrameClip> clips,idles,homeIdles,lobbyViews;
         bool usesLobbyView;
+        PlayableMenuIdle playable;
+        Sprite playableFrame;
+        Bounds playableVisible;
+        bool playableMirror,lobbyLighting;
+        float playableClock;
+        Vector2 playableRestScale=Vector2.one;
+        public bool UsesPlayableAppearance=>playable!=null&&!playable.IsIllustrated;
+        public bool UsesIllustratedIdle=>playable!=null&&playable.IsIllustrated;
+        public MonsterPouch.Gameplay.Presentation.UnitFacing AppearanceFacing=>PlayableMenuIdle.Facing;
         public bool UsesLobbyView=>usesLobbyView;
-        LobbyFrameClip clip;
+        LobbyFrameClip clip, shelfReferenceClip;
         Sprite idle;
         LobbyViewSpriteCache.Lease viewLease;
         int frame=-1;
@@ -31,20 +40,23 @@ namespace MonsterPouch.Local
         public bool HasAuthoredFrames=>loadFrames&&clip!=null&&clip.atlas!=null&&clip.sprites!=null&&clip.sprites.Length>0;
         public int PoseCount=>HasAuthoredFrames?clip.sprites.Length:0;
         public int FrameIndex=>frame;
-        public Sprite CurrentSprite=>frame>=0&&HasAuthoredFrames?clip.sprites[frame]:idle;
+        public Sprite CurrentSprite=>playable!=null?playableFrame:frame>=0&&HasAuthoredFrames?clip.sprites[frame]:idle;
         public static Vector2 GroundAnchor(Rect bounds)=>new Vector2(bounds.center.x,bounds.yMin);
         public Vector2 FootAnchor=>GroundAnchor(rectTransform.rect);
         // Register the complete idle drawing, independently of padding or an old gesture pivot.
+        bool MountedFloatingPose=>usesLobbyView&&clip.idleFloating&&artworkContext!=LobbyArtworkContext.CharacterSelection;
         public Vector2 IdleSourceAnchor=>clip==null?Vector2.zero:
+            MountedFloatingPose?new Vector2(LobbyViewLayout.SourceAnchor(clip).x,clip.idleBounds[1]):
             usesLobbyView?LobbyViewLayout.SourceAnchor(clip):new Vector2(clip.idleBounds[0]+clip.idleBounds[2]*.5f,clip.idleBounds[1]);
-        Vector2 IdleTargetAnchor=>usesLobbyView?LobbyViewLayout.TargetAnchor(rectTransform.rect,clip.idleFloating):FootAnchor;
+        Vector2 IdleTargetAnchor=>usesLobbyView?LobbyViewLayout.TargetAnchor(rectTransform.rect,clip.idleFloating&&!MountedFloatingPose):FootAnchor;
         public bool UsesCharacterIdle=>clip!=null&&string.IsNullOrEmpty(clip.idleTexture)&&clip.idleSprite!=null;
         // Apply the menu percentage only after the inherited fit. Callers size the
         // figure with their old baseline and must not multiply this percentage again.
         public float ContextScale=>presentationArt==null?1:artworkContext==LobbyArtworkContext.BattleHome?
-            presentationArt.GetLobbyScale():presentationArt.GetBriefScale();
-        public float BodyHeight=>clip==null?0:FitScale*clip.idleBounds[3];
-        public float BodyWidth=>clip==null?0:FitScale*clip.idleBounds[2];
+            presentationArt.GetLobbyScale():artworkContext==LobbyArtworkContext.DeckShelf?
+            presentationArt.GetShelfScale():artworkContext==LobbyArtworkContext.CharacterSelection?presentationArt.GetSelectionScale():presentationArt.GetBriefScale();
+        public float BodyHeight=>playable!=null?FitScale*playable.Height:clip==null?0:FitScale*clip.idleBounds[3];
+        public float BodyWidth=>playable!=null?FitScale*playable.Width:clip==null?0:FitScale*clip.idleBounds[2];
         public float ReferenceHeight=>clip?.resolvedReferenceHeight??0;
         public float UniformFrameScale=>HasAuthoredFrames?BodyHeight/clip.resolvedReferenceHeight*(CurrentFrame?.ResolvedRegistrationScale??1):0;
         public bool IsAtRest=>frame<0;
@@ -53,8 +65,11 @@ namespace MonsterPouch.Local
         {
             get
             {
+                if(playable!=null)return playable.Fit(rectTransform.rect,ContextScale);
                 if(clip==null||clip.idleBounds==null)return 0;
                 var box=rectTransform.rect;
+                if(shelfReferenceClip!=null)
+                    return LobbyViewLayout.FitScale(box,shelfReferenceClip,ContextScale)*shelfReferenceClip.idleBounds[3]/clip.idleBounds[3];
                 if(usesLobbyView)return LobbyViewLayout.FitScale(box,clip,ContextScale);
                 return Mathf.Min(box.width*.94f/clip.idleBounds[2],box.height*.94f/clip.idleBounds[3])*ContextScale;
             }
@@ -80,58 +95,70 @@ namespace MonsterPouch.Local
             if(!Fields(target.idleAnchor,2))target.idleAnchor=original.idleAnchor;
         }
         public bool Configure(string id,bool loadAuthoredFrames=false,LobbyArtworkContext context=LobbyArtworkContext.Standard,bool useLobbyView=false)
+            => ConfigureFigure(id,loadAuthoredFrames,context,useLobbyView,null);
+        internal bool ConfigureFigure(string id,bool loadAuthoredFrames,LobbyArtworkContext context,bool useLobbyView,
+            MonsterPouch.Gameplay.Presentation.UnitArt frozen,PlayableMenuIdle measuredIdle=null)
         {
-            ReleaseLobbyView();idle=null;frame=-1;progress=0;
+            ReleaseLobbyView();idle=null;clip=null;frame=-1;progress=0;shelfReferenceClip=null;
             loadFrames=loadAuthoredFrames;usesLobbyView=false;
-            presentationArt=CharacterUiArtwork.GetCharacter(id)?.Visuals;artworkContext=context;
-            if(homeIdles==null)homeIdles=ReadManifest("MonsterPouch/UI/BattleHomeIdles/clips");
-            // New stills are opt-in menu art. Authored Standard gestures keep their
-            // original idle and atlas; the BattleHome surface is already a still.
-            if(useLobbyView&&lobbyViews==null)lobbyViews=ReadManifest("MonsterPouch/UI/LobbyViews/clips");
-            LobbyFrameClip view=null;
-            usesLobbyView=useLobbyView&&(!loadAuthoredFrames||context==LobbyArtworkContext.BattleHome)&&lobbyViews.TryGetValue(id,out view);
-            bool home=!usesLobbyView&&context==LobbyArtworkContext.BattleHome&&homeIdles.TryGetValue(id,out clip);
-            material=!usesLobbyView&&!home&&id=="anuik"?Resources.Load<Material>("MonsterPouch/AnuikContourUI"):null;
-            if(usesLobbyView){clip=view;loadFrames=false;}
-            else if(home)loadFrames=false;
-            else
+            presentationArt=frozen??CharacterSkinArtwork.ResolveMenuSelected(CharacterUiArtwork.GetCharacter(id)?.Visuals);artworkContext=context;
+            playable=null;playableFrame=null;playableClock=0;lobbyLighting=useLobbyView;
+            var candidate=measuredIdle!=null&&measuredIdle.MatchesIllustration(presentationArt,id)
+                ?measuredIdle:new PlayableMenuIdle(presentationArt,false);
+            if(candidate.Reference!=null)
             {
-                if(clips==null)clips=ReadManifest("MonsterPouch/UI/LobbyFrames/clips");
-                // This reads only the old reference-idle coordinates. Neither old
-                // animation textures nor the abandoned rigs are ever instantiated.
-                if(idles==null)idles=ReadManifest("MonsterPouch/UI/LobbyGestures/clips");
-                idles.TryGetValue(id,out var original);
-                if(clips.TryGetValue(id,out clip))
-                {
-                    if(original!=null)CompleteIdle(clip,original);
-                }
-                else
-                {
-                    clip=original!=null?new LobbyFrameClip{id=id,idleTexture=original.idleTexture,idleRect=original.idleRect,
-                        idleBounds=original.idleBounds,idleAnchor=original.idleAnchor,frames=Array.Empty<LobbyFramePose>()}:CharacterIdle(id);
-                    if(clip==null)return false;
-                    clips[id]=clip;
-                }
+                playable=candidate;clip=playable.ReferenceClip();idle=playable.Reference;loadFrames=false;
+                material=!playable.IsIllustrated&&id=="anuik"?Resources.Load<Material>("MonsterPouch/AnuikContourUI"):null;
+                SamplePlayableIdle(0);raycastTarget=false;SetAllDirty();
+                var contact=transform.parent!=null?transform.parent.GetComponentInChildren<LobbyContactShadow>():null;
+                if(contact!=null&&contact.transform.parent==transform.parent)contact.Configure(this);
+                return true;
             }
-            if(!Fields(clip.idleRect,4)||!Fields(clip.idleBounds,4)||!Fields(clip.idleAnchor,2))return false;
-            if(usesLobbyView)
+            // Current illustrations and directional clips are the only menu sources.
+            // Missing definitions must not resurrect retired lobby atlases.
+            material=null;raycastTarget=false;SetAllDirty();
+            return false;
+        }
+        public void SamplePlayableIdle(float seconds)
+        {
+            if(playable==null)return;
+            playable.Sample(seconds,out var next,out playableMirror,out playableVisible);
+            var rest=playable.RestScale(seconds);
+            if(playableFrame==next&&playableRestScale==rest)return;
+            playableRestScale=rest;
+            bool changed=playableFrame==null||playableFrame.texture!=next.texture;
+            playableFrame=next;SetVerticesDirty();if(changed)SetMaterialDirty();
+        }
+        public Rect VisibleDrawingBounds
+        {
+            get
             {
-                if(!AcquireLobbyView())return false;
+                if(playable==null)return new Rect(FootAnchor.x-BodyWidth*.5f,FootAnchor.y,BodyWidth,BodyHeight);
+                float scale=FitScale,center=playable.SourceFeet.x;
+                float left=playableMirror?center-playableVisible.max.x:playableVisible.min.x-center;
+                return new Rect(FootAnchor.x+left*scale*playableRestScale.x,FootAnchor.y,playableVisible.size.x*scale*playableRestScale.x,playableVisible.size.y*scale*playableRestScale.y);
             }
-            else if(clip.idleSprite==null)
-            {
-                var texture=Resources.Load<Texture2D>(clip.idleTexture);var r=clip.idleRect;
-                if(texture==null)return false;
-                clip.idleSprite=Sprite.Create(texture,new Rect(r[0],r[1],r[2],r[3]),new Vector2(.5f,0),100,0,SpriteMeshType.FullRect);
-                clip.idleSprite.name="gogos-minis-idle-"+id;
-            }
-            if(!usesLobbyView)idle=clip.idleSprite;
-            if(loadFrames&&clip.frames!=null&&clip.frames.Length>0&&!string.IsNullOrEmpty(clip.texture))PrepareFrames(clip);
-            frame=-1;progress=0;raycastTarget=false;SetAllDirty();
-            var shadow=transform.parent!=null?transform.parent.GetComponentInChildren<LobbyContactShadow>():null;
-            if(shadow!=null&&shadow.transform.parent==transform.parent)shadow.Configure(this);
-            if(usesLobbyView&&!isActiveAndEnabled)ReleaseLobbyView();
-            return true;
+        }
+        void Update()
+        {
+            if(playable==null)return;playableClock+=Time.unscaledDeltaTime;SamplePlayableIdle(playableClock);
+        }
+        void PopulatePlayable(VertexHelper vh)
+        {
+            var sprite=playableFrame;if(sprite==null)return;
+            float scale=FitScale;var b=sprite.bounds;
+            float center=playable.SourceFeet.x;
+            Vector2 xy=playableRestScale*scale;
+            Vector2 anchor=FootAnchor-Vector2.Scale(new Vector2(playableMirror?-center:center,playableVisible.min.y),xy);
+            float left=playableMirror?-b.max.x:b.min.x,right=playableMirror?-b.min.x:b.max.x;
+            var uv=UnityEngine.Sprites.DataUtility.GetOuterUV(sprite);
+            float u0=playableMirror?uv.z:uv.x,u1=playableMirror?uv.x:uv.z;
+            Color tint=color*MonsterPouch.Gameplay.Presentation.SceneCharacterLight.Sample(0,.6f,lobbyLighting?(int)CardTableTheme.Lobby:-1);
+            vh.AddVert(anchor+Vector2.Scale(new Vector2(left,b.min.y),xy),tint,new Vector2(u0,uv.y));
+            vh.AddVert(anchor+Vector2.Scale(new Vector2(right,b.min.y),xy),tint,new Vector2(u1,uv.y));
+            vh.AddVert(anchor+Vector2.Scale(new Vector2(right,b.max.y),xy),tint,new Vector2(u1,uv.w));
+            vh.AddVert(anchor+Vector2.Scale(new Vector2(left,b.max.y),xy),tint,new Vector2(u0,uv.w));
+            vh.AddTriangle(0,1,2);vh.AddTriangle(0,2,3);
         }
         bool AcquireLobbyView()
         {
@@ -229,7 +256,8 @@ namespace MonsterPouch.Local
         }
         protected override void OnPopulateMesh(VertexHelper vh)
         {
-            vh.Clear();var sprite=CurrentSprite;if(sprite==null||clip==null)return;
+            vh.Clear();if(playable!=null){PopulatePlayable(vh);return;}
+            var sprite=CurrentSprite;if(sprite==null||clip==null)return;
             Color light=color*MonsterPouch.Gameplay.Presentation.SceneCharacterLight.Sample(0,.6f,(int)CardTableTheme.Lobby);
             Rect r=sprite.rect;float scale;Vector2 anchor;
             if(frame<0){scale=FitScale;anchor=IdleSourceAnchor;}

@@ -13,16 +13,35 @@ MonoBehaviour:
   m_Name: Upgrade3
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: stein-energy-gift
+    EffectId: stenko-shared-recharge
     Trigger: 0
     EveryAttacks: 0
     Id: stein-energy-gift
-    Name: "Transferencia de energ\xEDa"
-    Description: "Al inicio: +25 de energ\xEDa a Stein y a los aliados justo a su
-      izquierda y derecha."
+    Name: Impulso Compartido
+    NameEs: Impulso Compartido
+    NameEn: Shared Charge
+    AutoNameEs: Impulso Compartido
+    AutoNameEn: Shared Charge
+    Description: "FLASH: reparte {energy} de energ\xEDa entre {unit} y los aliados
+      del \xE1rea."
     Parameters:
     - Key: energy
-      Value: 15
+      Value: 20
+    - Key: openingDelay
+      Value: 0.2
+    Area:
+      Shape: 2
+      SquareSize: 0
+      DiamondRadius: 0
+      IncludeCenter: 1
+      UpWidth: 1
+      UpDepth: 1
+      RightWidth: 1
+      RightDepth: 1
+      DownWidth: 1
+      DownDepth: 1
+      LeftWidth: 1
+      LeftDepth: 1
     Cost: 4
     HealthBonus: 0
     DamageBonus: 0
@@ -32,6 +51,7 @@ MonoBehaviour:
     HealOnHit: 0
     BonusEveryHits: 0
     BonusDamage: 0
+  ProjectileVisuals: []
   Icon: {fileID: 0}
   Effect: {fileID: 0}
   Sound: {fileID: 0}

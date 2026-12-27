@@ -23,6 +23,7 @@ public sealed class FirstContactTutorialPlayTests
     string[] previousDirectories,saved;
     bool[] existed;
     LocalGameUI ui;
+    InteractionCaptureGameView captureView;
     string GuestDirectory=>Path.Combine(root,"GuestProfile");
     string GuestPrimary=>Path.Combine(GuestDirectory,"guest-profile.json");
     string DeckPrimary=>Path.Combine(root,"PlayerDecks","decks.json");
@@ -30,7 +31,7 @@ public sealed class FirstContactTutorialPlayTests
     int Step=>(int)StepField.GetValue(ui);
     LocalGuestProfile ReadGuest()=>new LocalGuestProfileStore(GuestDirectory).OpenOrCreate(false);
 
-    [SetUp] public void Setup()
+    [UnitySetUp] public IEnumerator Setup()
     {
         root=Path.Combine(Path.GetTempPath(),"MonsterPouchFirstContactPlayTests",Guid.NewGuid().ToString("N"));
         previousDirectories=Overrides.Select(p=>(string)p.GetValue(null)).ToArray();
@@ -38,6 +39,7 @@ public sealed class FirstContactTutorialPlayTests
         Overrides[2].SetValue(null,Path.Combine(root,"PlayerDecks"));
         saved=keys.Select(PlayerPrefs.GetString).ToArray();existed=keys.Select(PlayerPrefs.HasKey).ToArray();
         foreach(string key in keys)PlayerPrefs.DeleteKey(key);
+        captureView=new InteractionCaptureGameView();yield return captureView.Open();
     }
     IEnumerator LoadScene()
     {
@@ -56,9 +58,10 @@ public sealed class FirstContactTutorialPlayTests
         string prefix=Path.GetFullPath(Path.Combine(Path.GetTempPath(),"MonsterPouchFirstContactPlayTests"))+Path.DirectorySeparatorChar;
         string target=Path.GetFullPath(root);Assert.IsTrue(target.StartsWith(prefix,StringComparison.OrdinalIgnoreCase));
         if(Directory.Exists(target))Directory.Delete(target,true);
+        captureView?.RestoreSelection();if(captureView!=null)yield return captureView.WaitForRestoration();
     }
 
-    [UnityTest] public IEnumerator NewAccountUsesRealTapHoldAndDragWithoutCombatDeckChangesOrExperience()
+    [UnityTest] public IEnumerator LegacyStarterUsesRealTapAndDragWithoutCombatDeckChangesOrExperience()
     {
         yield return StartFromChoice();
         Assert.IsTrue(ui.Match.IsTraining);Assert.IsNull(ui.Match.SessionId);
@@ -69,13 +72,15 @@ public sealed class FirstContactTutorialPlayTests
         string progress=File.ReadAllText(ProgressPrimary),deck=File.ReadAllText(DeckPrimary);
         float remaining=ui.Match.Remaining;ui.Match.Advance(1000);
         Assert.AreEqual(MatchPhase.Preparation,ui.Match.Phase);Assert.AreEqual(remaining,ui.Match.Remaining);
-        yield return PlaceByTap(new Vector2Int(1,7));Assert.AreEqual(1,Step);
+        yield return PlaceFromCardDrag(new Vector2Int(1,7));Assert.AreEqual(1,Step);
         ui.ShowInspection(ui.Match.Player.Monster,false);yield return null;
-        Assert.AreEqual(1,Step,"Opening an info card without a hold must not complete the gesture.");
-        ui.CloseModal();yield return HoldMonster();Assert.AreEqual(2,Step);
+        Assert.AreEqual(1,Step,"Opening an info card without a field tap must not complete the gesture.");
+        ui.CloseModal();yield return TapMonster();Assert.AreEqual(2,Step);
         // A tap can move a unit normally, but this task explicitly verifies dragging.
         ui.Select(ui.Match.Player.Monster);yield return null;
+        var beforeTap=ui.Match.Player.Monster.Deployment;
         TapCell(new Vector2Int(4,7));yield return null;Assert.AreEqual(2,Step);
+        Assert.AreEqual(beforeTap,ui.Match.Player.Monster.Deployment);
         var position=ui.Match.Player.Monster.Deployment;
         DragTo(new Vector2Int(2,1));yield return null;
         Assert.AreEqual(position,ui.Match.Player.Monster.Deployment);Assert.AreEqual(2,Step);
@@ -91,7 +96,7 @@ public sealed class FirstContactTutorialPlayTests
         Assert.AreEqual(progress,File.ReadAllText(ProgressPrimary));
         ui.Match.Menu();yield return null;
         Assert.IsTrue(ui.StartFirstContactTutorial());yield return null;
-        yield return PlaceByTap(new Vector2Int(1,7));yield return HoldMonster();
+        yield return PlaceFromCardDrag(new Vector2Int(1,7));yield return TapMonster();
         DragTo(new Vector2Int(4,7));yield return null;yield return null;
         Assert.AreEqual(receipt,File.ReadAllText(GuestPrimary),"Repeating the practice must not create another completion receipt.");
         Assert.AreEqual(progress,File.ReadAllText(ProgressPrimary));Assert.AreEqual(deck,File.ReadAllText(DeckPrimary));
@@ -99,7 +104,7 @@ public sealed class FirstContactTutorialPlayTests
 
     [UnityTest] public IEnumerator FailedCompletionSaveKeepsThePracticeCompleteAndRetriesWithoutRewards()
     {
-        yield return StartFromChoice();yield return PlaceByTap(new Vector2Int(1,7));yield return HoldMonster();
+        yield return StartFromChoice();yield return PlaceFromCardDrag(new Vector2Int(1,7));yield return TapMonster();
         string guest=File.ReadAllText(GuestPrimary),progress=File.ReadAllText(ProgressPrimary),deck=File.ReadAllText(DeckPrimary);
         using(new FileStream(Path.Combine(GuestDirectory,"guest-profile.lock"),FileMode.Open,FileAccess.ReadWrite,FileShare.None))
         {
@@ -117,7 +122,7 @@ public sealed class FirstContactTutorialPlayTests
 
     [UnityTest] public IEnumerator LeavingAnIncompleteModuleAllowsManualResumeAndReloadWithoutNewStarterOrRewards()
     {
-        yield return StartFromChoice();yield return PlaceByTap(new Vector2Int(1,7));
+        yield return StartFromChoice();yield return PlaceFromCardDrag(new Vector2Int(1,7));
         string guest=File.ReadAllText(GuestPrimary),progress=File.ReadAllText(ProgressPrimary),deck=File.ReadAllText(DeckPrimary);
         ButtonNamed("Exit first contact tutorial").onClick.Invoke();yield return null;yield return null;yield return null;
         Assert.AreEqual(MatchPhase.Menu,ui.Match.Phase);Assert.IsFalse(ui.FirstContactTutorialActive);
@@ -134,30 +139,48 @@ public sealed class FirstContactTutorialPlayTests
 
     IEnumerator StartFromChoice()
     {
+        // This three-step practice is retained for valid historical starters.
+        var store=new LocalGuestProfileStore(GuestDirectory);store.OpenOrCreate(false);
+        var catalogue=Resources.Load<MatchConfig>("MonsterPouch/MatchConfig").CreateRuntimeConfig();
+        var historical=store.Reload();
+        Assert.IsTrue(StarterRoster.TryBuild("bugaloo",catalogue,out var deck));
+        historical.StarterSelections.Add(new StarterSelection{ReceiptId=StarterRoster.CurrentReceiptId,
+            TimestampUtc=DateTime.UtcNow.ToString("O"),Deck=deck});
+        historical.OnboardingStage=GuestOnboardingStage.Tutorial;
+        typeof(LocalGuestProfileStore).GetMethod("Save",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(store,new object[]{historical});
+        UnityEngine.Object.Destroy(catalogue);
         yield return LoadScene();
-        Assert.IsFalse(ui.FirstContactTutorialActive);Assert.AreEqual(MatchPhase.Menu,ui.Match.Phase);
-        ButtonNamed("Starter choice bugaloo").onClick.Invoke();yield return null;
-        ButtonNamed("Confirm starter selection").onClick.Invoke();yield return null;yield return null;yield return null;
-        Assert.IsTrue(ui.FirstContactTutorialActive,"Confirming the new account's starter choice starts the practice.");
-        Assert.AreEqual(0,Step);
+        Assert.IsTrue(ui.FirstContactTutorialActive);Assert.AreEqual(0,Step);
     }
-    IEnumerator PlaceByTap(Vector2Int destination)
+    [UnityTest] public IEnumerator CurrentCaelStarterCompletesThroughTheRealCardDrag()
+    {
+        yield return LoadScene();
+        float deadline=Time.realtimeSinceStartup+30;
+        while((LoadingArtworkScreen.IsBlocking||ui.MapTransitionActive||!ui.FirstContactTutorialActive)&&Time.realtimeSinceStartup<deadline)yield return null;
+        Assert.IsFalse(ui.CanvasRoot.GetComponentsInChildren<RectTransform>().Any(r=>r.name=="Starter selection"||r.name.StartsWith("Starter choice ")));
+        Assert.AreEqual("cael",ReadGuest().Starter.Deck.Monster);
+        Assert.AreEqual(1,ReadGuest().StarterSelections.Count);
+        Assert.IsTrue(ui.FirstContactTutorialActive);Assert.IsTrue(ReadGuest().QuickOnboarding);
+        yield return PlaceFromCardDrag(new Vector2Int(1,7));
+        Assert.AreEqual(3,Step);Assert.IsTrue(ReadGuest().CompletedTutorialModules.Contains("first-contact"));
+    }
+    IEnumerator PlaceFromCardDrag(Vector2Int destination)
     {
         var card=ui.CanvasRoot.GetComponentsInChildren<UnitCardGesture>().Single();
         var rect=(RectTransform)card.transform;
         var pointer=new PointerEventData(EventSystem.current){position=RectTransformUtility.WorldToScreenPoint(null,rect.TransformPoint(rect.rect.center))};
-        card.OnPointerDown(pointer);card.OnPointerUp(pointer);yield return null;
-        TapCell(destination);yield return null;yield return null;
+        card.OnPointerDown(pointer);pointer.position=CellPoint(destination);card.OnDrag(pointer);card.OnPointerUp(pointer);
+        yield return null;yield return null;
         Assert.AreEqual(destination,ui.Match.Player.Monster.Deployment);
     }
-    IEnumerator HoldMonster()
+    IEnumerator TapMonster()
     {
         Vector2 point=MonsterPoint();Assert.IsTrue(ui.BeginBoardPointer(point));
-        yield return new WaitForSecondsRealtime(PointerGesture.HoldDuration+.15f);
-        Assert.AreEqual(2,Step);ui.EndBoardPointer(point);ui.CloseModal();yield return null;
+        ui.EndBoardPointer(point);
+        Assert.AreEqual(2,Step);ui.CloseModal();yield return null;
     }
     void TapCell(Vector2Int destination)
-    {var point=CellPoint(destination);Assert.IsTrue(ui.BeginBoardPointer(point));ui.EndBoardPointer(point);}
+    {var point=CellPoint(destination);Assert.IsFalse(ui.BeginBoardPointer(point));ui.EndBoardPointer(point);}
     void DragTo(Vector2Int destination)
     {Assert.IsTrue(ui.BeginBoardPointer(MonsterPoint()));var target=CellPoint(destination);ui.MoveBoardPointer(target);ui.EndBoardPointer(target);}
     Vector2 MonsterPoint()=>ui.GameCamera.WorldToScreenPoint(ui.Match.Actors[ui.Match.Player.Monster].transform.position+Vector3.up*.45f);

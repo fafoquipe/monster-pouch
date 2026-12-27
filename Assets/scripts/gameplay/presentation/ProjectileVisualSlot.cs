@@ -13,6 +13,12 @@ namespace MonsterPouch.Gameplay.Presentation
         public string RendererId = "catalog";
         public string NameEnglish = "Projectile", NameSpanish = "Proyectil";
         public bool OverrideSize;
+        [Min(0)] public float ArcHeightInCells;
+        public float ArcHeight=>float.IsNaN(ArcHeightInCells)||float.IsInfinity(ArcHeightInCells)?0:Mathf.Max(0,ArcHeightInCells);
+        public bool OverridePlaybackSpeed;
+        [Min(.01f)] public float PlaybackSpeed=1;
+        public float EffectivePlaybackSpeed=>OverridePlaybackSpeed?CharacterActionAnimation.Speed(PlaybackSpeed):1;
+        public float AnimationTime(float elapsed)=>Mathf.Max(0,elapsed)*EffectivePlaybackSpeed;
         [Range(0, 100)] public float SizePercent = 50;
         // Informational only. The renderer's existing formula remains authoritative until edited.
         public float LegacyPercent = -1;

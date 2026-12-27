@@ -17,14 +17,17 @@ MonoBehaviour:
     Trigger: 0
     EveryAttacks: 0
     Id: alveyr-paso-de-nube
-    Name: Paso de nube
-    Description: Tras terminar la ulti gana +20 % de velocidad de ataque durante
-      3 s.
+    Name: "Energía Persistente"
+    NameEs: "Energía Persistente"
+    AutoNameEs: "Energía Persistente"
+    NameEn: "Lasting Charge"
+    AutoNameEn: "Lasting Charge"
+    Description: "SUPER gana RECARGA al impactar a un enemigo.\nEnergía recibida: {energyPerImpact}.\nEnergía máxima por lanzamiento: {manaPerCastCap}."
     Parameters:
-    - Key: attackSpeed
-      Value: 0.5
-    - Key: duration
-      Value: 3
+    - Key: energyPerImpact
+      Value: 2
+    - Key: manaPerCastCap
+      Value: 12
     Cost: 3
     HealthBonus: 0
     DamageBonus: 0

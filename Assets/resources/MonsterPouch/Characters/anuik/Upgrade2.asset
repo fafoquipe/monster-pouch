@@ -17,13 +17,19 @@ MonoBehaviour:
     Trigger: 0
     EveryAttacks: 0
     Id: anuik-revive-impact
-    Name: Impacto de Retorno
-    Description: "Al revivir, causa 10 de da\xF1o y empuja a los enemigos cercanos."
+    Name: Último corazón
+    NameEs: Último corazón
+    AutoNameEs: Último corazón
+    NameEn: Last Heart
+    AutoNameEn: Last Heart
+    Description: 'Al caer definitivamente, explota en rombo. Daño: {damage}. Empuje: {pushCells} casillas. Aturdimiento: {stunDuration} s.'
     Parameters:
     - Key: damage
-      Value: 80
+      Value: 10
+    - Key: pushCells
+      Value: 2
     - Key: stunDuration
-      Value: 5
+      Value: 2
     Cost: 2
     HealthBonus: 0
     DamageBonus: 0
@@ -33,6 +39,10 @@ MonoBehaviour:
     HealOnHit: 0
     BonusEveryHits: 0
     BonusDamage: 0
+    Area:
+      Shape: 3
+      DiamondRadius: 2
+      IncludeCenter: 1
   Icon: {fileID: 0}
   Effect: {fileID: 0}
   Sound: {fileID: 0}

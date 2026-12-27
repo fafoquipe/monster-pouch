@@ -10,20 +10,41 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: bfac424d24ff4f558d38e1c7e5d82e9a, type: 3}
-  m_Name: "Upgrade2"
-  m_EditorClassIdentifier: "MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility"
+  m_Name: Upgrade2
+  m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: "titanica-ancla-profunda"
+    EffectId: tina-frost-impact
     Trigger: 0
     EveryAttacks: 0
-    Id: "titanica-ancla-profunda"
-    Name: "Ancla profunda"
-    Description: "Ancla: raíces {rootDuration} s; inmoviliza, permite atacar. Por cada {physicalEvery} ataques físicos recibidos, anula el último."
+    Id: titanica-ancla-profunda
+    Name: Impacto Aturdidor
+    NameEs: Impacto Aturdidor
+    NameEn: Stunning Impact
+    AutoNameEs: Impacto Aturdidor
+    AutoNameEn: Stunning Impact
+    Description: "El s\xFAper inflige su da\xF1o normal en un rombo de radio {radius}
+      y aturde durante {stunDuration} s. Gana {energyPerTarget} de energ\xEDa por
+      enemigo alcanzado."
     Parameters:
-    - Key: "rootDuration"
-      Value: 3
-    - Key: "physicalEvery"
-      Value: 5
+    - Key: radius
+      Value: 2
+    - Key: stunDuration
+      Value: 2
+    - Key: energyPerTarget
+      Value: 1
+    Area:
+      Shape: 0
+      SquareSize: 0
+      DiamondRadius: 3
+      IncludeCenter: 0
+      UpWidth: 1
+      UpDepth: 0
+      RightWidth: 1
+      RightDepth: 0
+      DownWidth: 1
+      DownDepth: 0
+      LeftWidth: 1
+      LeftDepth: 0
     Cost: 3
     HealthBonus: 0
     DamageBonus: 0
@@ -33,7 +54,7 @@ MonoBehaviour:
     HealOnHit: 0
     BonusEveryHits: 0
     BonusDamage: 0
+  ProjectileVisuals: []
   Icon: {fileID: 21300000, guid: 6cc3c88ed5006ae8e8826245c4cd63e5, type: 3}
   Effect: {fileID: 0}
   Sound: {fileID: 0}
-  ProjectileVisuals: []

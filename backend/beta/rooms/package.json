@@ -1,0 +1,14 @@
+{
+  "name": "eronya-beta-rooms",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "test": "node --test --test-concurrency=1 test.mjs release-gateway.test.mjs audit.test.mjs retention.test.mjs match-lifecycle.test.mjs match-victory-rewards.test.mjs match-resolve.test.mjs persistent-match.test.mjs progression-authority-boundary.test.mjs sqlite-statement-cache.test.mjs",
+    "start": "node demo.mjs",
+    "bench": "node benchmark.mjs",
+    "soak": "node soak.mjs"
+  }
+}

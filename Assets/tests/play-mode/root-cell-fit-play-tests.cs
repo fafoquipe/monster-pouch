@@ -43,6 +43,10 @@ public sealed class RootCellFitPlayTests
         Assert.AreEqual(39,pair[0].sortingOrder);Assert.AreEqual(41,pair[1].sortingOrder);
         foreach(var renderer in pair)
         {
+            Assert.AreSame(Resources.Load<Material>("MonsterPouch/UnitSpriteMaterial"),renderer.sharedMaterial);
+            Assert.AreEqual(pair[0].sharedMaterial,pair[1].sharedMaterial);
+            Assert.IsTrue(renderer.sharedMaterial.shader.isSupported);
+            Assert.AreEqual(Color.white,renderer.color,"Preserve green leaves and brown stems from the PNG.");
             Assert.AreEqual(512,renderer.sprite.pixelsPerUnit);
             Assert.AreEqual(new Vector2(256,88),renderer.sprite.pivot);
             Vector3 min=renderer.transform.TransformPoint(new Vector3(-RootVinesLayout.LeftExtent,-RootVinesLayout.BottomExtent,0));

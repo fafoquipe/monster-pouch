@@ -46,18 +46,13 @@ public sealed class OnlineVerifiedResultTests
         if (config != null) UnityEngine.Object.DestroyImmediate(config);
     }
 
-    [Test] public void FinalResultWaitsForBothDigestsAndPublishesOnlyOnce()
+    [Test] public void CasualFinalResultConfirmsDigestWithoutPublishingRewardableResult()
     {
+        Assert.AreEqual(OnlineRoomMode.CasualBeta,room.Mode);
         Field(room, "peerDigest", null); Compare();
-        Assert.IsEmpty(received);
+        Assert.IsEmpty(received); Assert.AreEqual(0,room.LastVerifiedRound);
         Field(room, "peerDigest", Digest); Compare(); Compare();
-        Assert.AreEqual(1, received.Count);
-        Assert.AreEqual(sharedId, received[0].MatchId);
-        Assert.AreEqual(match.SessionId, received[0].LocalSessionId);
-        Assert.AreEqual(Digest, received[0].Digest);
-        Assert.AreEqual(3, received[0].PlayerWins);
-        Assert.AreEqual(1, received[0].OpponentWins);
-        Assert.IsFalse(string.IsNullOrWhiteSpace(received[0].OpponentId));
+        Assert.IsEmpty(received);
         Assert.AreEqual(match.Round, room.LastVerifiedRound);
         Assert.AreEqual(Digest, room.LastVerifiedDigest);
     }
@@ -96,8 +91,9 @@ public sealed class OnlineVerifiedResultTests
     public void CompletedBO5PreservesLocalWinAndLossPerspective(int local, int rival)
     {
         Property(match, "PlayerWins", local); Property(match, "BotWins", rival); Compare();
-        Assert.AreEqual(1, received.Count);
-        Assert.AreEqual(local, received[0].PlayerWins); Assert.AreEqual(rival, received[0].OpponentWins);
+        Assert.IsEmpty(received);
+        Assert.AreEqual(local,match.PlayerWins); Assert.AreEqual(rival,match.BotWins);
+        Assert.AreEqual(Digest,room.LastVerifiedDigest);
     }
 
     [TestCase(0, 0)] [TestCase(2, 1)] [TestCase(3, 3)]

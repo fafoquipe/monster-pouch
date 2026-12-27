@@ -40,6 +40,86 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             Assert.IsTrue(board.TryOccupyCell(unit, x, y)); return unit;
         }
 
+        [Test]
+        public void NoRouteRetryBackoffIsBoundedAndBoardChangesInvalidateIt()
+        {
+            var actor=Unit("retry",BoardSide.Blue,2,8,documented:true);
+            var enemy=Unit("enemy",BoardSide.Red,2,3,documented:true);
+            sim=new CombatSimulation(board); sim.Begin(new[]{actor,enemy});
+            var flags=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
+            var type=typeof(CombatSimulation);
+            var clock=type.GetMethod("Clock",flags).Invoke(sim,new object[]{actor});
+            var defer=type.GetMethod("DeferMovementRetry",flags);
+            var deferred=type.GetMethod("IsMovementRetryDeferred",flags);
+            var nextMove=clock.GetType().GetField("NextMove");
+            foreach(int delay in new[]{1,2,4,8,8})
+            {
+                defer.Invoke(sim,new[]{clock});
+                Assert.AreEqual(delay,(int)nextMove.GetValue(clock));
+                Assert.IsTrue((bool)deferred.Invoke(sim,new[]{clock}));
+            }
+            Assert.IsTrue(board.TrySetCellBlocked(0,0,true));
+            Assert.IsFalse((bool)deferred.Invoke(sim,new[]{clock}),"Changed occupancy/path topology invalidates the delay.");
+            Assert.AreEqual(0,(int)nextMove.GetValue(clock));
+        }
+
+        [TestCase(BoardSide.Blue)] [TestCase(BoardSide.Red)]
+        public void StaleReservationWithoutLiveStepDoesNotCauseIncomingWait(BoardSide side)
+        {
+            var attacker=Unit("waiter",side,2,Y(side,7),documented:true);
+            var enemy=Unit("incoming",Other(side),2,Y(side,5),documented:true);
+            sim=new CombatSimulation(board); sim.Begin(new[]{attacker,enemy});
+            enemy.IsPassiveTrainingTarget=true;
+            Assert.IsTrue(board.TryReserveCell(enemy,2,Y(side,6)));
+            int moves=0; sim.Moved+=(unit,from,to)=>{if(unit==attacker)moves++;};
+            sim.Step(.3f);
+            Assert.Greater(moves,0,"An abandoned reserve is not a bounded incoming movement.");
+        }
+
+        [TestCase(BoardSide.Blue)] [TestCase(BoardSide.Red)]
+        public void HundredCombatReplaysWithTwoSummonSizedAlliesAreDeterministic(BoardSide side)
+        {
+            string expected=null;
+            for(int replay=0;replay<100;replay++)
+            {
+                board.BuildBoard();
+                var first=Unit("summon-a",side,1,Y(side,7),move:.2f,documented:true);
+                var second=Unit("summon-b",side,3,Y(side,7),move:.2f,documented:true);
+                var enemy=Unit("enemy",Other(side),2,Y(side,4),move:.3f,documented:true);
+                var trace=new System.Text.StringBuilder();
+                sim=new CombatSimulation(board);
+                sim.Moved+=(unit,from,to)=>trace.Append(unit.UnitId).Append(':').Append(from.X).Append(',').Append(from.Y).Append('>').Append(to.X).Append(',').Append(to.Y).Append(';');
+                sim.Begin(replay%2==0?new[]{first,second,enemy}:new[]{enemy,second,first});
+                sim.Step(3f);
+                string result=trace.ToString();
+                Assert.IsNotEmpty(result);
+                if(expected==null)expected=result; else Assert.AreEqual(expected,result,"Replay "+replay);
+                Assert.AreNotSame(first.CurrentCell,second.CurrentCell);
+                sim.Stop(); board.ReleaseUnit(first);board.ReleaseUnit(second);board.ReleaseUnit(enemy);
+                Object.DestroyImmediate(first.gameObject);Object.DestroyImmediate(second.gameObject);Object.DestroyImmediate(enemy.gameObject);
+            }
+        }
+
+        [TestCase(BoardSide.Blue,1)] [TestCase(BoardSide.Red,9)]
+        public void IncomingMeleeWaitsUntilRealArrivalAndThenDealsDamage(BoardSide side,int iq)
+        {
+            var attacker=Unit("waiter",side,2,Y(side,7),documented:true,iq:iq);
+            var incoming=Unit("incoming",Other(side),2,Y(side,5),documented:true);
+            sim=new CombatSimulation(board);
+            sim.Begin(new[]{attacker,incoming});
+            Assert.IsTrue(board.TryReserveCell(incoming,2,Y(side,6)));
+            var clockType=typeof(CombatSimulation).GetNestedType("ActorClock",System.Reflection.BindingFlags.NonPublic);
+            var clock=typeof(CombatSimulation).GetMethod("Clock",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).Invoke(sim,new object[]{incoming});
+            clockType.GetField("MovementStep",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.Public|System.Reflection.BindingFlags.NonPublic).SetValue(clock,new CombatMovementStep(incoming,8));
+            sim.Step(.3f);
+            Assert.AreEqual(Y(side,7),attacker.CurrentCell.Y);
+            Assert.IsNull(attacker.ReservedCell,"Do not take an unnecessary step toward an incoming melee target.");
+            Assert.AreEqual(1000,incoming.CurrentHealth,"No damage before actual arrival.");
+            sim.Step(.8f);
+            Assert.AreEqual(Y(side,6),incoming.CurrentCell.Y);
+            Assert.Less(incoming.CurrentHealth,1000,"Attack after actual arrival and range validation.");
+        }
+
         [TestCase(BoardSide.Blue)] [TestCase(BoardSide.Red)]
         public void ReservedRearCellDoesNotOutrankFrontOccupantUntilArrival(BoardSide side)
         {
@@ -75,7 +155,7 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
         [TestCase(BoardSide.Blue, true, false)] [TestCase(BoardSide.Red, true, false)]
         [TestCase(BoardSide.Blue, false, true)] [TestCase(BoardSide.Red, false, true)]
         [TestCase(BoardSide.Blue, true, true)] [TestCase(BoardSide.Red, true, true)]
-        public void FirstRangedShotAfterOpeningPauseUsesFrontOccupant(
+        public void FirstRangedShotAfterOpeningPauseWaitsForTheNearerIncomingEnemy(
             BoardSide side, bool documented, bool reverseOrder)
         {
             var attacker = Unit(reverseOrder ? "z-ranged" : "a-ranged", side, 2, Y(side, 8),
@@ -97,26 +177,43 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             Assert.AreEqual(Y(side, 4), rear.CurrentCell.Y);
             Assert.AreEqual(Y(side, 5), rear.ReservedCell.Y);
             sim.Step(.1f);
-            Assert.AreEqual(1, shots.Count);
-            Assert.AreSame(front, shots[0], "The rear troop has not arrived at its reserved cell.");
-            Assert.AreSame(front, sim.CurrentTarget(attacker));
+            Assert.IsEmpty(shots, "A validated nearer incoming destination is selected but cannot be attacked early.");
+            Assert.AreEqual(Y(side, 7), attacker.CurrentCell.Y);
+            Assert.IsNull(attacker.ReservedCell, "Wait in range instead of taking an unnecessary second step.");
+            Assert.AreSame(rear, sim.CurrentTarget(attacker));
             Assert.AreSame(rear, board.GetCell(2, Y(side, 5)).ReservedBy);
             Assert.IsNull(board.GetCell(2, Y(side, 5)).OccupiedBy);
-            // Arrival does not steal an existing in-range lock.
-            sim.Step(.7f);
+            Assert.AreEqual(1000, rear.CurrentHealth);
+            sim.Step(.6f);
+            Assert.IsEmpty(shots, "No basic release before the reserved cell is occupied.");
+            Assert.AreEqual(Y(side, 4), rear.CurrentCell.Y);
+            sim.Step(.3f);
             Assert.AreEqual(Y(side, 5), rear.CurrentCell.Y);
-            Assert.AreSame(front, sim.CurrentTarget(attacker));
+            Assert.AreSame(rear, rear.CurrentCell.OccupiedBy);
+            Assert.AreEqual(1, shots.Count);
+            Assert.AreSame(rear, shots[0]);
+            Assert.AreSame(rear, sim.CurrentTarget(attacker));
+            sim.Step(.4f); // Preserve the authored windup and projectile travel after arrival.
+            Assert.Less(rear.CurrentHealth, 1000, "The shot resolves only after actual arrival.");
+            Assert.AreEqual(1000, front.CurrentHealth);
         }
 
         [TestCase(BoardSide.Blue)] [TestCase(BoardSide.Red)]
-        public void LowestHealthPolicyStillSelectsMovingRearTroopAtItsOccupiedCell(BoardSide side)
+        public void LowestHealthPolicyCannotOutrankTheNearerFrontOccupantWithABareReservation(BoardSide side)
         {
             var attacker = Unit("atori-policy", side, 2, Y(side, 7), range: 4, policy: TargetPolicy.LowestHealth);
             var front = Unit("front", Other(side), 3, Y(side, 5));
             var rear = Unit("rear", Other(side), 2, Y(side, 4));
             rear.ApplyDamage(900);
             Assert.IsTrue(board.TryReserveCell(rear, 2, Y(side, 5)));
-            Assert.AreSame(rear, CombatTargetSelector.SelectTarget(board, attacker, new[] { front, rear }).Target);
+            foreach (var order in new[] { new[] { front, rear }, new[] { rear, front } })
+            {
+                var selected = CombatTargetSelector.SelectTarget(board, attacker, order);
+                Assert.AreSame(front, selected.Target);
+                Assert.AreEqual(CombatTargetSelectionStatus.ReadyToAttack, selected.Status);
+            }
+            Assert.AreEqual(100, rear.CurrentHealth);
+            Assert.AreEqual(Y(side, 4), rear.CurrentCell.Y, "An unbacked reservation cannot replace occupied position.");
         }
 
         [TestCase(false)] [TestCase(true)]

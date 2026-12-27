@@ -45,23 +45,23 @@ public sealed class CasinoNightIdentityTests
         }
     }
 
-    [Test] public void SavedSelectionIsIndependentAndTheFiveTrophyStagesStayUnchanged()
+    [Test] public void SavedSelectionIsUnifiedAndSixCurrentTrophyStagesStayUnchanged()
     {
-        var keys=new[]{CardTableTheme.PreferenceKey,CardTableTheme.LobbyPreferenceKey};
+        var keys=new[]{LocalAccountPreferences.Key(CardTableTheme.PreferenceKey),LocalAccountPreferences.Key(CardTableTheme.LobbyPreferenceKey)};
         var had=keys.Select(PlayerPrefs.HasKey).ToArray();var saved=keys.Select(PlayerPrefs.GetString).ToArray();
         try
         {
-            CardTableTheme.Select(TableStyle.GrandCasaHotel);CardTableTheme.SelectLobby(TableStyle.CasinoNight);
-            Assert.AreEqual("lounge",PlayerPrefs.GetString(keys[0]));Assert.AreEqual("casino-night",PlayerPrefs.GetString(keys[1]));
-            Assert.AreEqual(TableStyle.GrandCasaHotel,CardTableTheme.Current);Assert.AreEqual(TableStyle.CasinoNight,CardTableTheme.Lobby);
-            CardTableTheme.Select(TableStyle.CasinoNight);CardTableTheme.SelectLobby(TableStyle.GrandCasaHotel);
-            Assert.AreEqual(TableStyle.CasinoNight,CardTableTheme.Current);Assert.AreEqual(TableStyle.GrandCasaHotel,CardTableTheme.Lobby);
-            CardTableTheme.Select(TableStyle.Aireola);CardTableTheme.SelectLobby(TableStyle.CampoReal);
-            Assert.AreEqual("aireola",PlayerPrefs.GetString(keys[0]));Assert.AreEqual("royal",PlayerPrefs.GetString(keys[1]));
-            Assert.AreEqual(TableStyle.Aireola,CardTableTheme.Current);Assert.AreEqual(TableStyle.CampoReal,CardTableTheme.Lobby);
+            foreach(var style in new[]{TableStyle.GrandCasaHotel,TableStyle.CasinoNight,TableStyle.Aireola,TableStyle.CampoReal})
+            {
+                CardTableTheme.SelectLobby(style);string id=CardTableTheme.MapId(style);
+                Assert.AreEqual(id,PlayerPrefs.GetString(keys[0]));Assert.AreEqual(id,PlayerPrefs.GetString(keys[1]));
+                Assert.AreEqual(style,CardTableTheme.Current);Assert.AreEqual(style,CardTableTheme.Lobby);
+            }
+            PlayerPrefs.SetString(keys[0],"classic");PlayerPrefs.SetString(keys[1],"royal");CardTableTheme.MigrateSelection();
+            Assert.AreEqual(TableStyle.Default,CardTableTheme.Current);Assert.AreEqual(TableStyle.Default,CardTableTheme.Lobby);
             var stages=GuestTrophyLadder.CreatePolicy().Stages;
-            CollectionAssert.AreEqual(new[]{"naturalis","aquarion","geothar","volkanar","royal"},stages.Select(s=>s.BoardId));
-            CollectionAssert.AreEqual(new long[]{0,150,300,450,600},stages.Select(s=>s.MinimumTrophies));
+            CollectionAssert.AreEqual(new[]{"naturalis","aquarion","geothar","volkanar","aireola","royal"},stages.Select(s=>s.BoardId));
+            CollectionAssert.AreEqual(new long[]{0,300,600,900,1200,1500},stages.Select(s=>s.MinimumTrophies));
         }
         finally{for(int i=0;i<keys.Length;i++)if(had[i])PlayerPrefs.SetString(keys[i],saved[i]);else PlayerPrefs.DeleteKey(keys[i]);PlayerPrefs.Save();}
     }

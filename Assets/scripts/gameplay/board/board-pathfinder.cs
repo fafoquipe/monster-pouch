@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace MonsterPouch.Gameplay.Board
@@ -7,127 +8,109 @@ namespace MonsterPouch.Gameplay.Board
         private static readonly int[] DirX = { 0, 1, 0, -1 };
         private static readonly int[] DirY = { 1, 0, -1, 0 };
 
-        /// <summary>
-        /// One traversal supplies distances to all possible attack positions. Combat uses
-        /// this for target selection, then calls the normal A* once for the selected route.
-        /// </summary>
+        internal const int CellCount = BoardManager.Width * BoardManager.Height;
+        internal static int Index(BoardCell cell) => cell.Y * BoardManager.Width + cell.X;
+        internal static BoardCell Cell(BoardManager board, int index) =>
+            board.GetCell(index % BoardManager.Width, index / BoardManager.Width);
+
+        // A cell enters this queue once. The board bounds both stack buffers.
         internal static bool CalculateReachableDistances(BoardManager boardManager,
-            IBoardUnit unit, int[,] distances)
+            IBoardUnit unit, Span<int> distances)
         {
             if (boardManager == null || unit == null || unit.CurrentCell == null ||
                 !IsManagedCell(boardManager, unit.CurrentCell) ||
-                !ReferenceEquals(unit.CurrentCell.OccupiedBy, unit) || distances == null ||
-                distances.GetLength(0) != BoardManager.Width || distances.GetLength(1) != BoardManager.Height)
+                !ReferenceEquals(unit.CurrentCell.OccupiedBy, unit) || distances.Length != CellCount)
                 return false;
-            for (int y = 0; y < BoardManager.Height; y++)
-                for (int x = 0; x < BoardManager.Width; x++) distances[x, y] = -1;
-            var queue = new BoardCell[BoardManager.Width * BoardManager.Height];
+
+            distances.Fill(-1);
+            Span<int> queue = stackalloc int[CellCount];
             int head = 0, tail = 0;
-            queue[tail++] = unit.CurrentCell;
-            distances[unit.CurrentCell.X, unit.CurrentCell.Y] = 0;
+            int start = Index(unit.CurrentCell);
+            queue[tail++] = start;
+            distances[start] = 0;
             while (head < tail)
             {
-                BoardCell current = queue[head++];
+                int current = queue[head++];
+                int x = current % BoardManager.Width, y = current / BoardManager.Width;
                 for (int direction = 0; direction < 4; direction++)
                 {
-                    BoardCell next = boardManager.GetCell(current.X + DirX[direction], current.Y + DirY[direction]);
-                    if (next == null || distances[next.X, next.Y] >= 0 || !IsTraversable(next, unit)) continue;
-                    distances[next.X, next.Y] = distances[current.X, current.Y] + 1;
-                    queue[tail++] = next;
+                    BoardCell next = boardManager.GetCell(x + DirX[direction], y + DirY[direction]);
+                    if (next == null) continue;
+                    int index = Index(next);
+                    if (distances[index] >= 0 || !IsTraversable(next, unit)) continue;
+                    distances[index] = distances[current] + 1;
+                    queue[tail++] = index;
                 }
             }
             return true;
         }
 
-        public static bool TryFindPath(
-            BoardManager boardManager,
-            IBoardUnit unit,
-            BoardCell startCell,
-            BoardCell targetCell,
-            List<BoardCell> path)
+        public static bool TryFindPath(BoardManager boardManager, IBoardUnit unit,
+            BoardCell startCell, BoardCell targetCell, List<BoardCell> path)
         {
-            if (path == null)
-                return false;
-
+            if (path == null) return false;
             path.Clear();
+            return Search(boardManager, unit, startCell, targetCell, path, out _);
+        }
 
-            if (boardManager == null)
+        internal static bool TryFindNextStep(BoardManager board, IBoardUnit unit,
+            BoardCell start, BoardCell target, out BoardCell next) =>
+            Search(board, unit, start, target, null, out next);
+
+        // Reconstruct the full route only for callers that need more than its first step.
+        private static bool Search(BoardManager board, IBoardUnit unit, BoardCell start,
+            BoardCell target, List<BoardCell> path, out BoardCell next)
+        {
+            next = null;
+            if (board == null || unit == null || start == null || target == null ||
+                !IsManagedCell(board, start) || !IsManagedCell(board, target) ||
+                !ReferenceEquals(unit.CurrentCell, start) || !ReferenceEquals(start.OccupiedBy, unit))
                 return false;
+            if (ReferenceEquals(start, target)) return true;
+            if (!IsTraversable(target, unit)) return false;
 
-            if (unit == null)
-                return false;
-
-            if (startCell == null)
-                return false;
-
-            if (targetCell == null)
-                return false;
-
-            if (!IsManagedCell(boardManager, startCell))
-                return false;
-
-            if (!IsManagedCell(boardManager, targetCell))
-                return false;
-
-            if (!ReferenceEquals(unit.CurrentCell, startCell))
-                return false;
-
-            if (!ReferenceEquals(startCell.OccupiedBy, unit))
-                return false;
-
-            if (ReferenceEquals(startCell, targetCell))
-                return true;
-
-            if (!IsTraversable(targetCell, unit))
-                return false;
-
-            var openSet = new List<BoardCell> { startCell };
-            var closedSet = new HashSet<BoardCell>();
-            var cameFrom = new Dictionary<BoardCell, BoardCell>();
-            var gScore = new Dictionary<BoardCell, int> { { startCell, 0 } };
-
-            while (openSet.Count > 0)
+            Span<int> open = stackalloc int[CellCount];
+            Span<int> parent = stackalloc int[CellCount];
+            Span<int> cost = stackalloc int[CellCount];
+            const int unseen = -1, closed = -2;
+            cost.Fill(unseen);
+            int origin = Index(start);
+            open[0] = origin;
+            int count = 1;
+            cost[origin] = 0;
+            while (count > 0)
             {
-                int bestIndex = GetBestOpenSetIndex(openSet, gScore, boardManager, targetCell);
-                BoardCell current = openSet[bestIndex];
-
-                if (ReferenceEquals(current, targetCell))
+                int best = BestOpenIndex(board, open.Slice(0, count), cost, target);
+                int current = open[best];
+                if (current == Index(target))
                 {
-                    ReconstructPath(cameFrom, current, path);
+                    while (current != origin)
+                    {
+                        if (path != null) path.Add(Cell(board, current));
+                        if (parent[current] == origin) next = Cell(board, current);
+                        current = parent[current];
+                    }
+                    path?.Reverse();
                     return true;
                 }
 
-                openSet.RemoveAt(bestIndex);
-                closedSet.Add(current);
-
+                open[best] = open[--count];
+                int newCost = cost[current] + 1;
+                cost[current] = closed;
+                int x = current % BoardManager.Width, y = current / BoardManager.Width;
                 for (int i = 0; i < 4; i++)
                 {
-                    int nx = current.X + DirX[i];
-                    int ny = current.Y + DirY[i];
-                    BoardCell neighbor = boardManager.GetCell(nx, ny);
-
-                    if (neighbor == null)
-                        continue;
-
-                    if (closedSet.Contains(neighbor))
-                        continue;
-
-                    if (!IsTraversable(neighbor, unit))
-                        continue;
-
-                    int tentativeG = gScore[current] + 1;
-
-                    if (!gScore.TryGetValue(neighbor, out int existingG) || tentativeG < existingG)
-                    {
-                        cameFrom[neighbor] = current;
-                        gScore[neighbor] = tentativeG;
-
-                        if (!openSet.Contains(neighbor))
-                            openSet.Add(neighbor);
-                    }
+                    BoardCell neighbor = board.GetCell(x + DirX[i], y + DirY[i]);
+                    if (neighbor == null) continue;
+                    int index = Index(neighbor);
+                    int previous = cost[index];
+                    if (previous == closed || (previous != unseen && previous <= newCost) ||
+                        !IsTraversable(neighbor, unit)) continue;
+                    if (previous == unseen) open[count++] = index;
+                    parent[index] = current;
+                    cost[index] = newCost;
                 }
             }
-
             return false;
         }
 
@@ -158,93 +141,29 @@ namespace MonsterPouch.Gameplay.Board
             return (dx < 0 ? -dx : dx) + (dy < 0 ? -dy : dy);
         }
 
-        private static int GetBestOpenSetIndex(
-            List<BoardCell> openSet,
-            Dictionary<BoardCell, int> gScore,
-            BoardManager boardManager,
-            BoardCell targetCell)
+        // Exact tie order: total cost, remaining distance, higher value, then row and column.
+        private static int BestOpenIndex(BoardManager board, ReadOnlySpan<int> open,
+            ReadOnlySpan<int> cost, BoardCell target)
         {
-            int bestIndex = 0;
-            BoardCell bestCell = openSet[0];
-            int bestH = GetManhattanDistance(bestCell, targetCell);
-            int bestF = gScore[bestCell] + bestH;
-            int bestValue = boardManager.GetCell(bestCell.X, bestCell.Y).Value;
-
-            for (int i = 1; i < openSet.Count; i++)
+            int best = 0;
+            BoardCell bestCell = Cell(board, open[0]);
+            int bestH = GetManhattanDistance(bestCell, target);
+            int bestF = cost[open[0]] + bestH;
+            for (int i = 1; i < open.Length; i++)
             {
-                BoardCell cell = openSet[i];
-                int h = GetManhattanDistance(cell, targetCell);
-                int g = gScore[cell];
-                int f = g + h;
-                int cellValue = boardManager.GetCell(cell.X, cell.Y).Value;
-
-                if (f < bestF)
-                {
-                    bestIndex = i;
-                    bestCell = cell;
-                    bestF = f;
-                    bestH = h;
-                    bestValue = cellValue;
-                }
-                else if (f == bestF)
-                {
-                    if (h < bestH)
-                    {
-                        bestIndex = i;
-                        bestCell = cell;
-                        bestF = f;
-                        bestH = h;
-                        bestValue = cellValue;
-                    }
-                    else if (h == bestH)
-                    {
-                        if (cellValue > bestValue)
-                        {
-                            bestIndex = i;
-                            bestCell = cell;
-                            bestF = f;
-                            bestH = h;
-                            bestValue = cellValue;
-                        }
-                        else if (cellValue == bestValue)
-                        {
-                            if (cell.Y < bestCell.Y)
-                            {
-                                bestIndex = i;
-                                bestCell = cell;
-                                bestF = f;
-                                bestH = h;
-                                bestValue = cellValue;
-                            }
-                            else if (cell.Y == bestCell.Y && cell.X < bestCell.X)
-                            {
-                                bestIndex = i;
-                                bestCell = cell;
-                                bestF = f;
-                                bestH = h;
-                                bestValue = cellValue;
-                            }
-                        }
-                    }
-                }
+                BoardCell cell = Cell(board, open[i]);
+                int h = GetManhattanDistance(cell, target);
+                int f = cost[open[i]] + h;
+                if (f > bestF || (f == bestF && h > bestH)) continue;
+                if (f == bestF && h == bestH &&
+                    (cell.Value < bestCell.Value ||
+                    (cell.Value == bestCell.Value && open[i] >= open[best]))) continue;
+                best = i;
+                bestCell = cell;
+                bestF = f;
+                bestH = h;
             }
-
-            return bestIndex;
-        }
-
-        private static void ReconstructPath(
-            Dictionary<BoardCell, BoardCell> cameFrom,
-            BoardCell current,
-            List<BoardCell> path)
-        {
-            while (cameFrom.ContainsKey(current))
-            {
-                BoardCell previous = cameFrom[current];
-                path.Add(current);
-                current = previous;
-            }
-
-            path.Reverse();
+            return best;
         }
     }
 }

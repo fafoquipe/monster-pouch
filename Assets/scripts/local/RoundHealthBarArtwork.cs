@@ -54,7 +54,7 @@ namespace MonsterPouch.Local
 
         public void SetValue(float value, float maximum)
         {
-            float fraction=maximum>0?Mathf.Clamp01(value/maximum):0;
+            float fraction=maximum>0&&!float.IsNaN(maximum)&&!float.IsInfinity(maximum)&&!float.IsNaN(value)?Mathf.Clamp01(value/maximum):0;
             Fill.fillAmount=shine.fillAmount=fraction;
         }
         public void SetPulse(float amount) => shine.color=new Color(1,1,1,Mathf.Clamp01(amount)*.16f);

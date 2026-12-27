@@ -99,48 +99,29 @@ namespace MonsterPouch.Local
             if(hotelRoot!=null&&!hotelRoot.gameObject.activeSelf)hotelRoot.gameObject.SetActive(true);
             ApplyCasinoBoardWidth(style);
             var artwork=CardTableTheme.NationArtwork(style);
-            bool painted=artwork!=null&&artwork.CombatPanorama!=null;
-            var room=GetComponent<SquareArenaRoom>()??gameObject.AddComponent<SquareArenaRoom>();
-            room.Configure(arenaCamera,style);
-            var definition=MonsterPouch.Gameplay.Presentation.EnvironmentStyle.Find(CardTableTheme.MapId(style));
-            var modular=GetComponent<ModularArenaScenery>()??gameObject.AddComponent<ModularArenaScenery>();
-            modular.Configure(this,arenaCamera,!painted&&definition!=null?definition.Scenery:null);
+            if(artwork==null||artwork.CombatPanorama==null)
+            {
+                Debug.LogError("Missing current map artwork: "+CardTableTheme.MapId(style));
+                return;
+            }
+            // The nine painted maps replace procedural scenery and the original casino props.
+            GetComponent<ModularArenaScenery>()?.Configure(this,arenaCamera,null);
+            GetComponent<RoyalArenaScenery>()?.SetVisible(false);
+            GetComponent<InflatableArenaScenery>()?.SetVisible(false);
             MonsterPouch.Gameplay.Presentation.SceneCharacterLight.SetTheme((int)style);
-            bool enabled=style==TableStyle.GrandCasaHotel&&!painted;
             LoungeEnabled=style==TableStyle.GrandCasaHotel;
-            if(felt!=null)felt.color=enabled?new Color(.52f,.76f,.76f):Color.white;
-            if(surface!=null)surface.color=enabled?new Color(.9f,1,.98f):Color.white;
-            var royal=GetComponent<RoyalArenaScenery>();
-            if(style==TableStyle.CampoReal&&!painted&&royal==null)
-            {
-                royal=gameObject.AddComponent<RoyalArenaScenery>();
-                royal.Configure(this,arenaCamera);
-            }
-            var inflatable=GetComponent<InflatableArenaScenery>();
-            if(style==TableStyle.Default&&!painted&&inflatable==null)
-            {
-                inflatable=gameObject.AddComponent<InflatableArenaScenery>();
-                inflatable.Configure(this,arenaCamera);
-            }
-            if(royal!=null)royal.SetVisible(style==TableStyle.CampoReal&&!painted);
-            if(inflatable!=null)inflatable.SetVisible(style==TableStyle.Default&&!painted);
-            var nation=GetComponent<NationArenaScenery>();
-            if(CardTableTheme.IsNation(style)||painted)
-            {
-                if(nation==null)nation=gameObject.AddComponent<NationArenaScenery>();
-                if(artwork!=null){nation.Configure(this,arenaCamera,artwork);nation.SetVisible(true);}
-                else{nation.SetVisible(false);Debug.LogError("Missing nation artwork: "+CardTableTheme.MapId(style));}
-            }
-            else if(nation!=null)nation.SetVisible(false);
+            if(felt!=null)felt.color=Color.white;
+            if(surface!=null)surface.color=Color.white;
+            var nation=GetComponent<NationArenaScenery>()??gameObject.AddComponent<NationArenaScenery>();
+            nation.Configure(this,arenaCamera,artwork);
+            nation.SetVisible(true);
+            BoardVisualProjection.SetMap(arenaCamera, CardTableTheme.MapId(style), BoardWorldBounds,
+                artwork != null && artwork.EnvironmentPlate != null && artwork.RegisteredFrame != null,
+                nation != null ? nation.EnvironmentRenderer : null, nation != null ? nation.RegisteredFrameRenderer : null);
             foreach(var entry in hotelVisibility)
             {
                 if(entry.Key==null)continue;
-                bool replaced=definition!=null&&definition.Scenery!=null&&
-                    (entry.Key==felt||entry.Key.name=="board-shadow"||entry.Key.name.EndsWith("-shadow",StringComparison.Ordinal)&&
-                        entry.Key.name!="table-frame-shadow"&&!IsAuthoredCasinoPropShadow(entry.Key.name));
-                bool removed=entry.Key.name=="die-red"||entry.Key.name=="die-white"||
-                    entry.Key.name=="die-red-shadow"||entry.Key.name=="die-white-shadow";
-                entry.Key.enabled=enabled&&entry.Value&&!replaced&&!removed;
+                entry.Key.enabled=false;
             }
         }
 

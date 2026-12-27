@@ -105,7 +105,7 @@ public static class MonsterPouchOctoberPreview
     }
     public static string Assets()
     {
-        return string.Join("\n",new[]{"TableSkins/lounge-deck","TableSkins/table-decor","LobbyRigs/props","LobbyRigs/aky-wings"}.Select(path=>
+        return string.Join("\n",new[]{"ScenePanoramas/Lobbies/lounge","ScenePanoramas/Lobbies/classic","LobbyRigs/props","FrontIllustrations/aky"}.Select(path=>
         {
             var texture=Resources.Load<Texture2D>("MonsterPouch/UI/"+path);
             return path+": "+(texture==null?"MISSING":texture.width+"x"+texture.height+" filter="+texture.filterMode+" mipmaps="+texture.mipmapCount);

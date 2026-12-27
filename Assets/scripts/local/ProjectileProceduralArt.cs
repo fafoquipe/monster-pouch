@@ -9,6 +9,83 @@ namespace MonsterPouch.Local
         public static Color GumColor(GumBuff? buff) => buff == GumBuff.Speed ? new Color(.84f, 1, .22f) :
             buff == GumBuff.Shield ? new Color(.25f, .78f, 1) :
             buff == GumBuff.Damage ? new Color(1, .32f, .2f) : new Color(1, .36f, .71f);
+        // Same contact disc and radius as the legacy dash, with a smooth analytic edge.
+        public static Sprite SmoothDashAura(Dictionary<string, Sprite> cache)
+        {
+            const string key="smooth-dash-contact";
+            if(cache.TryGetValue(key,out var existing))return existing;
+            const int size=128;var data=new Color32[size*size];
+            for(int y=0;y<size;y++)for(int x=0;x<size;x++)
+            {
+                float radius=new Vector2((x+.5f-size*.5f)/(size*.5f),(y+.5f-size*.5f)/(size*.5f)).magnitude;
+                float rim=Mathf.SmoothStep(0,1,Mathf.InverseLerp(.74f,.78f,radius));
+                float coverage=1-Mathf.SmoothStep(0,1,Mathf.InverseLerp(.925f,.955f,radius));
+                data[y*size+x]=new Color(1,1,1,Mathf.Lerp(35/255f,1,rim)*coverage);
+            }
+            var texture=new Texture2D(size,size,TextureFormat.RGBA32,false){name=key,filterMode=FilterMode.Bilinear,wrapMode=TextureWrapMode.Clamp};
+            texture.SetPixels32(data);texture.Apply(false,false);
+            var sprite=Sprite.Create(texture,new Rect(0,0,size,size),Vector2.one*.5f,size);
+            sprite.name=key;cache[key]=sprite;return sprite;
+        }
+        // Authored at 56 pixels. The two whorls, amber disc and two trailing leaves
+        // are baked once for this presentation, then reused by every healing flight.
+        public static Sprite HealingDaisy(Dictionary<string, Sprite> cache)
+        {
+            const string key="nidra-healing-daisy";
+            if(cache.TryGetValue(key,out var existing) && existing!=null)return existing;
+            const int size=56;
+            var data=new Color32[size*size];
+            var outline=new Color32(39,37,63,255);
+            Color32 C(byte r,byte g,byte b)=>new Color32(r,g,b,255);
+            for(int leaf=0;leaf<2;leaf++)
+            {
+                float side=leaf==0?-1:1;
+                for(int y=0;y<size;y++)for(int x=0;x<size;x++)
+                {
+                    float dx=x-28,dy=(y-27)*side;
+                    float u=(-dx*.84f+dy*.54f)/31f;
+                    if(u<=0||u>=1)continue;
+                    float v=dx*.54f+dy*.84f+2*Mathf.Sin(u*3.14f);
+                    float w=7.4f*Mathf.Sin(u*Mathf.PI)-Mathf.Abs(v);
+                    if(w>0)data[y*size+x]=w<1.65f?outline:Mathf.Abs(v)<.8f?C(206,249,99):
+                        v<0?C(21,129,92):w<3?C(127,223,78):C(53,190,93);
+                }
+            }
+            // Each successive petal overlaps the previous layer at the centre.
+            for(int petal=0;petal<10;petal++)
+            {
+                float phi=Mathf.PI*(.1f+.4f*(petal%5)+(petal<5?.2f:0));
+                float co=Mathf.Cos(phi),si=Mathf.Sin(phi);
+                for(int y=2;y<size-2;y++)for(int x=2;x<size-2;x++)
+                {
+                    float dx=x-28,dy=y-27;
+                    float u=dx*co+dy*si,v=dy*co-dx*si;
+                    float a=(u-14)/(petal<5?9.8f:10.7f),b=v/(5.75f+.12f*(u-12));
+                    float r=a*a+b*b;
+                    if(r>1)continue;
+                    data[y*size+x]=r>.71f?outline:u<11?C(98,130,172):
+                        u<14||b>.48f?C(169,203,231):u<17||petal<5?C(219,238,249):C(255,255,246);
+                    if(r<.55f && u>13 && u<18 && Mathf.Abs(v)<.65f)data[y*size+x]=C(184,211,238);
+                }
+            }
+            for(int y=17;y<38;y++)for(int x=18;x<39;x++)
+            {
+                int dx=x-28,dy=y-27,r=dx*dx+dy*dy;
+                if(r>100)continue;
+                data[y*size+x]=r>71?outline:dy< -4||dx>6?C(196,80,24):
+                    r>41||dy< -1?C(245,137,23):C(255,209,46);
+                if(r<49&&(x+2*y)%5==0&&y%3==0)data[y*size+x]=C(238,117,20);
+                if((dx+3)*(dx+3)+(dy-4)*(dy-4)<=4||dx==2&&dy==4)data[y*size+x]=C(255,255,181);
+            }
+            var texture=new Texture2D(size,size,TextureFormat.RGBA32,false)
+                {name=key,filterMode=FilterMode.Point,wrapMode=TextureWrapMode.Clamp};
+            texture.SetPixels32(data);texture.Apply(false,true);
+            var sprite=Sprite.Create(texture,new Rect(0,0,size,size),Vector2.one*.5f,size,0,SpriteMeshType.FullRect);
+            sprite.name=key;
+            ProjectileVisualSizing.RegisterProcedural(sprite,data,size,size);
+            cache[key]=sprite;
+            return sprite;
+        }
         public static Sprite Pixel(string kind, Dictionary<string, Sprite> pixels)
         {
             if (pixels.TryGetValue(kind, out var sprite)) return sprite;
@@ -16,7 +93,15 @@ namespace MonsterPouch.Local
             Color32 purple = new Color32(241, 94, 235, 255), green = new Color32(169, 241, 61, 255), gold = new Color32(255, 208, 79, 255);
             void Fill(int x, int y, int w, int h, Color32 color)
             { for (int py = Mathf.Max(0, y); py < Mathf.Min(size, y + h); py++) for (int px = Mathf.Max(0, x); px < Mathf.Min(size, x + w); px++) data[py * size + px] = color; }
-            if (kind == "reflected-moon")
+            if(kind=="ray-contact")
+            {
+                // Four thin rays around an open centre let the target show through.
+                Fill(9,2,2,5,Color.white);
+                Fill(9,13,2,5,Color.white);
+                Fill(2,9,5,2,Color.white);
+                Fill(13,9,5,2,Color.white);
+            }
+            else if (kind == "reflected-moon")
             {
                 for(int y=1;y<19;y++)for(int x=1;x<19;x++)
                 {

@@ -13,7 +13,7 @@ using UnityEngine.TestTools;
 using UnityEngine.UI;
 using Object=UnityEngine.Object;
 
-public sealed class AbilitySummaryCardsPlayTests
+public sealed partial class AbilitySummaryCardsPlayTests
 {
     static readonly PropertyInfo[] Overrides=new[]{"GuestProfileDirectoryOverride","ProgressionDirectoryOverride","DeckDirectoryOverride"}
         .Select(n=>typeof(LocalGameUI).GetProperty(n,BindingFlags.Static|BindingFlags.NonPublic)).ToArray();
@@ -75,7 +75,7 @@ public sealed class AbilitySummaryCardsPlayTests
             yield return new WaitForSecondsRealtime(.35f);Canvas.ForceUpdateCanvases();yield return null;
             var sheet=ui.CanvasRoot.GetComponentsInChildren<RectTransform>().Single(t=>t.name=="Unit sheet");
             var description=sheet.GetComponentsInChildren<RectTransform>().Single(t=>t.name=="Description viewport").GetComponentInChildren<Text>();
-            Assert.AreEqual(GameText.AbilityDescription(definition.Tricks[selection.Index],definition),description.text);
+            Assert.AreEqual(GameText.AbilityDescription(definition.Tricks[selection.Index],definition),PlayerDescriptionFormatter.WithoutMarkup(description.text));
             Assert.AreEqual(Color.black,description.color,"Player descriptions must be fully black and legible.");
             Assert.That(description.text,Does.Not.Contain("{").And.Not.Contain("velocidad de vuelo").And.Not.Contain("proyectil"));
             Assert.Greater(description.cachedTextGenerator.vertexCount,4,"Native summary text must render.");
@@ -89,6 +89,76 @@ public sealed class AbilitySummaryCardsPlayTests
             Assert.IsTrue(File.Exists(path)&&new FileInfo(path).Length>24,"Native screenshot must be written.");
         }
     }
+    [UnityTest] public IEnumerator DagataCardShowsHerJumpWithoutAnEmptySuperTile()
+    {
+        ui.OpenCollection();
+        var original=ui.Match.Config.Get("dagata");Assert.IsNotNull(original);
+        var definition=JsonUtility.FromJson<UnitDefinition>(JsonUtility.ToJson(original));
+        // Unity may materialize an absent serializable ability as an empty object.
+        definition.BaseAbility=new TrickDefinition();
+        var show=typeof(LocalGameUI).GetMethod("ShowAbilityCard",BindingFlags.Instance|BindingFlags.NonPublic);
+        show.Invoke(ui,new object[]{new OwnedUnit(definition),false,true,-3,null});
+        yield return new WaitForSecondsRealtime(.35f);Canvas.ForceUpdateCanvases();yield return null;
+        var sheet=ui.CanvasRoot.GetComponentsInChildren<RectTransform>().Single(t=>t.name=="Unit sheet");
+        var tiles=sheet.GetComponentsInChildren<RectTransform>().Select(t=>t.name).ToArray();
+        CollectionAssert.Contains(tiles,"skill-slot--2");CollectionAssert.Contains(tiles,"skill-slot--3");
+        CollectionAssert.DoesNotContain(tiles,"skill-slot--1");
+        var description=sheet.GetComponentsInChildren<RectTransform>().Single(t=>t.name=="Description viewport").GetComponentInChildren<Text>();
+        Assert.AreEqual(GameText.AbilityDescription(definition.PassiveAbility,definition),PlayerDescriptionFormatter.WithoutMarkup(description.text));
+    }
+    [UnityTest] public IEnumerator AuthoredSuperAndPassiveNamesOccupyTheirRealSkillSlotsInBothLanguages()
+    {
+        var original=ui.Match.Config.Get("bugaloo");string before=JsonUtility.ToJson(original);
+        var definition=JsonUtility.FromJson<UnitDefinition>(before);
+        definition.PassiveAbility=JsonUtility.FromJson<TrickDefinition>(JsonUtility.ToJson(ui.Match.Config.Get("dagata").PassiveAbility));
+        definition.BaseAbility.NameEs="Fulgor";definition.BaseAbility.NameEn="Radiance";
+        definition.PassiveAbility.NameEs="Resguardo";definition.PassiveAbility.NameEn="Safeguard";
+        definition.BasicAttackNameEs="Impacto";definition.BasicAttackNameEn="Impact";
+        var trigger=definition.BaseAbility.Trigger;var passiveTrigger=definition.PassiveAbility.Trigger;
+        var show=typeof(LocalGameUI).GetMethod("ShowAbilityCard",BindingFlags.Instance|BindingFlags.NonPublic);
+        foreach(bool es in new[]{true,false})
+        {
+            GameText.SetLanguage(es);
+            show.Invoke(ui,new object[]{new OwnedUnit(definition),false,true,-1,null});
+            yield return new WaitForSecondsRealtime(.35f);Canvas.ForceUpdateCanvases();
+            var sheet=ui.CanvasRoot.GetComponentsInChildren<RectTransform>().Single(t=>t.name=="Unit sheet");
+            var super=sheet.GetComponentsInChildren<RectTransform>().Single(t=>t.name=="skill-slot--1");
+            var passive=sheet.GetComponentsInChildren<RectTransform>().Single(t=>t.name=="skill-slot--3");
+            Assert.IsTrue(super.GetComponentsInChildren<Text>().Any(t=>t.text==(es?"Fulgor":"Radiance")));
+            Assert.IsTrue(passive.GetComponentsInChildren<Text>().Any(t=>t.text==(es?"Resguardo":"Safeguard")));
+            Assert.IsFalse(super.GetComponentsInChildren<Text>().Concat(passive.GetComponentsInChildren<Text>()).Any(t=>new[]{"Súper","Super","Pasiva","Passive"}.Contains(t.text)));
+            passive.GetComponent<Button>().onClick.Invoke();
+            Assert.IsTrue(sheet.GetComponentsInChildren<RectTransform>().Single(t=>t.name=="Selected ability").GetComponentsInChildren<Text>().Any(t=>t.text==(es?"Resguardo":"Safeguard")));
+            Assert.AreEqual(trigger,definition.BaseAbility.Trigger);Assert.AreEqual(passiveTrigger,definition.PassiveAbility.Trigger);
+        }
+        Assert.AreEqual(before,JsonUtility.ToJson(original),"Names in a presentation copy cannot rewrite the real unit.");
+    }
+    [UnityTest] public IEnumerator ShieldCardOmitsFullRoundDurationInBothLanguages()
+    {
+        var definition = JsonUtility.FromJson<UnitDefinition>(JsonUtility.ToJson(ui.Match.Config.Get("pokrak")));
+        var duration = definition.BaseAbility.Parameters.Single(p => p.Key == "duration");
+        var show = typeof(LocalGameUI).GetMethod("ShowAbilityCard",BindingFlags.Instance | BindingFlags.NonPublic);
+        foreach (bool es in new[] { true, false })
+        foreach (float seconds in new[] { 39.9f, 40f, 65f })
+        {
+            GameText.SetLanguage(es);
+            duration.Value = seconds;
+            show.Invoke(ui, new object[] { new OwnedUnit(definition), false, true, -1, null });
+            yield return new WaitForSecondsRealtime(.35f);
+            Canvas.ForceUpdateCanvases();
+            var sheet=ui.CanvasRoot.GetComponentsInChildren<RectTransform>().Single(t => t.name=="Unit sheet");
+            string text=sheet.GetComponentsInChildren<RectTransform>().Single(t => t.name=="Description viewport")
+                .GetComponentInChildren<Text>().text;
+            Assert.That(text, Does.Contain("25"), "The shield magnitude remains visible.");
+            if (seconds < 40) Assert.That(text.Replace(',', '.'), Does.Contain("39.9"));
+            else
+            {
+                Assert.That(text, Does.Not.Contain(es ? "Duración" : "Duration"));
+                Assert.That(text, Does.Not.Contain(seconds == 40 ? "40" : "65"));
+            }
+        }
+    }
+
     [Test] public void RegisteredBasicPassiveActiveAndUpgradeArtLoadsAsSprites()
     {
         Assert.GreaterOrEqual(ui.Match.Config.Units.Length,24);
@@ -111,8 +181,16 @@ public sealed class AbilitySummaryCardsPlayTests
             var sprite=string.IsNullOrEmpty(entry.spriteName)?Resources.Load<Sprite>(entry.resource):
                 Resources.LoadAll<Sprite>(entry.resource).FirstOrDefault(s=>s.name==entry.spriteName);
             Assert.IsNotNull(sprite,entry.key+" resource must import as Sprite: "+entry.resource);
-            Assert.AreSame(sprite,AbilityUiCatalog.Get(entry.key),entry.key+" catalog binding");
+            // The catalog remains valid, while character skill slots take presentation priority.
+            var catalogGet=typeof(AbilityUiCatalog).GetMethod("GetCatalog",BindingFlags.Static|BindingFlags.NonPublic);
+            Assert.AreSame(sprite,catalogGet.Invoke(null,new object[]{entry.key}),entry.key+" legacy catalog binding");
+            var skill=SkillArtworkSlots.Get(entry.key);
+            Assert.AreSame(skill??sprite,AbilityUiCatalog.Get(entry.key),entry.key+" character slot / catalog priority");
         }
+        Assert.IsTrue(SkillArtworkSlots.TryBinding("blotan-health",out var escapeBinding));
+        Assert.AreEqual("blotan/trick2",escapeBinding.Key);
+        Assert.AreEqual("blotun-vanishing-escape",escapeBinding.EffectId);
+        Assert.AreSame(Resources.Load<Sprite>("MonsterPouch/UI/SkillIcons/blotan/trick2"),AbilityUiCatalog.Get("blotan-health"));
         var badges=JsonUtility.FromJson<LeaderBadgeManifest>(Resources.Load<TextAsset>("MonsterPouch/UI/LeaderBadges/catalog").text);
         foreach(var badge in badges.badges)
         foreach(var resource in new[]{badge.normal,badge.upgraded})

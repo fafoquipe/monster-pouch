@@ -12,7 +12,7 @@ namespace MonsterPouch.Gameplay.Match
             Recover=Land+Math.Max(0,hold); End=Recover+Math.Max(0,recovery);
         }
         public bool Finished(int tick)=>tick>=End;
-        public float TravelProgress(int tick)=>Land<=Depart?(tick>=Land?1:0):Clamp((tick-Depart)/(float)(Land-Depart));
+        public float TravelProgress(float tick)=>Land<=Depart?(tick>=Land?1:0):Clamp((tick-Depart)/(float)(Land-Depart));
         public float RecoveryProgress(int tick)=>End<=Recover?(tick>=End?1:0):Clamp((tick-Recover)/(float)(End-Recover));
         public int Pose(int tick)=>tick<Depart?0:tick<Land?1:2;
         static float Clamp(float value)=>Math.Max(0,Math.Min(1,value));

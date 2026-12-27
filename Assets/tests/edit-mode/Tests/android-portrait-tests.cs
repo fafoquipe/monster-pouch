@@ -19,4 +19,38 @@ public sealed class AndroidPortraitTests
         var view=PortraitViewport.Fit(new Vector2(360,800),new Rect(float.NaN,0,0,0),out float scale);
         Assert.That(view.width,Is.EqualTo(360).Within(.01));Assert.IsFalse(float.IsNaN(scale));
     }
+
+    [TestCase(720, 1280, 720)]
+    [TestCase(1080, 1920, 1080)]
+    [TestCase(1080, 2160, 1080)]
+    [TestCase(1080, 2400, 1080)]
+    [TestCase(1200, 1920, 1200)]
+    [TestCase(1536, 2048, 1536)]
+    [TestCase(1600, 1600, 1200)]
+    [TestCase(1920, 1080, 810)]
+    public void ArenaKeepsTabletSurroundingsAndCapsOnlyWiderDisplays(int width, int height, int expectedWidth)
+    {
+        var screen = new Vector2(width, height);
+        var safe = new Rect(Vector2.zero, screen);
+        var arena = PortraitViewport.ArenaPixels(screen, safe);
+        var board = PortraitViewport.Fit(screen, safe, out _);
+        Assert.AreEqual(expectedWidth, arena.width);
+        Assert.AreEqual(height, arena.height);
+        Assert.AreEqual(screen * .5f, arena.center);
+        Assert.LessOrEqual(arena.xMin, board.xMin);
+        Assert.GreaterOrEqual(arena.xMax, board.xMax);
+    }
+
+    [Test] public void WideArenaAndBoardShareTheAsymmetricSafeAreaCenter()
+    {
+        var screen = new Vector2(2400, 1080);
+        var safe = new Rect(136, 28, 2244, 1024);
+        var arena = PortraitViewport.ArenaPixels(screen, safe);
+        var board = PortraitViewport.Fit(screen, safe, out _);
+        Assert.AreEqual(768, arena.width);
+        Assert.AreEqual(safe.center.x, arena.center.x, .5f);
+        Assert.AreEqual(board.center.x, arena.center.x, .5f);
+        Assert.Greater(arena.xMin, 0);
+        Assert.Less(arena.xMax, screen.x);
+    }
 }

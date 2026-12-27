@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using UnityEngine.Pool;
 using System.Linq;
 using MonsterPouch.Gameplay.Board;
 using MonsterPouch.Gameplay.Units;
@@ -12,15 +13,16 @@ namespace MonsterPouch.Gameplay.Match
             EronyaMechanics.Manhattan(first.X,first.Y,second.X,second.Y);
         private bool EronyaValidActor(ActorClock actor) => actor?.Unit!=null && actor.Unit.IsAlive &&
             !actor.Unit.IsReviving && actor.Unit.isActiveAndEnabled && actor.Unit.CombatResetVersion==actor.UnitResetVersion &&
-            CombatTargetSelector.IsValidBoardPlacement(board,actor.Unit);
+            (CombatTargetSelector.IsValidBoardPlacement(board,actor.Unit)||
+                (actor.Unit.IsUnderground&&EronyaGeotharStates.TryGetValue(actor,out var tunnel)&&
+                    tunnel.InitialTunnelActive&&board.IsManagedCell(actor.Unit.CurrentCell)));
         private decimal EronyaHealth(ActorClock actor) => actor?.Unit==null?0m:actor.Unit.PreciseHealth;
         private decimal EronyaMaxHealth(ActorClock actor) => actor?.Unit==null?0m:actor.Unit.BaseStats.MaxHealth;
         private decimal EronyaHealthFraction(ActorClock actor) => EronyaMaxHealth(actor)<=0m?0m:EronyaHealth(actor)/EronyaMaxHealth(actor);
         private int EronyaTeamSlot(ActorClock actor) => actor.Unit.CombatTeamSlot;
         private decimal EronyaRawBasicDamage(ActorClock actor) => actor?.Unit==null?0m:
-            EronyaSelection.RawBasicDamage(actor.Unit.BaseStats.Attack,actor.DamageBonus,
-                (decimal)actor.DamageMultiplier,actor.ExternalDamageBonus,
-                (decimal)actor.ExternalDamageMultiplier,actor.ExternalDamageUntil>tick);
+            RuleDamage(actor,actor.Unit.BaseStats.Attack,actor.DamageBonus+(actor.ExternalDamageUntil>tick?actor.ExternalDamageBonus:0),
+                (decimal)actor.DamageMultiplier+(actor.ExternalDamageUntil>tick?(decimal)actor.ExternalDamageMultiplier-1m:0m));
         private IOrderedEnumerable<ActorClock> EronyaOrder(IEnumerable<ActorClock> candidates,BoardCell center) =>
             EronyaSelection.Nearest(candidates,a=>EronyaDistance(center,a.Unit.CurrentCell),EronyaHealthFraction,
                 EronyaTeamSlot,a=>a.Unit.UnitId);
@@ -28,10 +30,10 @@ namespace MonsterPouch.Gameplay.Match
             EronyaOrder(actors.Where(a=>EronyaValidActor(a)&&a.Unit.Side!=source.Unit.Side&&!IsInvisible(a.Unit)&&
                 EronyaDistance(source.Unit.CurrentCell,a.Unit.CurrentCell)<=range),source.Unit.CurrentCell).ToList();
         private List<ActorClock> EronyaAllies(ActorClock source,int range,bool includeSelf=true) => source?.Unit?.CurrentCell==null?new List<ActorClock>():
-            EronyaOrder(actors.Where(a=>EronyaValidActor(a)&&a.Unit.Side==source.Unit.Side&&(includeSelf||a!=source)&&
+            EronyaOrder(actors.Where(a=>EronyaValidActor(a)&&!a.Unit.IsProtectedDuringJump&&a.Unit.Side==source.Unit.Side&&(includeSelf||a!=source)&&
                 EronyaDistance(source.Unit.CurrentCell,a.Unit.CurrentCell)<=range),source.Unit.CurrentCell).ToList();
         private List<ActorClock> EronyaInRadius(BoardCell center,BoardSide side,int radius) =>
-            EronyaOrder(actors.Where(a=>EronyaValidActor(a)&&a.Unit.Side==side&&EronyaDistance(center,a.Unit.CurrentCell)<=radius),center).ToList();
+            EronyaOrder(actors.Where(a=>EronyaValidActor(a)&&!a.Unit.IsProtectedDuringJump&&a.Unit.Side==side&&EronyaDistance(center,a.Unit.CurrentCell)<=radius),center).ToList();
         private ActorClock EronyaMostInjured(ActorClock source,int range,bool includeSelf=true) =>
             EronyaSelection.MostInjured(EronyaAllies(source,range,includeSelf),a=>EronyaDistance(source.Unit.CurrentCell,a.Unit.CurrentCell),
                 EronyaHealthFraction,EronyaTeamSlot,a=>a.Unit.UnitId);
@@ -44,14 +46,11 @@ namespace MonsterPouch.Gameplay.Match
         {
             if(!EronyaValidActor(actor))return CombatTargetSelection.NoTarget(actor?.Unit);
             if(actor.TargetReactionUntil>tick)return CombatTargetSelection.NoTarget(actor.Unit);
-            // Reuse the legacy selector without committing a lock during cast planning.
-            var taunt=GetTauntTarget(actor);
-            if(taunt!=null)return CombatTargetSelector.SelectTarget(board,actor.Unit,new[]{taunt});
-            if(CanKeepTarget(actor))
-                return CombatTargetSelector.SelectTarget(board,actor.Unit,new[]{actor.LockedTarget});
-            var enemies=actors.Where(a=>EronyaValidActor(a)&&a.Unit.Side!=actor.Unit.Side&&!IsInvisible(a.Unit))
-                .Select(a=>a.Unit).ToList();
-            return CombatTargetSelector.SelectTarget(board,actor.Unit,enemies);
+            using var enemiesLease = ListPool<BattleUnit>.Get(out var enemies);
+            foreach (var other in actors)
+                if (EronyaValidActor(other) && other.Unit.Side != actor.Unit.Side && !IsInvisibleActor(other))
+                    enemies.Add(other.Unit);
+            return SelectBasicAction(actor,enemies);
         }
         private ActorClock EronyaSelectBasicTarget(ActorClock actor)
         {
@@ -67,16 +66,5 @@ namespace MonsterPouch.Gameplay.Match
             EronyaMechanics.Line(new EronyaMechanics.Cell(from.X,from.Y),new EronyaMechanics.Cell(toward.X,toward.Y),
                 length,BoardManager.Width,BoardManager.Height).Select(c=>board.GetCell(c.X,c.Y)).ToArray();
         private bool EronyaIsFree(BoardCell cell) => cell!=null&&board.IsManagedCell(cell)&&!cell.IsBlocked&&cell.OccupiedBy==null&&cell.ReservedBy==null;
-        private BoardCell EronyaTunnelDestination(ActorClock actor,int forwardCells=5)
-        {
-            var origin=actor?.Unit?.CurrentCell;if(origin==null)return null;
-            int targetY=Math.Max(0,Math.Min(BoardManager.Height-1,origin.Y+Forward(actor.Unit)*forwardCells));
-            bool rotated=actor.Unit.Side==BoardSide.Red;
-            return board.GetAllCells().Where(EronyaIsFree)
-                .OrderBy(c=>EronyaMechanics.Manhattan(c.X,c.Y,origin.X,targetY))
-                .ThenBy(c=>EronyaDistance(c,origin))
-                .ThenBy(c=>EronyaSelection.OwnerRow(c.Y,BoardManager.Height,rotated))
-                .ThenBy(c=>EronyaSelection.OwnerColumn(c.X,BoardManager.Width,rotated)).FirstOrDefault();
-        }
     }
 }

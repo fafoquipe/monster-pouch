@@ -9,7 +9,9 @@ namespace MonsterPouch.Local
     public sealed partial class LocalGameUI
     {
         LobbyAccountSummary lobbyAccountSummary;
-        LobbyAccountSummary CurrentLobbyAccount=>guestProfile!=null&&lobbyAccountSummary?.ProfileId==guestProfile.ProfileId?lobbyAccountSummary:null;
+        // Canonical summaries keep their exact ugs: identity; local summaries cannot override them.
+        LobbyAccountSummary CurrentLobbyAccount=>UsesCanonicalLobbyProfile?canonicalLobby.Summary:
+            guestProfile!=null&&lobbyAccountSummary?.ProfileId==guestProfile.ProfileId?lobbyAccountSummary:null;
         public void SetLobbyAccountSummary(LobbyAccountSummary summary)
         {
             if(summary!=null&&summary.ProfileId!=guestProfile?.ProfileId)throw new ArgumentException("The summary belongs to a different player.",nameof(summary));
@@ -18,18 +20,26 @@ namespace MonsterPouch.Local
         }
         void RenderLobbyHeader()
         {
-            ReadLobbyDailyGifts();
+            if(!UsesCanonicalLobbyProfile)ReadLobbyDailyGifts();
             RefreshTrophyBoardAccess();
+            // Safe display coordinates can extend above the board's fitted portrait.
+            // The transition mask preserves this full vertical control area.
             float y=LobbyTop+10;
-            LobbyResource("Earthkens","earthken",CurrentLobbyAccount?.Earthkens??LobbyEarnedBalance(DailyGiftCurrency.Earthkens),new Rect(12,y,168,76));
-            LobbyResource("Sunkens","sunken",CurrentLobbyAccount?.Sunkens??LobbyEarnedBalance(DailyGiftCurrency.Sunkens),new Rect(188,y,168,76));
+            // Reuse one scoped native measurer for the current presentation of both counters.
+            using(var measure=new TextGenerator())
+            {
+                LobbyResourceMeasured("Earthkens","earthken",LobbyHeaderBalance(true),new Rect(12,y,168,76),measure);
+                LobbyResourceMeasured("Sunkens","sunken",LobbyHeaderBalance(false),new Rect(188,y,168,76),measure);
+            }
             var news=LobbySlimButton("Lobby news",new Rect(364,y,76,76),ShowLobbyNews);
-            LobbyMegaphone(news);
+            LobbyIcon(news,LobbyGlyph.News,new Rect(16,15,44,45));
             var settings=LobbySlimButton("Lobby settings",new Rect(448,y,80,76),ShowLobbyQuickMenu);
-            for(int i=0;i<3;i++)Panel(settings,"Menu line",new Rect(25,27+i*9,30,4),LobbyPaper,false);
-            if(dailyGiftError==null&&dailyGiftAccount?.CanClaim(DateTime.UtcNow)==true)
+            LobbyIcon(settings,LobbyGlyph.Menu,new Rect(19,17,42,42));
+            canonicalLocalGiftBadge=null;
+            if(!UsesCanonicalLobbyProfile&&dailyGiftError==null&&(guestProfile?.CanClaimFirstWeek(DateTime.UtcNow)==true||guestProfile?.CanClaimDailyGift(DateTime.UtcNow)==true))
             {
                 var badge=Panel(settings,"Gift available",new Rect(57,8,20,23),Color.clear,false);
+                canonicalLocalGiftBadge=badge;
                 var green=new Color32(166,215,128,255);
                 Panel(badge,"Gift box",new Rect(0,7,20,16),green,false);
                 Panel(badge,"Gift ribbon",new Rect(8,7,4,16),LobbyPaper,false);
@@ -38,21 +48,79 @@ namespace MonsterPouch.Local
             }
 
             float second=y+84;
-            ProfileAvatar(page,SelectedProfileAvatar,new Rect(12,second+4,80,80),ShowBattleCard);
-            var trophies=LobbyButton(page,"Lobby trophies",new Rect(100,second,210,88),ShowLobbyTrophies);
-            DrawLobbyPlayerHeader(trophies,font,PlayerPrefs.GetString("monster-pouch.player-name","Player One"),
+            const float secondRowHeight=88;
+            ProfileAvatar(page,SelectedProfileAvatar,new Rect(12,second+4,80,80),ShowBattleCard,soundId:"UI_panel_abrir");
+            var trophies=LobbyButton(page,"Lobby trophies",new Rect(100,second,210,secondRowHeight),ShowLobbyTrophies,soundId:"UI_panel_abrir");
+            canonicalLobbyTrophy=DrawLobbyPlayerHeader(trophies,font,PlayerDisplayName("Player One"),
                 AccountTrophies,ResolveLobbyTrophyIcon(AccountTrophies));
-            var missions=LobbyButton(page,"Lobby missions",new Rect(452,y+184,76,88),ShowLobbyMissions);
-            LobbyClipboard(missions);
+            var missions=LobbyButton(page,"Lobby missions",new Rect(452,y+184,76,88),ShowLobbyMissions,soundId:"UI_panel_abrir");
+            LobbyIcon(missions,LobbyGlyph.Missions,new Rect(9,11,58,65));
 
-            var cases=LobbyButton(page,"Lobby cases",new Rect(332,second,196,80),ShowPouchRoom);
-            HeaderImage(cases,"daily-pouch",new Rect(8,8,48,64));
-            var label=Label(cases,"DAILY CASES",new Rect(60,8,128,64),16,LobbyPaper,FontStyle.Bold);
-            label.resizeTextForBestFit=true;label.resizeTextMinSize=12;label.resizeTextMaxSize=16;
+            var cases=LobbyButton(page,"Lobby cases",new Rect(332,second,196,secondRowHeight),ShowPouchRoom,soundId:"UI_panel_abrir");
+            Image(cases,CaseArtwork(GuestPouchKind.Blue,null,null),new Rect(8,12,64,64));
+            var label=Label(cases,GameText.Spanish?"ESTUCHES":"CASES",new Rect(74,12,114,64),22,LobbyPaper,FontStyle.Bold);
+            FitLobbyAmount(label,22,16);
+            BindLobbyHeaderStatus(missions.GetComponent<LobbyControlFace>(),cases.GetComponent<LobbyControlFace>(),label);
+        }
+
+        static bool HasPendingLobbyMissions(LocalGuestProfile profile)
+        {
+            var ids=GuestTutorialModules.OrderedIds;
+            for(int i=0;i<ids.Count;i++)
+                if(GuestTutorialModules.IsImplemented(ids[i])&&!LobbyTutorialMissions.Completed(profile,ids[i]))return true;
+            return false;
+        }
+
+        // Each validated inventory has at most one opening per earned case. Opened
+        // slots can still be occupied. The tutorial case belongs to its own lesson.
+        static bool HasUnopenedLobbyCases(LocalGuestProfile profile)=>
+            profile.Pouches.Count>profile.PouchOpenings.Count||
+            profile.ProgressionPouches.Count>profile.ProgressionOpenings.Count||
+            profile.EconomyPouches.Count>profile.EconomyOpenings.Count;
+
+        void BindLobbyHeaderStatus(LobbyControlFace missions,LobbyControlFace cases,Text label)
+        {
+            var idle=(cases.Fill,cases.Edge,cases.Shine);
+            LocalGuestProfile observed=null;
+            long revision=-1;
+            bool hadMissions=false,hadCases=false,observedOnline=false,observedPending=false;
+            void Refresh()
+            {
+                var profile=guestProfileError==null&&guestProfileStore?.NeedsRecovery==false?guestProfile:null;
+                bool online=UseCanonicalCases;
+                bool onlinePending=online&&CanonicalCasesBadge();
+                if(profile==observed&&(profile==null||profile.Revision==revision)&&observedOnline==online&&observedPending==onlinePending)return;
+                observedOnline=online;observedPending=onlinePending;
+                observed=profile;revision=profile?.Revision??-1;
+                bool ready=profile!=null&&!profile.HasLegacyAccess&&profile.CollectionMode==GuestCollectionMode.StarterInventory&&profile.Starter!=null;
+                bool pending=ready&&HasPendingLobbyMissions(profile);
+                bool unopened=onlinePending||ready&&HasUnopenedLobbyCases(profile);
+                if(pending!=hadMissions)
+                {
+                    hadMissions=pending;
+                    missions.Fill=pending?LobbyGold:idle.Fill;
+                    missions.Edge=pending?(Color)new Color32(115,78,38,255):idle.Edge;
+                    missions.Shine=pending?(Color)new Color32(255,245,178,255):idle.Shine;
+                    missions.SetVerticesDirty();
+                }
+                if(unopened!=hadCases)
+                {
+                    hadCases=unopened;
+                    cases.Fill=unopened?(Color)new Color32(111,216,124,255):idle.Fill;
+                    cases.Edge=unopened?(Color)new Color32(28,84,63,255):idle.Edge;
+                    cases.Shine=unopened?(Color)new Color32(213,255,178,255):idle.Shine;
+                    label.color=unopened?LobbyInk:LobbyPaper;
+                    cases.SetVerticesDirty();
+                }
+            }
+            // The same controls survive a committed swipe and modal dismissal.
+            // Attach the observer to the view so a cancelled preview leaves no subscription.
+            cases.gameObject.AddComponent<LobbyHeaderStatus>().Refresh=Refresh;
+            Refresh();
         }
         // Presentation only: the account balance and saved display name are supplied
-        // by the caller. The existing 210x88 button and its action stay unchanged.
-        static void DrawLobbyPlayerHeader(RectTransform box,Font bodyFont,string playerName,long trophies,Sprite icon)
+        // by the caller. Keep the existing button and its action.
+        static Text DrawLobbyPlayerHeader(RectTransform box,Font bodyFont,string playerName,long trophies,Sprite icon)
         {
             Text TextSlot(string slotName,string content,Rect bounds,int size)
             {
@@ -69,19 +137,32 @@ namespace MonsterPouch.Local
             name.lineSpacing=.95f;
 
             const float iconSize=32,gap=8,maxAmountWidth=142;
-            var amount=TextSlot("Lobby trophy amount",LobbyAccountSummary.Number(trophies),new Rect(0,44,maxAmountWidth,38),30);
+            var amount=TextSlot("Lobby trophy amount",LobbyAccountSummary.Number(trophies),new Rect(0,44,maxAmountWidth,42),30);
             float amountWidth=Mathf.Clamp(Mathf.Ceil(amount.preferredWidth)+2,18,maxAmountWidth);
             float left=(box.rect.width-amountWidth-gap-iconSize)*.5f;
-            SetRect(amount.rectTransform,new Rect(left,44,amountWidth,38));
-            amount.resizeTextForBestFit=true;amount.resizeTextMinSize=12;amount.resizeTextMaxSize=30;
+            SetRect(amount.rectTransform,new Rect(left,44,amountWidth,42));
+            FitLobbyAmount(amount,30,16);
             var imageRoot=new GameObject("Lobby trophy icon",typeof(RectTransform),typeof(CanvasRenderer),typeof(Image));
             imageRoot.transform.SetParent(box,false);
             SetRect((RectTransform)imageRoot.transform,new Rect(left+amountWidth+gap,47,iconSize,iconSize));
             var image=imageRoot.GetComponent<Image>();image.sprite=icon;image.preserveAspect=true;image.raycastTarget=false;
             // Reserve the approved layout while an icon awaits visual approval/import.
             image.color=icon!=null?Color.white:Color.clear;
+            return amount;
         }
-        static Sprite ResolveLobbyTrophyIcon(long trophies)=>Resources.Load<Sprite>(LobbyTrophyIconResource(trophies));
+        static void RefreshLobbyPlayerTrophy(Text amount,long trophies,Sprite icon)
+        {
+            const float iconSize=32,gap=8,maxAmountWidth=142;
+            amount.text=LobbyAccountSummary.Number(trophies);
+            float width=Mathf.Clamp(Mathf.Ceil(amount.preferredWidth)+2,18,maxAmountWidth);
+            float left=(((RectTransform)amount.transform.parent).rect.width-width-gap-iconSize)*.5f;
+            SetRect(amount.rectTransform,new Rect(left,44,width,42));FitLobbyAmount(amount,30,16);
+            var imageRoot=amount.transform.parent.Find("Lobby trophy icon");
+            if(imageRoot==null)return;
+            SetRect((RectTransform)imageRoot,new Rect(left+width+gap,47,iconSize,iconSize));
+            var image=imageRoot.GetComponent<Image>();image.sprite=icon;image.color=icon!=null?Color.white:Color.clear;
+        }
+        static Sprite ResolveLobbyTrophyIcon(long trophies)=>MonsterPouch.Local.Boards.TrophyPlatformArtwork.Trophy(MonsterPouch.Local.Boards.FactionTrophyProgress.For(trophies).Current);
         static string LobbyTrophyIconResource(long trophies)
         {
             var stages=GuestTrophyLadder.CreatePolicy().Stages;
@@ -96,14 +177,27 @@ namespace MonsterPouch.Local
             var root=HitArea(page,name,bounds);
             var plate=Panel(root,"Slim button face",new Rect(0,16,bounds.width,44),Color.clear,false);
             var face=plate.gameObject.AddComponent<LobbyControlFace>();face.raycastTarget=false;
-            var button=root.gameObject.AddComponent<Button>();button.targetGraphic=face;
-            var colors=button.colors;colors.normalColor=colors.selectedColor=Color.white;colors.fadeDuration=.08f;button.colors=colors;
-            button.onClick.AddListener(()=>{PlaySound("button");action();});return root;
+            var button=root.gameObject.AddComponent<Button>();
+            face.Motion=RetroButtonMotion.Bind(root,button,face);
+            button.onClick.AddListener(()=>ClickWithSound(action,"UI_panel_abrir"));return root;
         }
-        void FitLobbyAmount(Text label,int size)
+        static bool LobbySingleLineFits(Font bodyFont,string text,float width,int size)
         {
+            using(var generator=new TextGenerator())return LobbyMeasuredLineFits(generator,bodyFont,text,width,size);
+        }
+        static bool LobbyMeasuredLineFits(TextGenerator generator,Font bodyFont,string text,float width,int size)
+        {
+            // Measure in canvas units, independently of the physical phone density.
+            var settings=new TextGenerationSettings{font=bodyFont,fontSize=size,fontStyle=FontStyle.Normal,
+                scaleFactor=1,lineSpacing=1,richText=false,horizontalOverflow=HorizontalWrapMode.Overflow,
+                verticalOverflow=VerticalWrapMode.Overflow,generationExtents=new Vector2(10000,10000)};
+            return generator.GetPreferredWidth(text,settings)<=width-2;
+        }
+        static void FitLobbyAmount(Text label,int size,int minimum=18)
+        {
+            label.supportRichText=false;label.lineSpacing=1;
             label.horizontalOverflow=HorizontalWrapMode.Wrap;label.verticalOverflow=VerticalWrapMode.Truncate;
-            label.resizeTextForBestFit=true;label.resizeTextMinSize=12;label.resizeTextMaxSize=size;
+            label.resizeTextForBestFit=true;label.resizeTextMinSize=Mathf.Min(minimum,size);label.resizeTextMaxSize=size;
         }
         void HeaderImage(Transform parent,string resource,Rect rect)
         {
@@ -111,46 +205,34 @@ namespace MonsterPouch.Local
         }
         void LobbyResource(string title,string icon,long? amount,Rect bounds)
         {
-            var button=LobbySlimButton("Lobby resource "+title,bounds,ShowLobbyDailyGift);
-            HeaderImage(button,icon,new Rect(5,20,36,36));
-            var value=LobbyNumber(button,LobbyAccountSummary.Number(amount),new Rect(45,20,86,36),24,LobbyPaper,TextAnchor.MiddleLeft);
+            using(var measure=new TextGenerator())LobbyResourceMeasured(title,icon,amount,bounds,measure);
+        }
+        void LobbyResourceMeasured(string title,string icon,long? amount,Rect bounds,TextGenerator measure)
+        {
+            var button=LobbySlimButton("Lobby resource "+title,bounds,OpenLobbyResourceSource);
+            // Unknown is distinct from an actual zero; no balance is invented here.
+            string number=amount.HasValue?LobbyAccountSummary.Number(amount):"—";
+            bool stacked=!LobbyMeasuredLineFits(measure,font,number,86,18);
+            if(stacked)SetRect((RectTransform)button.Find("Slim button face"),new Rect(0,2,bounds.width,72));
+            int beforeIcon=button.childCount;
+            HeaderImage(button,icon,stacked?new Rect(8,3,26,26):new Rect(5,20,36,36));
+            var resourceIcon=button.childCount>beforeIcon?(RectTransform)button.GetChild(button.childCount-1):null;
+            var value=LobbyNumber(button,number,stacked?new Rect(8,31,bounds.width-16,44):new Rect(45,20,86,36),stacked?20:24,LobbyPaper,stacked?TextAnchor.MiddleCenter:TextAnchor.MiddleLeft);
             value.name="Lobby amount "+title;FitLobbyAmount(value,24);
-            Label(button,"+",new Rect(133,20,29,36),26,LobbyPaper,FontStyle.Bold);
+            if(stacked)value.resizeTextMaxSize=20;
+            var plus=Label(button,"+",stacked?new Rect(bounds.width-34,1,28,28):new Rect(133,20,29,36),26,LobbyPaper,FontStyle.Bold);
+            var slot=new LobbyResourceDisplay{Root=button,Icon=resourceIcon,Plus=plus.rectTransform,Amount=value,Width=bounds.width};
+            if(title=="Earthkens")canonicalLobbyEarth=slot;
+            if(title=="Sunkens")canonicalLobbySun=slot;
         }
-        void LobbyMegaphone(Transform parent)
-        {
-            // Integer rectangles share the same crisp pixel construction as LobbyLock.
-            Panel(parent,"Speaker back",new Rect(20,32,6,14),LobbyPaper,false);
-            Panel(parent,"Speaker body",new Rect(28,29,9,20),LobbyPaper,false);
-            Panel(parent,"Speaker bell",new Rect(37,25,12,28),LobbyPaper,false);
-            Panel(parent,"Speaker handle",new Rect(29,47,5,9),LobbyPaper,false);
-            Panel(parent,"Sound wave",new Rect(54,31,3,16),LobbyPaper,false);
-        }
-        void LobbyClipboard(Transform parent)
-        {
-            Panel(parent,"Clipboard border",new Rect(17,18,43,56),new Color32(109,139,157,255),false);
-            Panel(parent,"Clipboard paper",new Rect(21,22,35,47),LobbyPaper,false);
-            Panel(parent,"Clipboard clip",new Rect(28,13,21,15),new Color32(156,172,180,255),false);
-            Panel(parent,"Clipboard tab",new Rect(33,9,11,8),new Color32(156,172,180,255),false);
-            for(int i=0;i<2;i++)Panel(parent,"Task line",new Rect(26,34+i*11,23,4),LobbyInk,false);
-            Panel(parent,"Task check",new Rect(26,57,7,5),new Color32(75,133,109,255),false);
-            Panel(parent,"Task check tip",new Rect(33,51,5,11),new Color32(75,133,109,255),false);
-        }
-        void ShowLobbyNews()=>ShowLobbyNotice(GameText.Spanish?"NOTICIAS":"NEWS",GameText.Spanish?"No hay noticias por ahora.":"No news yet.");
-        void ShowLobbyTrophies()=>OpenProgressionRoad();
-        void ShowLobbyMissions()
-        {
-            var box=LobbyModal("Lobby missions panel",GameText.Spanish?"MISIONES":"MISSIONS",160,630,CloseModal);
-            LobbyMissionSlot(box,GameText.Spanish?"MISIONES NORMALES":"REGULAR MISSIONS",98);
-            LobbyMissionSlot(box,GameText.Spanish?"TUTORIALES POR PERSONAJE":"CHARACTER TUTORIALS",254);
-            var practice=LobbyButton(box,"Open existing tutorials",new Rect(24,444,444,98),ShowTutorialReviewMenu,true);
-            Label(practice,GameText.Spanish?"TUTORIAL Y PRÁCTICA":"TUTORIAL AND PRACTICE",new Rect(12,12,420,74),24,LobbyInk,FontStyle.Bold);
-        }
-        void LobbyMissionSlot(Transform box,string title,float top)
-        {
-            var row=Panel(box,title,new Rect(24,top,444,136),new Color32(45,64,68,255),false);
-            Label(row,title,new Rect(16,14,412,47),22,LobbyPaper,FontStyle.Bold);
-            LobbyNumber(row,GameText.Spanish?"Próximamente":"Coming soon",new Rect(16,77,412,35),19,LobbyPaper);
-        }
+        void ShowLobbyNews(){PlaySound("UI_notificacion");ShowLobbyNotice(GameText.Spanish?"NOTICIAS":"NEWS",GameText.Spanish?"No hay noticias por ahora.":"No news yet.");}
+        void ShowLobbyTrophies(){OpenProgressionRoad();}
+        void ShowLobbyMissions()=>ShowMissionTutorials();
+    }
+
+    sealed class LobbyHeaderStatus : MonoBehaviour
+    {
+        internal Action Refresh;
+        void LateUpdate()=>Refresh?.Invoke();
     }
 }

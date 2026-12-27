@@ -13,14 +13,24 @@ MonoBehaviour:
   m_Name: Upgrade2
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: martio-piercing
+    EffectId: martio-explosion
     Trigger: 0
     EveryAttacks: 0
     Id: martio-piercing
-    Name: "Perforaci\xF3n"
-    Description: "Atraviesan a los rivales hasta terminar su recorrido. Un impacto
-      directo por rival y proyectil; las explosiones vecinas pueden volver a da\xF1arlos."
-    Parameters: []
+    Name: "Estallidos Celestes"
+    NameEs: "Estallidos Celestes"
+    AutoNameEs: "Estallidos Celestes"
+    NameEn: "Celestial Bursts"
+    AutoNameEn: "Celestial Bursts"
+    Description: "Cada impacto provoca una onda 3\xD73: Marte causa 6 y las lunas
+      3 y 3 de da\xF1o a los rivales adyacentes. El centro recibe solo el impacto."
+    Parameters:
+    - Key: marsDamage
+      Value: 2
+    - Key: firstMoonDamage
+      Value: 1
+    - Key: secondMoonDamage
+      Value: 1
     Cost: 3
     HealthBonus: 0
     DamageBonus: 0
@@ -30,6 +40,6 @@ MonoBehaviour:
     HealOnHit: 0
     BonusEveryHits: 0
     BonusDamage: 0
-  Icon: {fileID: -1388851895, guid: 8e376dc2bc16c5e7dcc2b6a43594943c, type: 3}
+  Icon: {fileID: 649288904, guid: 8e376dc2bc16c5e7dcc2b6a43594943c, type: 3}
   Effect: {fileID: 0}
   Sound: {fileID: 0}

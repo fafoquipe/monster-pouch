@@ -3,7 +3,7 @@ using MonsterPouch.Gameplay.Units;
 
 namespace MonsterPouch.Gameplay.Match
 {
-    public enum CombatDisplacementKind { OpeningJump, Tunnel, ForcedPush, Teleport }
+    public enum CombatDisplacementKind { OpeningJump, Tunnel, ForcedPush, Teleport, Charge, QuickHop }
     public readonly struct CombatDisplacementSnapshot
     {
         public readonly BattleUnit Unit;
@@ -57,7 +57,8 @@ namespace MonsterPouch.Gameplay.Match
         public CombatStatusFrame(int resetVersion,int tick,long revision,bool active,CombatStatusSnapshot[] statuses)
         {
             UnitResetVersion=resetVersion;SimulationTick=tick;Revision=revision;IsActive=active;
-            Statuses=System.Array.AsReadOnly(statuses==null?System.Array.Empty<CombatStatusSnapshot>():
+            // Preserve Mono wrapper identity: .NET10 Array.AsReadOnly shares empty wrappers.
+            Statuses=new System.Collections.ObjectModel.ReadOnlyCollection<CombatStatusSnapshot>(statuses==null?System.Array.Empty<CombatStatusSnapshot>():
                 (CombatStatusSnapshot[])statuses.Clone());
         }
     }

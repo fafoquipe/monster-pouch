@@ -10,19 +10,33 @@ using UnityEngine.UI;
 public sealed class October8MenuPlayTests
 {
     LocalGameUI ui;
-    [UnitySetUp] public IEnumerator Setup(){yield return SceneManager.LoadSceneAsync("Assets/Scenes/main-scene.unity");yield return null;ui=Object.FindFirstObjectByType<LocalGameUI>();ui.Match.enabled=false;}
+    EronyaMapTestAccount account;
+    [UnitySetUp] public IEnumerator Setup()
+    {
+        account=new EronyaMapTestAccount(0);
+        yield return SceneManager.LoadSceneAsync("Assets/Scenes/main-scene.unity");
+        yield return null; yield return null;
+        ui=Object.FindFirstObjectByType<LocalGameUI>();ui.Match.enabled=false;
+        float until=Time.realtimeSinceStartup+20;
+        while((LoadingArtworkScreen.IsBlocking||ui.MapTransitionActive)&&Time.realtimeSinceStartup<until)yield return null;
+        Assert.IsFalse(LoadingArtworkScreen.IsBlocking);Assert.IsFalse(ui.MapTransitionActive);
+        ui.CloseModal();ui.OpenHome();yield return null;
+    }
     [UnityTearDown] public IEnumerator Cleanup()
     {
         if(ui!=null){ui.CloseModal();ui.Match.Menu();ui.Match.enabled=true;}
+        account?.Dispose();
         yield return null;
     }
     [UnityTest] public IEnumerator ModesAndRoomCodeInputWorkWithUppercaseAndClipboard()
     {
         ui.ShowBattleModes();yield return null;
-        Assert.IsTrue(ui.CanvasRoot.GetComponentsInChildren<Text>().Any(t=>t.text=="BOT"));
-        Assert.IsTrue(ui.CanvasRoot.GetComponentsInChildren<Text>().Any(t=>t.text==GameText.Resolve("SALA")));
+        var modes=ui.CanvasRoot.GetComponentsInChildren<Button>();
+        Assert.IsTrue(modes.Any(b=>b.name=="mode-bot"));
+        Assert.IsTrue(modes.Any(b=>b.name=="mode-friend"));
         ui.ShowJoinRoom();yield return null;
-        var input=ui.CanvasRoot.GetComponentInChildren<InputField>();input.text="ab12cd";
+        Assert.IsNotNull(ui.CanvasRoot.Find("Online room"));
+        var input=ui.CanvasRoot.Find("Online room").GetComponentInChildren<InputField>();input.text="ab12cd";
         Assert.AreEqual("AB12CD",input.text);
         string prior=GUIUtility.systemCopyBuffer;
         try
@@ -32,7 +46,12 @@ public sealed class October8MenuPlayTests
         }
         finally{GUIUtility.systemCopyBuffer=prior;}
     }
-    void Click(string label)=>ui.CanvasRoot.GetComponentsInChildren<Button>().First(b=>b.GetComponentsInChildren<Text>().Any(t=>t.text==GameText.Resolve(label))).onClick.Invoke();
+    void Click(string label)
+    {
+        var target=ui.CanvasRoot.Find("Online room").GetComponentsInChildren<Button>().Single(b=>b.name==label);
+        Assert.IsTrue(target.IsInteractable(),label);
+        target.onClick.Invoke();
+    }
     [UnityTest] public IEnumerator ShopChallengesAndHeroCollectionReplaceOldTabs()
     {
         ui.NavigateMenu(0);yield return new WaitForSecondsRealtime(.3f);

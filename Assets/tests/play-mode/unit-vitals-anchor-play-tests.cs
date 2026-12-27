@@ -126,19 +126,25 @@ public sealed class UnitVitalsAnchorPlayTests
                 // Use a runtime copy so the size check cannot rewrite an authored character.
                 var scaled = JsonUtility.FromJson<UnitArt>(JsonUtility.ToJson(figure.Art));
                 float tileWidth = Mathf.Abs(Match.Mapper.CellSize.x);
-                float desiredWidth = figure.Art.AuthoredWorldWidth * figure.Art.GetInGameScale(tileWidth) * 1.25f;
-                scaled.InGameSizePercent = -1;
-                scaled.DisplayScale = desiredWidth / (UnitArt.AuthoredScaleMultiplier * scaled.WorldWidth);
-                Vector3 before = figure.View.VitalsHeadWorldPosition - figure.Actor.transform.position;
+                float fromPercent=figure.Art.GetInGameSizePercent(tileWidth);
+                scaled.InGameSizePercent=fromPercent<50f?100f:0f;
+                float startScale=UnitPresentation.BoardFigureScale(figure.Art,Match.Mapper,out _);
+                float resizedScale=UnitPresentation.BoardFigureScale(scaled,Match.Mapper,out _);
+                Assert.Greater(startScale,0,figure.Art.Id);
+                Assert.Greater((resizedScale-startScale)*Mathf.Sign(scaled.InGameSizePercent-fromPercent),0f,figure.Art.Id);
+                // Compare the authored head offset from the visible feet, independently of the
+                // board's non-linear size cap, baseline registration and idle lift.
+                Vector3 RelativeHead()=>figure.View.VitalsHeadWorldPosition-figure.View.VisualRoot.position;
+                var before=RelativeHead();
                 string stats = JsonUtility.ToJson(figure.Actor.BaseStats);
-                figure.View.Configure(figure.Actor, Match.Mapper, scaled); figure.View.Face(0, 1);
-                Vector3 after = figure.View.VitalsHeadWorldPosition - figure.Actor.transform.position;
-                Assert.That(Vector3.Distance(after, before * 1.25f), Is.LessThan(.003f), figure.Art.Id + " must retain the head point when resized.");
+                figure.View.Configure(figure.Actor,Match.Mapper,scaled);
+                var after=RelativeHead();
+                Assert.That(Vector3.Distance(after,before*(resizedScale/startScale)),Is.LessThan(.003f),figure.Art.Id+" must retain the head point when resized.");
                 Assert.AreEqual(stats, JsonUtility.ToJson(figure.Actor.BaseStats));
             }
             yield return null; yield return null;
             foreach (var figure in figures) AssertHeadClearance(figure);
-            if (start == 0) yield return Capture("roster-01-06-size-125-percent");
+            if (start == 0) yield return Capture("roster-01-06-resized");
         }
     }
 
@@ -162,9 +168,13 @@ public sealed class UnitVitalsAnchorPlayTests
             var parent = nearer.Vitals.transform.parent;
             Assert.AreEqual("Unit vitals", parent.name);
             Assert.AreSame(parent, farther.Vitals.transform.parent);
-            var pause = ui.CanvasRoot.GetComponentsInChildren<Button>().Single(b => b.name == "Battle pause");
-            Assert.AreSame(parent.parent, pause.transform.parent);
-            Assert.Less(parent.GetSiblingIndex(), pause.transform.GetSiblingIndex(), "Sorting the bars cannot cover battle controls.");
+            // Online matches have no pause action. All battle controls are drawn after the vitals layer.
+            Assert.IsTrue(Match.IsOnline);
+            Assert.IsFalse(ui.CanvasRoot.GetComponentsInChildren<Button>().Any(b=>b.name=="Battle pause"));
+            var tray=parent.parent.Find("Brief tray");
+            Assert.NotNull(tray);
+            Assert.Less(parent.GetSiblingIndex(),tray.GetSiblingIndex());
+            Assert.AreEqual(0,parent.GetSiblingIndex(),"Depth sorting must leave vitals behind the rest of the battle controls.");
             yield return Capture(side == BoardSide.Blue ? "overlap-blue-perspective" : "overlap-red-perspective");
             Vector3 oldNear = nearer.Actor.transform.position;
             nearer.Actor.transform.position = farther.Actor.transform.position;
@@ -192,6 +202,9 @@ public sealed class UnitVitalsAnchorPlayTests
         Assert.Less(figure.Vitals.BottomEdge, energyBottom);
         Assert.That(figure.Vitals.ShieldFraction, Is.EqualTo(10f / figure.Actor.BaseStats.MaxHealth).Within(.001f));
         var statuses = figure.Vitals.GetComponent<UnitStatusBadges>();
+        // The gallery has no registered simulation actors. Pause its LateUpdate only for
+        // the supplied badge snapshot so it cannot replace it with an empty actor query.
+        ui.enabled=false;
         statuses.Present(new[] { new ActiveStatus("shield", -1), new ActiveStatus("haste", 4) }, new PassiveProgress[0], 0);
         yield return null;
         Assert.AreEqual(2, statuses.VisibleCount);
@@ -205,6 +218,9 @@ public sealed class UnitVitalsAnchorPlayTests
         }
         finally { Object.Destroy(mesh); }
         yield return Capture("health-energy-shield-statuses");
+        ui.enabled=true;
+        yield return null;
+        Assert.AreEqual(0,statuses.VisibleCount,"The simulated empty snapshot must resume.");
         typeof(BattleUnit).GetMethod("BeginReviving", Private).Invoke(figure.Actor, null);
         yield return null; yield return null;
         Assert.IsFalse(figure.Vitals.gameObject.activeSelf);
@@ -222,6 +238,108 @@ public sealed class UnitVitalsAnchorPlayTests
         summon.Actor.ApplyDamage(summon.Actor.CurrentHealth);
         yield return null; yield return null;
         Assert.IsFalse(summon.Vitals.gameObject.activeSelf);
+    }
+
+    [UnityTest] public IEnumerator HeroEmblemsMatchTheFieldAndTheVisibleUpgrade()
+    {
+        yield return StartPresentationReview(BoardSide.Blue);
+        string[] ids={"cael","anuik","serya","popow"};
+        for(int i=0;i<ids.Length;i++)
+        {
+            var f=CreateFigure(ids[i],i<2?BoardSide.Red:BoardSide.Blue,CellPoint(1+2*(i%2),i<2?3:7));
+            Assert.IsTrue(f.Owned.Definition.IsMonster);
+            Assert.AreEqual(i<2 ? UnitFacing.South : UnitFacing.North,f.View.Facing);
+        }
+        yield return null; yield return null;
+        foreach(bool up in new[]{false,true,false})
+        {
+            foreach(var f in figures)
+            {
+                f.Owned.Tricks[0]=up;
+                typeof(OwnedUnit).GetProperty("UpgradePurchasedRound").SetValue(f.Owned,up?1:0);
+            }
+            yield return null; yield return null;
+            foreach(var f in figures)
+            {
+                AssertHeadClearance(f);
+                var mark=f.Vitals.transform.Find("Faction leader emblem").GetComponent<Image>();
+                Assert.IsTrue(mark.isActiveAndEnabled);
+                Assert.AreSame(LeaderBadgeArtwork.Get(f.Owned.Definition.Id,up),mark.sprite);
+                Assert.AreEqual(up,mark.GetComponent<Outline>().enabled);
+                Assert.IsFalse(mark.raycastTarget);
+            }
+            if(up)yield return Capture("heroes-upgraded");
+            else if(!File.Exists(Path.Combine(captureDirectory,"heroes-base.png")))yield return Capture("heroes-base");
+        }
+    }
+
+    [UnityTest] public IEnumerator MikoNeverMovesTheHealthBarOfHisTarget()
+    {
+        foreach(var side in new[]{BoardSide.Blue,BoardSide.Red})
+        {
+            yield return StartPresentationReview(side);
+            // The board zooms for 450 ms at combat start. Take a world-space
+            // baseline during that zoom and a screen baseline once framed.
+            var projection=ui.GameCamera.GetComponent<BoardVisualProjection>();
+            Assert.IsNotNull(projection);
+            var host=CreateFigure("bugaloo",BoardSide.Red,CellPoint(2,4));
+            var rider=CreateFigure("miko",BoardSide.Blue,CellPoint(2,5));
+            Assert.True(Match.Board.TryOccupyCell(host.Actor,2,4));
+            Assert.True(Match.Board.TryOccupyCell(rider.Actor,2,5));
+            // The gallery deliberately disables MatchController and clears
+            // its actors. Advance this isolated rider with the gallery clock.
+            rider.View.BindDisplacementClock(()=>Time.unscaledTime);
+            rider.View.enabled=true;
+            yield return null; yield return null;
+            var worldAnchor=host.View.VitalsHeadWorldPosition;
+            float limit=Time.realtimeSinceStartup+8;
+            while(!projection.CombatFramingComplete&&Time.realtimeSinceStartup<limit)
+            {
+                AssertHeadClearance(host);
+                Assert.Less(Vector3.Distance(host.View.VitalsHeadWorldPosition,worldAnchor),.0001f);
+                yield return null;
+            }
+            Assert.True(projection.CombatFramingComplete);
+            yield return null;
+            AssertHeadClearance(host);
+            var before=host.Vitals.rectTransform.anchoredPosition;
+            typeof(BattleUnit).GetProperty("MikoJumpSeconds",Private).SetValue(rider.Actor,.2f);
+            Assert.IsTrue((bool)typeof(BattleUnit).GetMethod("AttachMiko",Private).Invoke(rider.Actor,new object[]{Match.Board,host.Actor}));
+            float finish=Time.unscaledTime+.36f;
+            do
+            {
+                // UnitPresentation moves in Update, the HUD follows in LateUpdate.
+                // Sample both at the rendered frame boundary, including every frame in flight.
+                yield return new WaitForEndOfFrame();
+                AssertHeadClearance(rider);
+                Assert.AreSame(rider.Actor,host.Actor.MikoRider);
+                Assert.Less(Vector3.Distance(host.View.VitalsHeadWorldPosition,worldAnchor),.0001f);
+                AssertHeadClearance(host);
+                Assert.Less(Vector2.Distance(before,host.Vitals.rectTransform.anchoredPosition),.2f);
+            } while(Time.unscaledTime<finish);
+            AssertHeadClearance(rider);
+            Assert.AreEqual(host.Actor.transform.position.x,rider.View.VisualRoot.position.x,.002f);
+            Assert.Greater(rider.View.VitalsHeadWorldPosition.y,host.View.VitalsHeadWorldPosition.y);
+            yield return Capture("miko-seated-"+side);
+            var sprite=rider.View.Renderer;
+            var shader=Resources.Load<Shader>("MonsterPouch/UI/MikoVitals");
+            Assert.IsNotNull(shader);
+            Assert.IsTrue(shader.isSupported);
+            Assert.AreEqual("MonsterPouch/UI/Miko Vitals",host.Vitals.material.shader.name,
+                $"Facing {side}, body enabled {sprite.enabled}, hidden {rider.View.IsFullyHidden}, " +
+                $"alpha {sprite.color.a}, alternate mesh {rider.View.IsInterpolatingPose}, sprite suppressed {sprite.forceRenderingOff}.");
+            Assert.AreSame(sprite.sprite.texture,host.Vitals.material.GetTexture("_Rider"));
+            var heroIcon=host.Vitals.transform.Find("Faction leader emblem").GetComponent<Image>();
+            Assert.AreSame(host.Vitals.material,heroIcon.material);
+            Assert.AreSame(LeaderBadgeArtwork.Get("bugaloo",false),heroIcon.sprite);
+            typeof(BattleUnit).GetMethod("ClearMikoAttachment",Private).Invoke(rider.Actor,null);
+            yield return null; yield return null;
+            AssertHeadClearance(host);
+            Assert.Less(Vector2.Distance(before,host.Vitals.rectTransform.anchoredPosition),.2f);
+            Assert.AreSame(host.Vitals.defaultMaterial,host.Vitals.material);
+            Assert.AreSame(heroIcon.defaultMaterial,heroIcon.material);
+            DestroyFigures(); yield return null;
+        }
     }
 
     IEnumerator StartPresentationReview(BoardSide localSide)
@@ -254,7 +372,7 @@ public sealed class UnitVitalsAnchorPlayTests
         actor.Initialize("vitals-review-" + id + "-" + ++sequence, side, UnitStats.FromDefinition(definition, owned), summoned);
         actor.transform.position = position;
         typeof(LocalGameUI).GetMethod("CreateVisual", Private).Invoke(ui, new object[] { actor, owned });
-        var view = go.GetComponent<UnitPresentation>(); view.Face(0, 1); view.enabled = false;
+        var view = go.GetComponent<UnitPresentation>(); view.enabled = false;
         var catalog = (UnitArtCatalog)typeof(LocalGameUI).GetField("art", Private).GetValue(ui);
         var figure = new Figure { Actor = actor, Owned = owned, View = view, Art = catalog.Get(id),
             Vitals = ui.CanvasRoot.GetComponentsInChildren<UnitVitalsUI>(true).Single(v => v.name == "health-" + actor.UnitId) };

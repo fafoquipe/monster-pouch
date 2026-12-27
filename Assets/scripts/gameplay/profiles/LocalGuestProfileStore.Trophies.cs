@@ -24,6 +24,8 @@ namespace MonsterPouch.Gameplay.Profiles
                 profile.Validate();
                 if(request.OpponentId==profile.ProfileId)return TrophyResult(GuestTrophyResultStatus.InvalidRequest,profile);
                 var prior=profile.TrophyLadder.Matches.FirstOrDefault(m=>m.Receipt.MatchId==request.MatchId);
+                if(prior==null)return TrophyResult(GuestTrophyResultStatus.Ineligible,profile,
+                    reason:"Casual peer results are not an authoritative competitive adjudication.");
                 var receipt=new TrophyMatchReceipt {
                     PlayerId=profile.ProfileId,OpponentPlayerId=request.OpponentId,MatchId=request.MatchId,
                     SourceModeId=request.SourceModeId,EligibilityEvidenceId=GuestTrophyRules.Evidence(request),

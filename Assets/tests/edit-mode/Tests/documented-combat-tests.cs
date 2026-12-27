@@ -41,6 +41,11 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             simulation.Impacted-=listener;Assert.AreEqual(required,hits);
         }
 
+        void Until(System.Func<bool> condition,string reason,int limit=200)
+        {for(int i=0;i<limit&&!condition();i++)simulation.Step(.1f);Assert.IsTrue(condition(),reason);}
+        static void Parameter(TrickDefinition ability,string key,float value)
+        {var item=ability.Parameters.FirstOrDefault(p=>p.Key==key);if(item!=null)item.Value=value;else ability.Parameters=ability.Parameters.Concat(new[]{new AbilityParameter{Key=key,Value=value}}).ToArray();}
+
         [Test] public void Stein_BasicAttackHitsOnlyOneTargetWithoutStunning()
         {
             var stein = Unit(Fast(DocumentedRoster.CreateStein())); var first = Enemy(); var second = Enemy(3,4);
@@ -55,20 +60,20 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
         }
         [TestCase(25f)]
         [TestCase(40f)]
-        public void Stein_TransfersConfiguredEnergyToHimselfAndHorizontalNeighbors(float amount)
+        public void StenkoSharesTheConfiguredOpeningEnergyWithinTheAuthoredHorizontalArea(float amount)
         {
             var definition=DocumentedRoster.CreateStein();
-            definition.Tricks[2].Parameters=new[]{new AbilityParameter{Key="energy",Value=amount}};
-            var stein = Unit(definition,2,5,BoardSide.Blue,2);
-            var left = Unit(DocumentedRoster.CreateKayon(),1,5);
-            var right = Unit(DocumentedRoster.CreateFlo(),3,5);
-            var upper = Unit(DocumentedRoster.CreateFlo(),2,6);
-            var distant = Unit(DocumentedRoster.CreateKayon(),4,5);
-            var enemy = Unit(DocumentedRoster.CreateStein(),2,4,BoardSide.Red);
-            Begin(stein,left,right,upper,distant,enemy);
-            Assert.AreEqual(amount,stein.Energy,"Stein receives his own opening gift exactly once.");
-            Assert.AreEqual(amount,left.Energy);Assert.AreEqual(amount,right.Energy);
+            Parameter(definition.Tricks[2],"energy",amount);definition.EnergyMax=100;
+            definition.Tricks[2].Area=new AbilityAreaDefinition{Shape=AbilityAreaShape.Cross,IncludeCenter=true,LeftWidth=1,LeftDepth=1,RightWidth=1,RightDepth=1};
+            var stein=Unit(definition,2,5,BoardSide.Blue,2);
+            var left=Unit(DocumentedRoster.CreateKayon(),1,5);var right=Unit(DocumentedRoster.CreateFlo(),3,5);
+            var upper=Unit(DocumentedRoster.CreateFlo(),2,6);var distant=Unit(DocumentedRoster.CreateKayon(),4,5);var enemy=Enemy();
+            foreach(var unit in new[]{stein,left,right,upper,distant,enemy})unit.IsPassiveTrainingTarget=true;
+            Begin(stein,left,right,upper,distant,enemy);Assert.AreEqual(0,stein.Energy);
+            simulation.Step(.2f);int share=(int)amount/3;
+            Assert.AreEqual(amount-2*share,stein.Energy);Assert.AreEqual(share,left.Energy);Assert.AreEqual(share,right.Energy);
             Assert.AreEqual(0,upper.Energy);Assert.AreEqual(0,distant.Energy);Assert.AreEqual(0,enemy.Energy);
+            simulation.Step(.2f);Assert.AreEqual(amount-2*share,stein.Energy,"FLASH grants its share only once.");
         }
         [Test] public void Stein_WithoutEnergyGiftUpgradeDoesNotGrantOpeningEnergy()
         {
@@ -77,28 +82,29 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             Begin(stein,ally,Enemy());
             Assert.AreEqual(0,stein.Energy);Assert.AreEqual(0,ally.Energy);
         }
-        [Test] public void Anuik_SecondReturnUsesQuarterHealthThenFinalDeath()
+        [Test] public void Aniku_TwoReturnsUseHalfHealthThenFinalDeath()
         {
             var anuik = Unit(DocumentedRoster.CreateAnuik(),2,5,BoardSide.Blue,0); var enemy = Enemy(); Begin(anuik,enemy);
-            anuik.ApplyDamage(1000); simulation.Step(.9f); Assert.AreEqual(45,anuik.CurrentHealth);
-            anuik.ApplyDamage(1000); simulation.Step(.9f); Assert.AreEqual(23,anuik.CurrentHealth);
+            anuik.ApplyDamage(1000); simulation.Step(.9f); Assert.AreEqual(33,anuik.CurrentHealth);
+            anuik.ApplyDamage(1000); simulation.Step(.9f); Assert.AreEqual(33,anuik.CurrentHealth);
             anuik.ApplyDamage(1000); simulation.Step(.1f); Assert.IsTrue(simulation.Finished); Assert.AreEqual(BoardSide.Red,simulation.Winner);
         }
-        [Test] public void Anuik_ThirdUpgradeRicochetsOnceToAnotherEnemyAndUsesEditedMultiplier()
+        [Test] public void Aniku_SecondUpgradeRicochetsOnceToAnotherEnemyAndUsesEditedMultiplier()
         {
             UnitDefinition definition = DocumentedRoster.CreateAnuik();
-            Assert.AreEqual("anuik-bounce", definition.Tricks[2].EffectId);
+            Assert.AreEqual("anuik-bounce", definition.Tricks[1].EffectId);
             Assert.IsFalse(definition.Tricks.Any(trick => trick.EffectId == "anuik-revive-jump"));
-            Assert.AreEqual(.5f, AbilityBalance.Resolve(definition.Tricks[2]).Single(parameter => parameter.Key == "bounceDamageMultiplier").Value, .0001f);
+            Assert.AreEqual(.8f, AbilityBalance.Resolve(definition.Tricks[1]).Single(parameter => parameter.Key == "bounceDamageMultiplier").Value, .0001f);
             definition.Damage = 20; definition.AttackInterval = 100; definition.AttackWindup = .1f; definition.ProjectileSpeed = 100;
-            definition.Tricks[2].Parameters = new[] { new AbilityParameter { Key = "bounceDamageMultiplier", Value = .25f } };
-            var anuik = Unit(definition, 2, 5, BoardSide.Blue, 2);
+            definition.Tricks[1].Parameters = new[] { new AbilityParameter { Key = "bounceDamageMultiplier", Value = .25f } };
+            var anuik = Unit(definition, 2, 5, BoardSide.Blue, 1);
             var primary = Enemy(2, 4, health: 100);
             var secondary = Enemy(4, 4, health: 100);
             UnitDefinition allyDefinition = DocumentedRoster.CreateAtori();
             allyDefinition.Damage = 0; allyDefinition.AttackInterval = 100;
             var ally = Unit(allyDefinition, 3, 5, BoardSide.Blue);
             int ricochets = 0;
+            primary.IsPassiveTrainingTarget=secondary.IsPassiveTrainingTarget=ally.IsPassiveTrainingTarget=true;
             Begin(anuik, primary, secondary, ally);
             simulation.ProjectileBounced += (unit, origin, target, duration) => { if (unit == anuik) ricochets++; };
 
@@ -116,7 +122,7 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
         {
             UnitDefinition definition = DocumentedRoster.CreateAnuik();
             definition.Damage = 20; definition.AttackInterval = 100; definition.AttackWindup = .1f; definition.ProjectileSpeed = 100;
-            var anuik = Unit(definition, 2, 5, BoardSide.Blue, 2);
+            var anuik = Unit(definition, 2, 5, BoardSide.Blue, 1);
             var onlyEnemy = Enemy(2, 4, health: 100);
             int ricochets = 0;
             Begin(anuik, onlyEnemy);
@@ -136,10 +142,10 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             Assert.AreEqual(100,buga.CurrentHealth); Assert.AreEqual(1000,punch.CurrentHealth);
             simulation.Step(.5f); Assert.AreEqual(980,punch.CurrentHealth);
         }
-        [Test] public void Tauris_ChargedBiteExecutesButHungerReplacesItWithHalfCurrentHealth()
+        [Test] public void Tauris_ChargedBiteStillExecutesWithTheFuryTrick()
         {
             var tauris = Unit(DocumentedRoster.CreateTauris(),2,5,BoardSide.Blue,2); var enemy = Enemy(); Begin(tauris,enemy);
-            tauris.AddEnergy(100); simulation.Step(1f); Assert.AreEqual(500,enemy.CurrentHealth); Assert.IsTrue(enemy.IsAlive);
+            tauris.AddEnergy(100); simulation.Step(1f); Assert.IsFalse(enemy.IsAlive);
         }
         [Test] public void Tauris_ChargedBiteActuallyExecutesWithoutHunger()
         {
@@ -160,53 +166,59 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             Assert.IsTrue(near.IsStunned); Assert.IsTrue(far.IsStunned);
             Assert.IsTrue(near.IsPopowStunned&&far.IsPopowStunned);Assert.IsFalse(near.IsElectrocuted); Assert.AreEqual(1,popow.CurrentCell.Y); Assert.AreSame(far,board.GetCell(2,2).OccupiedBy);
         }
-        [Test] public void Sepora_StormHitsThreeDistinctTargetsThenRestoresNormalCadenceAndEnergy()
+        [Test] public void SeloraStormHitsThreeDistinctTargetsAtConfiguredCadenceThenRestoresBasics()
         {
-            var definition=DocumentedRoster.CreateSepora();definition.AttackInterval=1.5f;
-            definition.EnergyPerSecond=10;definition.EnergyOnDamage=30;
+            var definition=DocumentedRoster.CreateSepora();definition.AttackInterval=1.6f;
+            definition.EnergyPerSecond=definition.EnergyOnDamage=0;
             var sepora=Unit(definition);var a=Enemy();var b=Enemy(3,5);var c=Enemy(2,6);var d=Enemy(4,5);
-            Begin(sepora,a,b,c,d);sepora.AddEnergy(100);
-            var times=new List<float>();var attackedTargets=new List<BattleUnit>();
-            simulation.Attacked+=(source,target,projectile)=>{if(source==sepora){times.Add(simulation.Elapsed);attackedTargets.Add(target);}};
-            simulation.Step(.1f);Assert.IsEmpty(times);simulation.Step(.6f);
-            Assert.AreEqual(3,times.Count);Assert.AreEqual(994,a.CurrentHealth);Assert.AreEqual(994,b.CurrentHealth);Assert.AreEqual(994,c.CurrentHealth);Assert.AreEqual(1000,d.CurrentHealth);
+            Begin(sepora,a,b,c,d);var times=new List<float>();var victims=new List<BattleUnit>();var basics=new List<BattleUnit>();
+            simulation.Attacked+=(source,target,projectile)=>{if(source==sepora){if(simulation.CurrentAttackPresentation?.IsAbility==true){times.Add(simulation.Elapsed);victims.Add(target);}else basics.Add(target);}};
+            sepora.AddEnergy(sepora.BaseStats.EnergyMax);simulation.Step(.6f);Assert.IsEmpty(times);
+            simulation.Step(.1f);Assert.AreEqual(3,times.Count);Assert.AreEqual(3,victims.Distinct().Count());
+            foreach(var target in new[]{a,b,c})Assert.AreEqual(995,target.CurrentHealth);Assert.AreEqual(1000,d.CurrentHealth);
             Assert.IsTrue(sepora.IsEnergyLocked);Assert.AreEqual(0,sepora.AddEnergy(100));
-            simulation.Step(4.9f);Assert.AreEqual(15,times.Count);Assert.AreEqual(0,sepora.Energy);
-            simulation.Step(.1f);Assert.IsFalse(sepora.IsEnergyLocked);
-            Assert.AreEqual(16,times.Count);Assert.AreEqual(5.7f,times.Last(),.001f);
-            Assert.AreEqual(.3f,CombatSimulation.GetAttackWindup(sepora),.001f);
-            var firstBasicTarget=attackedTargets.Last();int beforeFirstHit=firstBasicTarget.CurrentHealth;
-            Assert.AreEqual(3910,new[]{a,b,c,d}.Sum(u=>u.CurrentHealth),"The first basic must prepare after the storm, not hit immediately.");
-            simulation.Step(.2f);Assert.AreEqual(beforeFirstHit,firstBasicTarget.CurrentHealth);
-            simulation.Step(.1f);Assert.AreEqual(beforeFirstHit-6,firstBasicTarget.CurrentHealth,"The prepared ray must land exactly when its first-hit preparation ends.");
-            simulation.Step(1.1f);Assert.AreEqual(16,times.Count);
-            simulation.Step(.1f);Assert.AreEqual(17,times.Count);Assert.AreEqual(7.2f,times.Last(),.001f);
-            Assert.Greater(sepora.Energy,0);
+            Until(()=>!sepora.IsEnergyLocked,"Five-second storm must finish.");
+            Assert.AreEqual(21,times.Count,"100% haste gives seven three-target pulses at .8-second intervals.");
+            for(int i=3;i<times.Count;i+=3)Assert.That(times[i]-times[i-3],Is.EqualTo(.8f).Within(.001f));
+            Assert.AreEqual(1,basics.Count,"The first basic resumes on the expiration tick, before its impact.");
+            Assert.AreEqual(3,sepora.Energy,"Only the three storm refunds are due during preparation.");
+            var basicTarget=basics.Single();int health=basicTarget.CurrentHealth;
+            simulation.Step(.2f);Assert.AreEqual(health,basicTarget.CurrentHealth);
+            simulation.Step(.1f);Assert.AreEqual(health-3,basicTarget.CurrentHealth,"The resumed basic retains its .3-second windup and current basic damage.");
+            Assert.AreEqual(4,sepora.Energy,"The resumed ray grants a single basic credit at impact.");
         }
         [Test] public void Sepora_ChargedRayHitsOnReleaseWithoutDuplicatingMissingTargets()
         {
             var sepora=Unit(DocumentedRoster.CreateSepora());var enemy=Enemy(2,1);Begin(sepora,enemy);sepora.AddEnergy(100);
             Assert.AreEqual(0,CombatSimulation.GetAttackWindup(sepora));Assert.AreEqual(0,CombatSimulation.GetImpactDelay(sepora,enemy));
-            simulation.Step(.1f);Assert.AreEqual(1000,enemy.CurrentHealth);simulation.Step(.6f);Assert.AreEqual(994,enemy.CurrentHealth);
+            simulation.Step(.1f);Assert.AreEqual(1000,enemy.CurrentHealth);simulation.Step(.6f);Assert.AreEqual(995,enemy.CurrentHealth);
         }
-        [Test] public void Trimol_BoulderHitsEveryCrossedEnemyIncludingAnEnemyEnteringItsPath()
+        [Test] public void TrimarBoulderHitsEveryCrossedEnemyIncludingAnEnemyEnteringItsPath()
         {
-            var trimol=Unit(DocumentedRoster.CreateTrimol(),2,8,BoardSide.Blue,0,1);
+            var trimol=Unit(DocumentedRoster.CreateTrimol(),2,8,BoardSide.Blue,2);
             var near=Enemy(2,6);var far=Enemy(2,2);var entrant=Enemy(3,4);var outside=Enemy(4,4);
-            Begin(trimol,near,far,entrant,outside);simulation.Step(.2f);
-            Assert.Less(near.CurrentHealth,1000);Assert.IsTrue(board.TryRepositionUnit(entrant,board.GetCell(2,4)));
-            simulation.Step(.4f);Assert.Less(far.CurrentHealth,1000);Assert.Less(entrant.CurrentHealth,1000);Assert.AreEqual(1000,outside.CurrentHealth);
+            Begin(trimol,near,far,entrant,outside);bool released=false;
+            simulation.BoulderRolled+=(source,from,to,duration)=>{if(source==trimol)released=true;};
+            Until(()=>released,"Opening FLASH must prepare and release the boulder.");
+            Until(()=>near.CurrentHealth<1000,"Boulder must hit the near enemy.");
+            Assert.IsTrue(board.TryRepositionUnit(entrant,board.GetCell(2,4)));
+            Until(()=>far.CurrentHealth<1000,"Boulder must pierce through to the far enemy.");
+            Assert.Less(entrant.CurrentHealth,1000);Assert.AreEqual(1000,outside.CurrentHealth);
         }
         [Test] public void Flo_ChargedSummonUsesFreeCellEvenWithBlockedFrontAndNoEnemyInRange()
         {
             var flo=Unit(DocumentedRoster.CreateFlo(),2,7,BoardSide.Blue,1);var enemy=Enemy(5,0);
             Assert.AreEqual(1,flo.BaseStats.AttackRange);Assert.IsTrue(board.TrySetCellBlocked(2,6,true));
-            Begin(flo,enemy).Step(.6f);Assert.AreEqual(1,simulation.CombatOnlyUnits.Count);Assert.AreEqual(0,flo.Energy);
+            Begin(flo,enemy);flo.AddEnergy(flo.BaseStats.EnergyMax);simulation.Step(.6f);Assert.AreEqual(1,simulation.CombatOnlyUnits.Count);Assert.AreEqual(0,flo.Energy);
         }
-        [Test] public void Sepora_KillEmitsOnePermanentDamageReward()
+        [Test] public void SeloraTriumphAddsRoundDamageWithoutTheRetiredPermanentDamageReward()
         {
-            var sepora=Unit(Fast(DocumentedRoster.CreateSepora()),2,5,BoardSide.Blue,2); var enemy=Enemy(health:1); Begin(sepora,enemy);
-            int reward=0; simulation.PermanentDamageEarned+=(unit,amount)=>reward+=amount; simulation.Step(.4f); Assert.AreEqual(1,reward);
+            var sepora=Unit(Fast(DocumentedRoster.CreateSepora()),2,5,BoardSide.Blue,2);var enemy=Enemy(health:1);var survivor=Enemy(5,0);
+            var config=ScriptableObject.CreateInstance<MatchConfig>();config.Units=new[]{Fast(DocumentedRoster.CreateSepora())};
+            simulation=new CombatSimulation(board);simulation.ConfigureRuleEffects(config);Object.DestroyImmediate(config);
+            simulation.Begin(new[]{sepora,enemy,survivor});int reward=0;simulation.PermanentDamageEarned+=(unit,amount)=>reward+=amount;
+            Until(()=>!enemy.IsAlive,"Selora must eliminate her target.");
+            Assert.AreEqual(0,reward);Assert.AreEqual(12m,simulation.CaptureBattleStats(sepora).CurrentDamage,"Current Triumph grants +2 basic damage.");
         }
         [Test] public void Atong_SecondHitIsCritical()
         {
@@ -215,19 +227,19 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
         }
         [Test] public void Flo_FullEnergySpawnsFlowerWithExactHealthAndNoPouchCopy()
         {
-            var flo=Unit(DocumentedRoster.CreateFlo(),2,7,BoardSide.Blue,1); var enemy=Enemy(2,0); Begin(flo,enemy).Step(.6f);
-            Assert.AreEqual(1,simulation.CombatOnlyUnits.Count); var flower=simulation.CombatOnlyUnits[0]; Assert.AreEqual(20,flower.CurrentHealth); Assert.AreEqual(new Vector2Int(2,6),flower.CurrentCell.Coordinates); Assert.IsTrue(flower.IsCombatSummon);
+            var flo=Unit(DocumentedRoster.CreateFlo(),2,7,BoardSide.Blue,1); var enemy=Enemy(2,0); Begin(flo,enemy);flo.AddEnergy(flo.BaseStats.EnergyMax);simulation.Step(.6f);
+            Assert.AreEqual(1,simulation.CombatOnlyUnits.Count); var flower=simulation.CombatOnlyUnits[0]; Assert.AreEqual(25,flower.CurrentHealth); Assert.AreEqual(new Vector2Int(2,6),flower.CurrentCell.Coordinates); Assert.IsTrue(flower.IsCombatSummon);
         }
         [Test] public void Flo_FlowerDeathHealsAdjacentAlly()
         {
             var allyDefinition=DocumentedRoster.CreateAtori();allyDefinition.AttackRange=9;allyDefinition.AttackInterval=100;
-            var flo=Unit(DocumentedRoster.CreateFlo(),2,7,BoardSide.Blue,1); var ally=Unit(allyDefinition,1,6); var enemy=Enemy(5,0); Begin(flo,ally,enemy).Step(.6f);
+            var flo=Unit(DocumentedRoster.CreateFlo(),2,7,BoardSide.Blue,1); var ally=Unit(allyDefinition,1,6); var enemy=Enemy(5,0); Begin(flo,ally,enemy);flo.AddEnergy(flo.BaseStats.EnergyMax);simulation.Step(.6f);
             ally.ApplyDamage(25); var flower=simulation.CombatOnlyUnits[0]; flower.ApplyDamage(100); simulation.Step(.1f); Assert.AreEqual(ally.BaseStats.MaxHealth-5,ally.CurrentHealth);
         }
-        [Test] public void Kayon_DoubleSummonsGainFourHealthAndSurviveSummoner()
+        [Test] public void WudoExtraAndHealthTricksCreateFiveTenHealthDollsThatSurviveTheCaster()
         {
-            var kayon=Unit(DocumentedRoster.CreateKayon(),2,7,BoardSide.Blue,0,2); var enemy=Enemy(5,0); Begin(kayon,enemy); kayon.AddEnergy(100); simulation.Step(.5f);
-            Assert.AreEqual(2,simulation.CombatOnlyUnits.Count); Assert.IsTrue(simulation.CombatOnlyUnits.All(u=>u.BaseStats.MaxHealth==18));
+            var kayon=Unit(DocumentedRoster.CreateKayon(),2,7,BoardSide.Blue,0,1); var enemy=Enemy(5,0); Begin(kayon,enemy); kayon.AddEnergy(100); simulation.Step(.5f);
+            Assert.AreEqual(5,simulation.CombatOnlyUnits.Count); Assert.IsTrue(simulation.CombatOnlyUnits.All(u=>u.BaseStats.MaxHealth==10));
             kayon.ApplyDamage(1000); simulation.Step(.1f); Assert.IsTrue(simulation.CombatOnlyUnits.All(u=>u.IsAlive)); Assert.IsFalse(simulation.Finished);
         }
         [Test] public void Gochan_BasicCrossDoesNotHitDiagonal()
@@ -236,18 +248,21 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             var gochan=Unit(definition,2,7); var center=Enemy(2,4,health:999); var side=Enemy(3,4); var diagonal=Enemy(3,3);
             Begin(gochan,center,side,diagonal).Step(.5f); Assert.AreEqual(989,center.CurrentHealth); Assert.AreEqual(990,side.CurrentHealth); Assert.AreEqual(1000,diagonal.CurrentHealth);
         }
-        [Test] public void Gochan_SuperDealsTwentyInSquareAndBurnsFourTimes()
+        [Test] public void Gochan_SuperDealsTwentyInSquareAndBurnsThreeTimes()
         {
             var definition=DocumentedRoster.CreateGochan(); definition.Damage=0; definition.AttackInterval=100; definition.AttackWindup=.1f;
-            var gochan=Unit(definition,2,7,BoardSide.Blue,1); var target=Enemy(2,4); var diagonal=Enemy(3,3); Begin(gochan,target,diagonal); gochan.AddEnergy(100); simulation.Step(5f);
-            Assert.AreEqual(972,target.CurrentHealth); Assert.AreEqual(972,diagonal.CurrentHealth);
+            var gochan=Unit(definition,2,7,BoardSide.Blue,0); var target=Enemy(2,4); var diagonal=Enemy(3,3); Begin(gochan,target,diagonal); gochan.AddEnergy(100); simulation.Step(5f);
+            Assert.AreEqual(974,target.CurrentHealth); Assert.AreEqual(974,diagonal.CurrentHealth);
         }
-        [Test] public void Aky_DrainHealingUsesActualEnergyRemoved()
+        [Test] public void AkrynDrainsOnlyAvailableEnergyAndHealsOncePerDrainedEnemy()
         {
-            var aky=Unit(Fast(DocumentedRoster.CreateAky()),2,5,BoardSide.Blue,1); var enemy=Unit(DocumentedRoster.CreateBugaloo(),2,4,BoardSide.Red);
-            Begin(aky,enemy); aky.ApplyDamage(20); enemy.AddEnergy(10); simulation.Step(.2f);
-            // The target's first basic grants25energy before the impact: drain20 -> heal10.
-            Assert.AreEqual(aky.BaseStats.MaxHealth-10,aky.CurrentHealth); Assert.AreEqual(15,enemy.Energy);
+            var aky=Unit(Fast(DocumentedRoster.CreateAky()),2,5,BoardSide.Blue,1);
+            var victim=DocumentedRoster.CreateBugaloo();victim.EnergyPerAttack=victim.EnergyOnDamage=victim.EnergyPerSecond=0;
+            var enemy=Unit(victim,2,4,BoardSide.Red);enemy.IsPassiveTrainingTarget=true;
+            Begin(aky,enemy);aky.ApplyDamage(20);enemy.AddEnergy(4);UntilHits(aky,1);
+            Assert.AreEqual(0,enemy.Energy);Assert.AreEqual(aky.BaseStats.MaxHealth-10,aky.CurrentHealth);
+            UntilHits(aky,1);Assert.AreEqual(0,enemy.Energy);
+            Assert.AreEqual(aky.BaseStats.MaxHealth-10,aky.CurrentHealth,"No healing without actual energy drained.");
         }
         [Test] public void Tsu_FourthAttackRootsButLeavesAttacksEnabled()
         {
@@ -264,61 +279,68 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             Assert.IsFalse(simulation.GroundEffects.Any(e=>e.Kind=="trap"));
             simulation.Step(3f);Assert.IsFalse(enemy.IsRooted);
         }
-        [Test] public void Tokoro_StunHealingBeginsAtImpactTimeZero()
+        [Test] public void ToronkoRegeneratesFifteenHealthPerSecondWhileStunnedWithoutAnInstantHeal()
         {
-            var tokoro=Unit(Fast(DocumentedRoster.CreateTokoro()),2,5,BoardSide.Blue,0); var enemy=Enemy(); Begin(tokoro,enemy); tokoro.ApplyDamage(30); tokoro.AddEnergy(100); simulation.Step(.6f);
-            Assert.IsTrue(tokoro.IsStunned); Assert.AreEqual(tokoro.BaseStats.MaxHealth-22,tokoro.CurrentHealth);
-            simulation.Step(1); Assert.AreEqual(tokoro.BaseStats.MaxHealth-14,tokoro.CurrentHealth);
+            var tokoro=Unit(Fast(DocumentedRoster.CreateTokoro()),2,5,BoardSide.Blue,0);var enemy=Enemy();
+            Begin(tokoro,enemy);tokoro.ApplyDamage(30);tokoro.AddEnergy(100);simulation.Step(.6f);
+            Assert.IsTrue(tokoro.IsStunned);Assert.AreEqual(tokoro.BaseStats.MaxHealth-30,tokoro.CurrentHealth);
+            simulation.Step(1);Assert.AreEqual(tokoro.BaseStats.MaxHealth-15,tokoro.CurrentHealth);
         }
         [Test] public void Hymay_PullsAndBackstepsIntoFreeCells()
         {
             var hymay=Unit(Fast(DocumentedRoster.CreateHymay()),2,7,BoardSide.Blue,2); var enemy=Enemy(2,4); Begin(hymay,enemy); hymay.AddEnergy(100); simulation.Step(1.3f);
-            Assert.AreEqual(new Vector2Int(2,6),enemy.CurrentCell.Coordinates); Assert.AreEqual(new Vector2Int(2,8),hymay.CurrentCell.Coordinates);
+            Assert.AreEqual(new Vector2Int(2,6),enemy.CurrentCell.Coordinates); Assert.AreEqual(new Vector2Int(2,9),hymay.CurrentCell.Coordinates);
         }
-        [Test] public void DocumentedMonster_OnlyOneUpgradePerMatchAndNeverChargedTwice()
+        [Test] public void DocumentedMonster_OnlySelectedEffectEntersCombatAndRepeatPurchaseDoesNotCharge()
         {
             var config=ScriptableObject.CreateInstance<MatchConfig>(); config.Units=DocumentedRoster.CreateAll(); config.RoundIncome=new[]{100};
             try
             {
                 var pouch=new PouchState(config,1,"anuik",BoardSide.Blue); pouch.BeginPreparation(1);
                 Assert.IsTrue(pouch.TryUpgradeMonster(2,out _)); int afterPurchase=pouch.Coins;
-                Assert.IsFalse(pouch.TryUpgradeMonster(0,out _)); Assert.IsFalse(pouch.TryUpgradeMonster(1,out _)); Assert.AreEqual(afterPurchase,pouch.Coins);
-                int coins=pouch.Coins; Assert.IsFalse(pouch.TryUpgradeMonster(2,out _)); Assert.AreEqual(coins,pouch.Coins); Assert.AreEqual(1,pouch.Monster.TrickCount);
-                pouch.BeginPreparation(2); Assert.IsFalse(pouch.TryUpgradeMonster(0,out _));
+                Assert.IsTrue(pouch.CanUpgradeMonster(0)); Assert.IsTrue(pouch.CanUpgradeMonster(1));
+                Assert.IsFalse(pouch.TryUpgradeMonster(2,out _)); Assert.AreEqual(afterPurchase,pouch.Coins);
+                Assert.IsTrue(pouch.TryUpgradeMonster(0,out _)); Assert.AreEqual(1,pouch.Monster.TrickCount);
+                var stats=UnitStats.FromDefinition(pouch.Monster,1);
+                Assert.IsTrue(stats.HasEffect(pouch.Monster.Definition.Tricks[0].EffectId));
+                Assert.IsFalse(stats.HasEffect(pouch.Monster.Definition.Tricks[2].EffectId));
+                pouch.EndPreparation(); Assert.IsTrue(pouch.BeginPreparation(2));
+                Assert.IsFalse(pouch.TryUpgradeMonster(2,out _)); Assert.IsTrue(pouch.CanUpgradeMonster(1));
             }
             finally { Object.DestroyImmediate(config); }
         }
 
-        [Test] public void Atori_HardHeadReducesIncomingDamageByTwentyPercent()
+        [Test] public void Baltrik_OpeningShieldReducesIncomingDamageByFiftyPercent()
         {
             var atori=Unit(DocumentedRoster.CreateAtori(),2,5,BoardSide.Blue,0); var enemy=Enemy(damage:10); Begin(atori,enemy).Step(.4f);
-            Assert.AreEqual(atori.BaseStats.MaxHealth-8,atori.CurrentHealth);
+            Assert.AreEqual(atori.BaseStats.MaxHealth-5,atori.CurrentHealth);
         }
         [Test] public void Sepora_StealthReleasesExistingTargetAndExpires()
         {
             var sepora=Unit(DocumentedRoster.CreateSepora(),2,5,BoardSide.Blue,0); var ally=Unit(DocumentedRoster.CreateBlotan(),1,7); var enemy=Enemy();
             Begin(sepora,ally,enemy); sepora.ApplyDamage(sepora.BaseStats.MaxHealth/2+1); simulation.Step(.1f); Assert.IsTrue(sepora.IsInvisible);
-            simulation.Step(2); Assert.IsFalse(sepora.IsInvisible);
+            simulation.Step(3.9f); Assert.IsTrue(sepora.IsInvisible);
+            simulation.Step(.1f); Assert.IsFalse(sepora.IsInvisible);
         }
-        [Test] public void Flo_EternalFlowerSurvivesDamageDuringFirstSecond()
+        [Test] public void Flo_ProtectedDaisySurvivesDamageDuringFirstTwoSeconds()
         {
             var flo=Unit(DocumentedRoster.CreateFlo(),2,7,BoardSide.Blue,1,2);
             var enemyDefinition=new UnitDefinition{Id="flower-attacker",MaxHealth=1000,Damage=1,AttackRange=9,AttackInterval=.2f,AttackWindup=.1f,MoveInterval=.1f,TargetPolicy=TargetPolicy.LowestHealth};
-            var enemy=Unit(enemyDefinition,2,5,BoardSide.Red); Begin(flo,enemy).Step(.6f);
+            var enemy=Unit(enemyDefinition,2,5,BoardSide.Red); Begin(flo,enemy);flo.AddEnergy(flo.BaseStats.EnergyMax);simulation.Step(.6f);
             var trace = new List<string>();
             simulation.Attacked += (source, target, _) => { if (source == enemy) trace.Add("attack " + simulation.Elapsed + " -> " + target.UnitId); };
             simulation.Impacted += (source, target, damage) => { if (source == enemy) trace.Add("hit " + simulation.Elapsed + " -> " + target.UnitId + " for " + damage); };
             enemy.ResetForCombat(); // Reacquire the new flower after its extraction completes.
             simulation.Step(.9f);
-            var flower=simulation.CombatOnlyUnits.First(); Assert.IsTrue(flower.IsAlive); Assert.AreEqual(1,flower.CurrentHealth);
-            simulation.Step(.5f); Assert.IsFalse(flower.IsAlive, "elapsed=" + simulation.Elapsed + "; " + string.Join("; ", trace));
+            var flower=simulation.CombatOnlyUnits.First(); Assert.IsTrue(flower.IsAlive); Assert.AreEqual(5,flower.CurrentHealth);
+            simulation.Step(2.5f); Assert.IsFalse(flower.IsAlive, "elapsed=" + simulation.Elapsed + "; " + string.Join("; ", trace));
         }
         [Test] public void Jazar_RadiationSlowsSubsequentAttackCycles()
         {
-            var jazar=Unit(Fast(DocumentedRoster.CreateJazar(),0),2,5,BoardSide.Blue,1);
+            var jazar=Unit(Fast(DocumentedRoster.CreateJazar(),0),2,5,BoardSide.Blue);
             var definition=new UnitDefinition{Id="rapid",MaxHealth=1000,Damage=0,AttackRange=9,AttackInterval=.4f,AttackWindup=.1f};
             var enemy=Unit(definition,2,4,BoardSide.Red); Begin(jazar,enemy); var times=new List<float>(); simulation.Attacked+=(a,b,c)=>{if(a==enemy)times.Add(simulation.Elapsed);};
-            simulation.Step(2); Assert.GreaterOrEqual(times.Count,3); Assert.GreaterOrEqual(times[2]-times[1],.79f);
+            simulation.Step(2); Assert.GreaterOrEqual(times.Count,3); Assert.That(times[2]-times[1],Is.EqualTo(.6f).Within(.01f),"50% slow adds half of the .4-second interval.");
         }
         [Test] public void Atong_OpeningImmunityBlocksStickyGum()
         {
@@ -336,33 +358,32 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
         [Test] public void Blotan_SurvivalTheftFiresExactlyOnceAtRoundEnd()
         {
             var blotan=Unit(Fast(DocumentedRoster.CreateBlotan()),2,5,BoardSide.Blue,2); var enemy=Enemy(health:1); Begin(blotan,enemy); int stolen=0;
-            simulation.CurrencyStolen+=(side,amount)=>stolen+=amount; simulation.Step(2); simulation.Step(2); Assert.AreEqual(2,stolen);
+            simulation.CurrencyStolen+=(side,amount)=>stolen+=amount; simulation.Step(2); simulation.Step(2); Assert.AreEqual(1,stolen);
         }
-        [Test] public void Trimol_OpeningBoulderPiercesSameColumnAndStuns()
+        [Test] public void TrimarOpeningBoulderPiercesSameColumnAndStunsAfterItsConfiguredPreparation()
         {
-            var trimol=Unit(DocumentedRoster.CreateTrimol(),2,8,BoardSide.Blue,0,1,2); var near=Enemy(2,6); var far=Enemy(2,1); Begin(trimol,near,far).Step(.7f);
-            Assert.Less(near.CurrentHealth,1000); Assert.Less(far.CurrentHealth,1000); Assert.IsTrue(far.IsStunned);
+            var trimol=Unit(DocumentedRoster.CreateTrimol(),2,8,BoardSide.Blue,0,1,2);var near=Enemy(2,6);var far=Enemy(2,1);
+            Begin(trimol,near,far);Until(()=>far.CurrentHealth<1000,"Prepared opening boulder must reach the far enemy.");
+            Assert.Less(near.CurrentHealth,1000);Assert.IsTrue(far.IsStunned);
         }
         [Test] public void Tokoro_ConesAreUniqueAndConsumedByExistingOccupants()
         {
-            var tokoro=Unit(Fast(DocumentedRoster.CreateTokoro()),2,5,BoardSide.Blue,1); var enemy=Enemy(); Begin(tokoro,enemy); tokoro.AddEnergy(100); simulation.Step(1f);
+            var tokoro=Unit(Fast(DocumentedRoster.CreateTokoro()),2,5,BoardSide.Blue,2); var enemy=Enemy(); Begin(tokoro,enemy); tokoro.AddEnergy(100); simulation.Step(1f);
             Assert.IsTrue(simulation.GroundEffects.Any(e=>e.Kind=="cone")); Assert.IsFalse(simulation.GroundEffects.Any(e=>e.Cell==enemy.CurrentCell));
             simulation.Step(1); var cones=simulation.GroundEffects.Where(e=>e.Kind=="cone").ToList(); Assert.AreEqual(cones.Select(c=>c.Cell).Distinct().Count(),cones.Count);
         }
-        [Test] public void Tokoro_FirstThreeSecondsRecoveryStopsAttackingAndHeals()
+        [Test] public void ToronkoThirdTrickHasNoRetiredOpeningSleepOrFreeOpeningHealing()
         {
-            var definition=DocumentedRoster.CreateTokoro(); definition.MaxHealth=1000; definition.Damage=1; definition.EnergyMax=0;
-            var tokoro=Unit(definition,2,5,BoardSide.Blue,2); var enemy=Enemy(health:10000); Begin(tokoro,enemy); int attacks=0; simulation.Attacked+=(a,b,c)=>{if(a==tokoro)attacks++;};
-            tokoro.ApplyDamage(300); Assert.IsTrue(tokoro.IsSleeping);
-            simulation.Step(1); Assert.AreEqual(0,attacks); Assert.AreEqual(760,tokoro.CurrentHealth);
-            simulation.Step(1.9f); Assert.AreEqual(0,attacks); Assert.IsTrue(tokoro.IsSleeping);
-            simulation.Step(.1f); Assert.IsFalse(tokoro.IsSleeping); Assert.AreEqual(880,tokoro.CurrentHealth);
-            simulation.Step(27); Assert.IsFalse(tokoro.IsSleeping); Assert.Greater(attacks,0);
+            var definition=DocumentedRoster.CreateTokoro();definition.MaxHealth=1000;definition.Damage=1;definition.EnergyMax=0;
+            var tokoro=Unit(definition,2,5,BoardSide.Blue,2);var enemy=Enemy(health:10000);Begin(tokoro,enemy);
+            Assert.IsFalse(tokoro.IsSleeping);tokoro.ApplyDamage(300);simulation.Step(3);
+            Assert.IsFalse(tokoro.IsSleeping);Assert.AreEqual(700,tokoro.CurrentHealth);
+            Assert.IsFalse(simulation.GroundEffects.Any(e=>e.Kind=="cone"),"Cones require an actual incoming stun.");
         }
         [Test] public void Hymay_AlreadyAdjacentTargetStillGetsBackstep()
         {
             var hymay=Unit(Fast(DocumentedRoster.CreateHymay()),2,5,BoardSide.Blue,2); var enemy=Enemy(); Begin(hymay,enemy); hymay.AddEnergy(100); simulation.Step(.6f);
-            Assert.AreEqual(new Vector2Int(2,6),hymay.CurrentCell.Coordinates); Assert.AreEqual(new Vector2Int(2,4),enemy.CurrentCell.Coordinates);
+            Assert.AreEqual(new Vector2Int(2,9),hymay.CurrentCell.Coordinates); Assert.AreEqual(new Vector2Int(2,4),enemy.CurrentCell.Coordinates);
         }
         [Test] public void CombatCurrencyNeverGoesNegativeWhenStealExceedsBalance()
         {

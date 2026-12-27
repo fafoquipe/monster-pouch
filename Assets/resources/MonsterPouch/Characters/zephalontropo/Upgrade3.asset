@@ -17,13 +17,17 @@ MonoBehaviour:
     Trigger: 0
     EveryAttacks: 0
     Id: zephalontropo-onda-de-choque
-    Name: Onda de choque
-    Description: Esfera empuja 1 casilla al objetivo principal y lo aturde 0,7 s.
+    Name: "Rompeescudos"
+    NameEs: "Rompeescudos"
+    AutoNameEs: "Rompeescudos"
+    NameEn: "Shieldbreaker"
+    AutoNameEn: "Shieldbreaker"
+    Description: "Daño contra escudos: básicos +{basicShieldPercent} %; súper +{superShieldPercent} %."
     Parameters:
-    - Key: pushCells
-      Value: 3
-    - Key: stunDuration
-      Value: 1.5
+    - Key: basicShieldPercent
+      Value: 50
+    - Key: superShieldPercent
+      Value: 100
     Area:
       Shape: 0
       SquareSize: 0

@@ -29,7 +29,7 @@ namespace MonsterPouch.Gameplay.Match
             decimal damage=unit.BaseStats.Attack, rate=(decimal)unit.BaseStats.AttackSpeed;
             if(actor!=null)
             {
-                damage=EronyaOwns(actor)?EronyaRawBasicDamage(actor):BasicDamage(actor);
+                damage=(EronyaOwns(actor)?EronyaRawBasicDamage(actor):BasicDamage(actor)) * (decimal)OffensiveFactor;
                 // QueueBasicAttack uses this shared multiplier for both rosters.
                 rate*=(decimal)AttackSpeed(actor);
             }

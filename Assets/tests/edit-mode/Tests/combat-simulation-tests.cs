@@ -290,25 +290,25 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             Assert.IsFalse(sim.Finished);
             sim.Step(0.1f);
             Assert.IsFalse(sim.Finished);
-            sim.Step(30f);
+            sim.Step(50f);
             Assert.IsTrue(sim.Finished);
             Assert.AreEqual(BoardSide.Red,sim.Winner);
-            Assert.AreEqual(40f, sim.Elapsed, 0.001f);
+            Assert.AreEqual(60f, sim.Elapsed, 0.001f);
             Assert.AreEqual(0, sim.PendingImpactCount);
         }
 
         [Test]
-        public void ActiveCombat_UsesTimeoutAbsorptionAtFortySeconds()
+        public void ActiveCombat_UsesTimeoutAbsorptionAtSixtySeconds()
         {
             var blue = Unit("blue", BoardSide.Blue, 2, 4, new UnitStats(10000, 1));
             var red = Unit("red", BoardSide.Red, 3, 4, new UnitStats(10000, 1));
             var sim = new CombatSimulation(board);
             sim.Begin(new[] { blue, red });
-            sim.Step(40f);
+            sim.Step(60f);
             Assert.IsTrue(sim.Finished);
             Assert.AreEqual(BoardSide.Red,sim.Winner);
             Assert.NotNull(sim.TimeoutResult);
-            Assert.AreEqual(40f, sim.Elapsed, 0.001f);
+            Assert.AreEqual(60f, sim.Elapsed, 0.001f);
             Assert.Less(blue.CurrentHealth, 10000);
         }
 
@@ -348,7 +348,7 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
         }
 
         [Test]
-        public void ConfiguredRangeAndLowestHealthPolicy_AffectSelection()
+        public void ConfiguredRangeKeepsProximityAheadOfLowestHealthPolicy()
         {
             var actor = Unit("actor", BoardSide.Blue, 2, 4,
                 new UnitStats(100, 3, 3, targetPolicy: TargetPolicy.LowestHealth));
@@ -356,7 +356,7 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             var injured = Unit("injured", BoardSide.Red, 4, 1, new UnitStats(100, 1), false);
             injured.ApplyDamage(50);
             CombatTargetSelection choice = CombatTargetSelector.SelectTarget(board, actor, new[] { near, injured });
-            Assert.AreSame(injured, choice.Target);
+            Assert.AreSame(near, choice.Target);
             Assert.AreEqual(CombatTargetSelectionStatus.ReadyToAttack, choice.Status);
             Assert.AreSame(actor.CurrentCell, choice.AttackCell);
         }

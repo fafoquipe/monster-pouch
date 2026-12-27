@@ -2,6 +2,8 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using MonsterPouch.Gameplay.Board;
+using MonsterPouch.Gameplay.Match;
+using MonsterPouch.Gameplay.Presentation;
 using MonsterPouch.Gameplay.Units;
 using UnityEngine;
 using UnityEngine.UI;
@@ -14,9 +16,107 @@ namespace MonsterPouch.Local
         Material areaMaterial;
         public int ActiveAreaCount => areaFloors.Count;
 
+        sealed class PersistentGroundVisual
+        {
+            public GameObject Root;
+            public SpriteRenderer Fire, Roots;
+            public Vector2 Size;
+            public float Age, Phase;
+        }
+        readonly Dictionary<string,PersistentGroundVisual> persistentGround = new Dictionary<string,PersistentGroundVisual>();
+
+        bool RefreshPersistentGround(string key,CombatSimulation.CombatGroundEffect effect)
+        {
+            if(effect.Kind!="burn"&&effect.Kind!="veldor-roots")return false;
+            if(!persistentGround.ContainsKey(key))
+            {
+                var visual=CreatePersistentGroundVisual(effect.Kind,match.Mapper.GetWorldPosition(effect.Cell),match.Mapper.CellSize);
+                visual.Phase=Mathf.Repeat(effect.Cell.X*.37f+effect.Cell.Y*.23f,1.6f);
+                persistentGround[key]=visual;
+            }
+            return true;
+        }
+
+        PersistentGroundVisual CreatePersistentGroundVisual(string kind,Vector3 position,Vector2 cellSize)
+        {
+            var visual=new PersistentGroundVisual{Root=new GameObject("ground-"+kind),Size=new Vector2(Mathf.Abs(cellSize.x),Mathf.Abs(cellSize.y))};
+            visual.Root.transform.SetParent(transform,false);visual.Root.transform.position=position;
+            if(areaMaterial==null)areaMaterial=Resources.Load<Material>("MonsterPouch/UnitSpriteMaterial");
+            if(kind=="burn")
+            {
+                visual.Fire=visual.Root.AddComponent<SpriteRenderer>();visual.Fire.sharedMaterial=areaMaterial;
+                visual.Fire.sortingOrder=23;visual.Fire.sprite=SharedCombatSequence.Frame("burnfloor",0,1.6f,true);
+                SizeGroundFire(visual);
+            }
+            else
+            {
+                // Ground art follows the tile footprint, never the upright-character correction.
+                visual.Roots=visual.Root.AddComponent<SpriteRenderer>();
+                visual.Roots.sharedMaterial=areaMaterial;visual.Roots.sortingOrder=23;
+                visual.Roots.sprite=Resources.Load<Sprite>("MonsterPouch/CombatEffects/Veldor/roots-toy-v1");
+                SizeGroundRoots(visual);
+            }
+            return visual;
+        }
+
+        static void SizeGroundRoots(PersistentGroundVisual visual)
+        {
+            if(visual.Roots.sprite==null)return;
+            var bounds=visual.Roots.sprite.bounds.size;
+            // Grow once into place, then remain still. No overshoot beyond the owning cell.
+            float growth=Mathf.SmoothStep(0,1,Mathf.Clamp01(visual.Age/.22f));
+            float spread=Mathf.Lerp(.28f,1,growth);
+            visual.Root.transform.localScale=new Vector3(
+                visual.Size.x*.88f*spread/Mathf.Max(.01f,bounds.x),
+                visual.Size.y*.84f*spread/Mathf.Max(.01f,bounds.y),1);
+            visual.Roots.color=new Color(1,1,1,Mathf.Lerp(.35f,1,growth));
+        }
+
+        static void SizeGroundFire(PersistentGroundVisual visual)
+        {
+            if(visual.Fire.sprite==null)return;
+            var bounds=visual.Fire.sprite.bounds.size;
+            visual.Root.transform.localScale=new Vector3(visual.Size.x*.94f/Mathf.Max(.01f,bounds.x),visual.Size.y*.88f/Mathf.Max(.01f,bounds.y),1);
+        }
+        void AnimatePersistentGround()
+        {
+            foreach(var visual in persistentGround.Values)
+            {
+                visual.Age+=EffectDelta;
+                if(visual.Roots!=null)SizeGroundRoots(visual);
+                if(visual.Fire!=null)
+                {
+                    visual.Fire.sprite=SharedCombatSequence.Frame("burnfloor",visual.Age+visual.Phase,1.6f,true);
+                    SizeGroundFire(visual);
+                }
+            }
+        }
+        void PrunePersistentGround()
+        {
+            expiredGround.Clear();
+            foreach(var pair in persistentGround)if(!wantedGround.Contains(pair.Key))
+            {if(pair.Value.Root!=null)Destroy(pair.Value.Root);expiredGround.Add(pair.Key);}
+            foreach(var key in expiredGround)persistentGround.Remove(key);
+            expiredGround.Clear();
+        }
+        void ClearPersistentGround()
+        {
+            foreach(var visual in persistentGround.Values)if(visual.Root!=null)Destroy(visual.Root);
+            persistentGround.Clear();
+        }
+
         void AreaEffect(BattleUnit source, string kind, BoardCell[] cells)
         {
             if(!isActiveAndEnabled || layer == null || cells == null || cells.Length == 0)return;
+            // These are settled footprints, so preserve the projectile's material.
+            if(kind=="edited-area:canonero-del-orvek-bomba-de-crater"||kind=="edited-area:canonero-del-orvek-horno-abierto")
+            { if(TryVolkanarArea(source,"canonero-del-orvek-bomba-de-crater",cells))return; }
+            if(kind=="edited-area:drayven-mar-obediente")
+            { if(TryAquarionAreaEffect(source,"drayven-marea-del-norte",cells))return; }
+            if(kind=="edited-area:drayven-marea-del-norte")return; // Selection at release, not arrival.
+            if(kind=="edited-area:kazuru-rising-rings")
+            { StartCoroutine(RisingKazuruRings(cells)); return; }
+            if(kind=="edited-area:korran-bastion-imperial"&&GeotharArea(source,kind,cells))return;
             if (kind.StartsWith("edited-area:",System.StringComparison.Ordinal))
             { StartCoroutine(ShowArea(source,kind,cells)); return; }
             if (TryVolkanarArea(source, kind, cells)) return;
@@ -34,7 +134,8 @@ namespace MonsterPouch.Local
             }
             if(kind=="stein-lightning"&&source!=null)
             {
-                foreach(var cell in cells)StartCoroutine(InstantRay(source.transform.position+Vector3.up*.65f,match.Mapper.GetWorldPosition(cell)+Vector3.up*.5f,true,ContactCells(source,true)));
+                // The settled stein-super impact now supplies the exact actor, including lethal hits.
+                // Do not infer a new target from this legacy cell-only notification.
                 return;
             }
             if(kind=="jazar-front-row")
@@ -131,8 +232,8 @@ namespace MonsterPouch.Local
         IEnumerator ShowArea(BattleUnit source,string kind,BoardCell[] cells)
         {
             var simulation=match.Simulation;
-            bool fire=kind.StartsWith("gochan"), taunt=kind=="bugaloo-taunt", revival=kind=="anuik-revive-impact";
-            Color color=kind=="pokrak-bubbles"?new Color(.7f,.61f,.44f):kind=="rosie-heal"?new Color(.35f,1,.57f):taunt?new Color(1,.12f,.12f):revival?new Color(1,.42f,.63f):
+            bool fire=source?.BaseStats.DefinitionId=="gochan"||kind.StartsWith("gochan"), taunt=kind=="bugaloo-taunt", revival=kind=="anuik-revive-impact";
+            Color color=(kind=="edited-area:jazzy-toxic-barrel"||kind=="edited-area:jazzy-wide-barrels")?new Color(.42f,1,.035f):kind=="pokrak-bubbles"?new Color(.7f,.61f,.44f):(kind=="rosie-heal"||kind=="floru-daisy-bloom")?new Color(.35f,1,.57f):taunt?new Color(1,.12f,.12f):revival?new Color(1,.42f,.63f):
                 kind.StartsWith("jazar")?new Color(.6f,1,.12f):Ember;
             float duration=taunt?1f:fire?.27f:revival?.8f:.45f;
             var floorRoot=new GameObject("area-floor-"+kind);
@@ -162,11 +263,11 @@ namespace MonsterPouch.Local
                     for(int i=0;i<3;i++)
                     {
                         var flame=Box("area-fire",uiRoot,new Vector2(12,20),Ember);
-                        flame.sprite=PixelSprite("dash-flame");
+                        flame.sprite=SmoothAttackFxRuntime.Sprite("popow","dashFlame");
                         flame.rectTransform.anchoredPosition=Round(Point(position)+new Vector2((i-1)*12,-4+i%2*6));
                         flames.Add(flame);fireOrigins.Add(Point(position)+Vector2.right*(i-1)*fireCell*.09f);
                         var core=Box("area-fire-core",flame.transform,new Vector2(6,12),Flame);
-                        core.sprite=flame.sprite;cores.Add(core);
+                        core.sprite=SmoothAttackFxRuntime.Sprite("popow","dashCore");cores.Add(core);
                     }
                 }
             }
@@ -177,12 +278,13 @@ namespace MonsterPouch.Local
             {
                 for(int i=0;i<16;i++)
                     burst.Add(Box(revival?"revive-explosion-wave":"taunt-wave",uiRoot,new Vector2(8,4),color));
+                foreach(var image in burst)image.sprite=SmoothAttackFxRuntime.Sprite(source?.BaseStats.DefinitionId??"anuik","impact");
             }
             var hearts=new List<Image>();
             if(revival)for(int i=0;i<8;i++)
             {
                 var heart=Box("revive-explosion-heart",uiRoot,Vector2.one*14,Color.white);
-                heart.sprite=PixelSprite("heart");hearts.Add(heart);
+                heart.sprite=SmoothAttackFxRuntime.Sprite("anuik");hearts.Add(heart);
             }
             float elapsed=0;
             while(elapsed<duration && floorRoot!=null && match.Simulation==simulation &&

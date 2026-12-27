@@ -1,0 +1,19 @@
+[
+ {"label":"null","json":"null","bodyHex":"6e"},
+ {"label":"true","json":"true","bodyHex":"74"},
+ {"label":"false","json":"false","bodyHex":"66"},
+ {"label":"zero-int","json":"0","bodyHex":"640000000000000000"},
+ {"label":"zero-double","json":"0.0","bodyHex":"640000000000000000"},
+ {"label":"negative-zero","json":"-0.0","bodyHex":"640000000000000000"},
+ {"label":"one-int","json":"1","bodyHex":"643ff0000000000000"},
+ {"label":"one-double","json":"1.0","bodyHex":"643ff0000000000000"},
+ {"label":"fraction","json":"0.1","bodyHex":"643fb999999999999a"},
+ {"label":"small-exponent","json":"1e-7","bodyHex":"643e7ad7f29abcaf48"},
+ {"label":"tiny-exponent","json":"1e-300","bodyHex":"6401a56e1fc2f8f359"},
+ {"label":"unicode-units","json":"\"Aé😀\\ud800X\\udc00\"","bodyHex":"7300000007004100e9d83dde00d8000058dc00"},
+ {"label":"ordered-array","json":"[1,\"1\",true,null]","bodyHex":"6100000004643ff000000000000073000000010031746e"},
+ {"label":"keys-first","json":"{\"z\":true,\"a\":null}","bodyHex":"6f00000002730000000100616e7300000001007a74"},
+ {"label":"keys-permuted","json":"{\"a\":null,\"z\":true}","bodyHex":"6f00000002730000000100616e7300000001007a74"},
+ {"label":"numeric-keys","json":"{\"2\":false,\"10\":true}","bodyHex":"6f00000002730000000200310030747300000001003266"},
+ {"label":"utf16-keys","json":"{\"\":null,\"😀\":true}","bodyHex":"6f000000027300000002d83dde00747300000001e0006e"}
+]

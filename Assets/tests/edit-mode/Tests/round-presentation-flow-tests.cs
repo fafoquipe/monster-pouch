@@ -21,6 +21,7 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             var mapper = root.AddComponent<BoardWorldMapper>();
             mapper.Configure(board, root.transform, Vector2.one, Vector2.zero);
             match = root.AddComponent<MatchController>(); match.Configure(config, board, mapper);
+            match.CurrentLocalTrophies = () => 1500; // Synthetic historical catalogue includes Aireola pieces.
         }
 
         [TearDown] public void Cleanup()
@@ -88,20 +89,28 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
         [Test]
         public void TimeoutWithBothTeamsStandingWaitsForBannerThenHealthThenFlags()
         {
-            StartPassiveCombat(); match.Advance(40);
+            StartPassiveCombat(); match.Advance(60);
             Assert.AreEqual(0, match.Remaining);
             Assert.IsTrue(match.UsesHealthTiebreaker);
             Assert.AreEqual(config.RoundUI.TimeoutBannerDuration, match.RoundHealthStartTime);
-            Assert.AreEqual(match.RoundHealthStartTime + config.RoundUI.HealthDuration, match.RoundCardsStartTime);
+            Assert.AreEqual(match.RoundHealthStartTime + match.RoundHealthDuration, match.RoundCardsStartTime);
             Assert.AreEqual(match.RoundCardsStartTime + config.RoundUI.PanelDuration, match.RoundStampStartTime);
             match.Advance(config.RoundUI.TransitionDuration + .01f);
             Assert.AreEqual(MatchPhase.RoundResult, match.Phase, "Timeout must not skip its extended sequence.");
             match.Advance(match.RoundTransitionDuration - match.RoundResultElapsed + .01f);
             Assert.AreEqual(MatchPhase.Preparation, match.Phase);
             Assert.IsFalse(match.UsesHealthTiebreaker);
+            Assert.AreEqual(2, match.Round);
+            Assert.AreEqual(40f, match.Remaining, .001f, "Preparation keeps its existing forty-second budget.");
+            match.Ready();
+            Assert.AreEqual(MatchPhase.Combat, match.Phase);
+            Assert.AreEqual(60f, match.Remaining, .001f);
+            Assert.AreEqual(0f, match.Simulation.Elapsed);
+            Assert.AreEqual(60f, match.Simulation.TimeUntilTimeout, .001f);
+            Assert.IsFalse(match.Simulation.Frenzy.IsActive);
         }
 
-        [TestCase(.1f)] [TestCase(40f)]
+        [TestCase(.1f)] [TestCase(59.9f)] [TestCase(60f)]
         public void EliminationEvenOnTheLastTickSkipsTimeoutAndHealth(float endTime)
         {
             StartPassiveCombat(); match.Advance(endTime - .1f);

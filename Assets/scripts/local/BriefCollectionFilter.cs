@@ -21,6 +21,9 @@ namespace MonsterPouch.Local
             foreach (var world in worlds)
                 foreach (string id in world.CharacterIds)
                     if (!result.ContainsKey(id)) result.Add(id, world.Id);
+#if !ERONYA_BOT_BETA
+            result["miko"]="naturalis";
+#endif
             return result;
         }
 

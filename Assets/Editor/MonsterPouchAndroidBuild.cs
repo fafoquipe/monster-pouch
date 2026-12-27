@@ -15,6 +15,7 @@ using UnityEngine;
 [InitializeOnLoad]
 public static class MonsterPouchAndroidBuild
 {
+    public const string BotBetaTitle="Monsters of Eronya Beta";
     const string PendingKey="MonsterPouch.AndroidBuild.Pending";
     const string PhaseKey="MonsterPouch.AndroidBuild.Phase";
     const string TargetKey="MonsterPouch.AndroidBuild.OriginalTarget";
@@ -27,9 +28,18 @@ public static class MonsterPouchAndroidBuild
     {
         public string outputDirectory;
         public string applicationIdentifier;
-        public string architectures="Auto";
+        public string architectures="ARM64";
         public bool development=true;
         public bool unlockAllContent;
+        public bool showCompletionDialog=true;
+        // Legacy remains the default for all existing menus/bridge/batch callers.
+        public string channel="Legacy",format="APK",expectedApplicationIdentifier,versionName;
+        public int versionCode,lastPublishedVersionCode=-1;
+        public bool uploadKeyConfigured;
+        public bool useStoredUploadKey;
+        public bool botBeta;
+        public bool internalPlayTest;
+        public bool playAssetDelivery; // Explicit Play AAB opt-in; never creates an OBB for APK channels.
     }
     [Serializable] public sealed class Result
     {
@@ -40,20 +50,21 @@ public static class MonsterPouchAndroidBuild
         public bool unlockAllContent;
         public string savedLocalTime,timeZone;
         public long bytes;
+        public long maximumBytes=MonsterPouchAndroidBuildBudget.MaximumBytes;
+        public bool withinSizeBudget;
         public double seconds;
         public string[] warnings;
+        public string channel,format,artifactPath,aabPath,versionName;
+        public int versionCode,lastPublishedVersionCode;
+        public int targetSdk,minSdk;
+        public bool botBeta;
+        public bool internalPlayTest;
+        public string productName;
+        public string signingCompatibility="Not verified against an earlier APK certificate";
+        public bool playAssetDelivery;
     }
 
     static MonsterPouchAndroidBuild(){EditorApplication.update+=ContinueEditorBuild;}
-
-    [MenuItem("Monster Pouch/Build/Android APK")]
-    public static void BuildReleaseFromMenu()=>RequestFromJson("{\"development\":false}");
-
-    [MenuItem("Monster Pouch/Build/Android APK",true)]
-    static bool CanBuildRelease()=>CanBuild();
-
-    [MenuItem("Monster Pouch/Build/Android APK (desarrollo)")]
-    public static void BuildFromMenu()=>RequestFromJson("{}");
 
     [MenuItem(MonsterPouchAndroidDeveloperVariant.MenuPath)]
     public static void BuildDeveloperFromMenu()=>RequestFromJson("{\"development\":true,\"unlockAllContent\":true}");
@@ -61,7 +72,6 @@ public static class MonsterPouchAndroidBuild
     [MenuItem(MonsterPouchAndroidDeveloperVariant.MenuPath,true)]
     static bool CanBuildDeveloper()=>CanBuild();
 
-    [MenuItem("Monster Pouch/Build/Android APK (desarrollo)",true)]
     static bool CanBuild()=>!EditorApplication.isPlayingOrWillChangePlaymode&&!EditorApplication.isCompiling&&!EditorApplication.isUpdating&&!TestsRunning&&
         !BuildPipeline.isBuildingPlayer&&string.IsNullOrEmpty(SessionState.GetString(PendingKey,""));
 
@@ -70,10 +80,41 @@ public static class MonsterPouchAndroidBuild
 
     // Callable through MonsterPouchLocalBridge without opening a second editor.
     public static string RequestFromJson(string json)
+        =>QueueRequest(JsonUtility.FromJson<Request>(string.IsNullOrEmpty(json)?"{}":json));
+
+    public static string UseArm64Default()
+    {
+        EnsureIdle();
+        if(!string.IsNullOrEmpty(SessionState.GetString(PendingKey,"")))
+            throw new InvalidOperationException("Ya hay una compilación Android pendiente.");
+        PlayerSettings.Android.targetArchitectures=AndroidArchitecture.ARM64;
+        AssetDatabase.SaveAssets();
+        return "Android default saved: ARM64.";
+    }
+
+    public static string RequestBetaFromJson(string json)=>RequestChannel(json,"Beta","APK",false);
+    public static string RequestPlayFromJson(string json)=>RequestChannel(json,"Play","AAB",false);
+    public static string RequestDevUpgradeFromJson(string json)=>RequestChannel(json,"DevUpgrade","APK",true);
+    public static string PreviewRecipeFromJson(string json)
+    {
+        var request=Normalize(JsonUtility.FromJson<Request>(string.IsNullOrEmpty(json)?"{}":json));
+        ValidateSigningAndDefines(request);
+        return JsonUtility.ToJson(request,true); // No queue, directory creation, settings mutation or build.
+    }
+
+    static string RequestChannel(string json,string channel,string format,bool development)
+    {
+        var request=new Request {channel=channel,format=format,development=development,unlockAllContent=development,architectures="ARM64"};
+        if(!string.IsNullOrEmpty(json))JsonUtility.FromJsonOverwrite(json,request);
+        if(request.channel!=channel||request.format!=format)throw new ArgumentException("El entrypoint no permite cambiar su canal/formato.");
+        return QueueRequest(request);
+    }
+    static string QueueRequest(Request input)
     {
         EnsureIdle();
         if(!string.IsNullOrEmpty(SessionState.GetString(PendingKey,"")))throw new InvalidOperationException("Ya hay una compilación Android pendiente.");
-        var request=Normalize(JsonUtility.FromJson<Request>(string.IsNullOrEmpty(json)?"{}":json));
+        var request=Normalize(input);
+        ValidateSigningAndDefines(request);
         ValidateModule();
         Directory.CreateDirectory(request.outputDirectory);
         SessionState.SetInt(TargetKey,(int)EditorUserBuildSettings.activeBuildTarget);
@@ -131,7 +172,7 @@ public static class MonsterPouchAndroidBuild
                 SessionState.SetFloat(ReadyKey,(float)EditorApplication.timeSinceStartup+2);
                 if(original!=BuildTarget.Android&&
                     !EditorUserBuildSettings.SwitchActiveBuildTargetAsync(BuildPipeline.GetBuildTargetGroup(original),original))
-                    throw new InvalidOperationException("El APK terminó, pero Unity no pudo restaurar la plataforma "+original+".");
+                    throw new InvalidOperationException("El build Android terminó, pero Unity no pudo restaurar la plataforma "+original+".");
                 return;
             }
             if(phase=="restore"&&EditorUserBuildSettings.activeBuildTarget==original)
@@ -162,20 +203,25 @@ public static class MonsterPouchAndroidBuild
     static Result RunBuild(Request request)
     {
         var result=NewResult();result.applicationIdentifier=request.applicationIdentifier;result.development=request.development;
-        result.unlockAllContent=request.unlockAllContent;
+        result.channel=request.channel;result.format=request.format;result.lastPublishedVersionCode=request.lastPublishedVersionCode;
+        result.unlockAllContent=request.unlockAllContent;result.botBeta=request.botBeta;result.internalPlayTest=request.internalPlayTest;
         if(request.unlockAllContent)result.timeZone=MonsterPouchAndroidDeveloperVariant.TimeZone;
-        result.apkPath=Path.Combine(request.outputDirectory,"MonsterPouch_"+DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss")+".apk");
+        bool bundle=request.format=="AAB";
+        result.artifactPath=Path.Combine(request.outputDirectory,(request.unlockAllContent?"MoE dev_":"Monsters of Eronya_")+DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss")+(bundle?".aab":".apk"));
+        if(bundle)result.aabPath=result.artifactPath;else result.apkPath=result.artifactPath;
         Directory.CreateDirectory(request.outputDirectory);
         var log=new StringBuilder();
         Application.LogCallback capture=(message,stack,type)=>{log.AppendLine("["+type+"] "+message);if(type==LogType.Exception||type==LogType.Error)log.AppendLine(stack);};
         Application.logMessageReceived+=capture;
-        SettingsSnapshot saved=null; IDisposable developerIcon=null;
+        SettingsSnapshot saved=null; IDisposable developerIcon=null, uploadSigning=null;
         string previousJavaOptions=Environment.GetEnvironmentVariable("JAVA_TOOL_OPTIONS");
         try
         {
+            if(request.useStoredUploadKey) uploadSigning=MonsterPouchReleaseSigning.UseConfiguredUploadKey();
             // Recheck after a platform reload, before Unity can write an APK.
-            if(File.Exists(result.apkPath)||Directory.GetFiles(request.outputDirectory,"*.apk").Length>0)
-                throw new IOException("La carpeta ya contiene un APK; se conserva el resultado existente.");
+            ValidateRecipe(request);ValidateSigningAndDefines(request);
+            if(File.Exists(result.artifactPath)||HasArtifact(request.outputDirectory))
+                throw new IOException("La carpeta ya contiene un APK/AAB; se conserva el resultado existente.");
             ValidateModule();ValidateTools(result);
             if(Application.platform==RuntimePlatform.WindowsEditor)
             {
@@ -191,33 +237,65 @@ public static class MonsterPouchAndroidBuild
             var architectures=SelectArchitectures(request.architectures);
             result.architectures=architectures.ToString();
             PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android,request.applicationIdentifier);
-            if(request.unlockAllContent)PlayerSettings.productName=saved.ProductName+" DEV";
+            if(request.versionCode>0)PlayerSettings.Android.bundleVersionCode=request.versionCode;
+            if(!string.IsNullOrWhiteSpace(request.versionName))PlayerSettings.bundleVersion=request.versionName;
+            result.versionCode=PlayerSettings.Android.bundleVersionCode;result.versionName=PlayerSettings.bundleVersion;
+            if(request.unlockAllContent)PlayerSettings.productName="MoE dev";
             PlayerSettings.SetScriptingBackend(NamedBuildTarget.Android,ScriptingImplementation.IL2CPP);
             PlayerSettings.Android.targetArchitectures=architectures;
+            if(request.channel=="Play"||request.channel=="Beta")
+            {
+                // Freeze the tested release target instead of inheriting the highest installed SDK.
+                PlayerSettings.Android.targetSdkVersion=(AndroidSdkVersions)36;
+                PlayerSettings.productName=request.botBeta?BotBetaTitle:"Monsters of Eronya";
+            }
+            result.targetSdk=(int)PlayerSettings.Android.targetSdkVersion;
+            result.minSdk=(int)PlayerSettings.Android.minSdkVersion;
+            result.productName=PlayerSettings.productName;
             PlayerSettings.defaultInterfaceOrientation=UIOrientation.Portrait;
             PlayerSettings.allowedAutorotateToPortrait=true;PlayerSettings.allowedAutorotateToPortraitUpsideDown=false;
             PlayerSettings.allowedAutorotateToLandscapeLeft=false;PlayerSettings.allowedAutorotateToLandscapeRight=false;
-            if(request.unlockAllContent)PlayerSettings.Android.useCustomKeystore=false;
-            result.signing=PlayerSettings.Android.useCustomKeystore?"Configured custom keystore":"Android debug key";
+            if(request.unlockAllContent || (request.botBeta && request.channel=="Beta"))PlayerSettings.Android.useCustomKeystore=false;
+            result.signing=request.channel=="Play"?"Configured upload key; Play app-signing certificate not inspected":
+                PlayerSettings.Android.useCustomKeystore?"Configured custom keystore":"Android debug key";
             PlayerSettings.Android.buildApkPerCpuArchitecture=false;
-            EditorUserBuildSettings.buildAppBundle=false;EditorUserBuildSettings.exportAsGoogleAndroidProject=false;
-            var report=BuildPipeline.BuildPlayer(MonsterPouchAndroidDeveloperVariant.Options(
-                Scene,result.apkPath,request.development,request.unlockAllContent));
+            EditorUserBuildSettings.buildAppBundle=bundle;EditorUserBuildSettings.exportAsGoogleAndroidProject=false;
+            if(request.channel!="Legacy")PlayerSettings.Android.splitApplicationBinary=request.playAssetDelivery;
+            result.playAssetDelivery=bundle&&PlayerSettings.Android.splitApplicationBinary;
+            if(request.channel!="Legacy")
+            {
+                EditorUserBuildSettings.development=request.development;
+                EditorUserBuildSettings.allowDebugging=false;EditorUserBuildSettings.connectProfiler=false;
+            }
+            var options=MonsterPouchAndroidDeveloperVariant.Options(
+                Scene,result.artifactPath,request.development,request.unlockAllContent);
+            if(request.internalPlayTest)
+                options.extraScriptingDefines=(options.extraScriptingDefines??Array.Empty<string>()).Concat(new[]{"ERONYA_INTERNAL_PLAY"}).ToArray();
+            if(request.botBeta)
+                options.extraScriptingDefines=(options.extraScriptingDefines??Array.Empty<string>()).Concat(
+                    request.channel=="Play" ? new[]{"ERONYA_BOT_BETA","ERONYA_BOT_BETA_STORE"} : new[]{"ERONYA_BOT_BETA"}).ToArray();
+            BuildReport report;
+            SessionState.SetBool("Eronya.Build.BotBeta",request.botBeta);
+            try { report=BuildPipeline.BuildPlayer(options); }
+            finally { SessionState.EraseBool("Eronya.Build.BotBeta"); }
             result.seconds=report.summary.totalTime.TotalSeconds;
+            MonsterPouchAndroidBuildBudget.WriteReport(report,request.outputDirectory);
             result.warnings=report.steps.SelectMany(s=>s.messages).Where(m=>m.type==LogType.Warning).Select(m=>m.content).Distinct().ToArray();
-            if(report.summary.result!=BuildResult.Succeeded||!File.Exists(result.apkPath))
+            if(report.summary.result!=BuildResult.Succeeded||!File.Exists(result.artifactPath))
                 throw new InvalidOperationException("Unity: "+report.summary.result+"; errores="+report.summary.totalErrors+". Consulta build.log.");
-            result.bytes=new FileInfo(result.apkPath).Length;
-            if(result.bytes==0)throw new InvalidDataException("Unity produjo un APK vacío.");
+            result.bytes=new FileInfo(result.artifactPath).Length;
+            MonsterPouchAndroidBuildBudget.Validate(result.bytes);
+            result.withinSizeBudget=true;
             if(request.unlockAllContent)
             {
                 // Stamp the actual save time, after compilation, not the time the button was clicked.
                 result.savedLocalTime=MonsterPouchAndroidDeveloperVariant.Timestamp(DateTimeOffset.UtcNow);
-                string savedApk=Path.Combine(request.outputDirectory,"MonsterPouch_DEV_"+result.savedLocalTime+".apk");
-                File.Move(result.apkPath,savedApk); // Never overwrite an existing file.
-                result.apkPath=savedApk;
+                string savedApk=Path.Combine(request.outputDirectory,"MoE dev_"+result.savedLocalTime+".apk");
+                File.Move(result.artifactPath,savedApk); // Never overwrite an existing file.
+                result.artifactPath=savedApk;
+                result.apkPath=result.artifactPath;
             }
-            using(var hash=SHA256.Create())using(var file=File.OpenRead(result.apkPath))
+            using(var hash=SHA256.Create())using(var file=File.OpenRead(result.artifactPath))
                 result.sha256=BitConverter.ToString(hash.ComputeHash(file)).Replace("-","").ToLowerInvariant();
             result.status="Succeeded";
         }
@@ -225,7 +303,7 @@ public static class MonsterPouchAndroidBuild
         finally
         {
             Environment.SetEnvironmentVariable("JAVA_TOOL_OPTIONS",previousJavaOptions);
-            try{try{developerIcon?.Dispose();}finally{if(saved!=null)saved.Restore();}result.settingsRestored=true;}
+            try{try{developerIcon?.Dispose();}finally{try{if(saved!=null)saved.Restore();}finally{uploadSigning?.Dispose();}}result.settingsRestored=true;}
             catch(Exception ex){result.status="Failed";result.error+="\nRestauración de ajustes: "+ex;}
             Application.logMessageReceived-=capture;
             // Unity may remove the target directory while cleaning a failed
@@ -251,13 +329,90 @@ public static class MonsterPouchAndroidBuild
         }
         if(!Regex.IsMatch(request.applicationIdentifier,@"^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$"))
             throw new ArgumentException("Identificador Android inválido: "+request.applicationIdentifier);
-        if(string.IsNullOrEmpty(request.architectures))request.architectures="Auto";
+        if(string.IsNullOrEmpty(request.architectures))request.architectures="ARM64";
+        ValidateRecipe(request);
         if(string.IsNullOrEmpty(request.outputDirectory))request.outputDirectory=Path.Combine(Root,"Builds","Android",DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss"));
         request.outputDirectory=Path.GetFullPath(request.outputDirectory);
-        if(File.Exists(Path.Combine(request.outputDirectory,"build-report.json"))||Directory.Exists(request.outputDirectory)&&Directory.GetFiles(request.outputDirectory,"*.apk").Length>0)
+        if(File.Exists(Path.Combine(request.outputDirectory,"build-report.json"))||HasArtifact(request.outputDirectory))
             throw new IOException("La carpeta ya contiene un resultado; elige una carpeta nueva para conservarlo.");
         return request;
     }
+
+    // Pure validation: can be tested without queueing a build, reading keys or opening Unity.
+    public static void ValidateRecipe(Request request)
+    {
+        if(request==null)throw new ArgumentNullException(nameof(request));
+        if(request.internalPlayTest && (request.botBeta || request.channel!="Play" || request.applicationIdentifier!="monsters_of_eronya.moe" ||
+            request.format!="AAB" || !request.useStoredUploadKey || !request.playAssetDelivery || request.development || request.unlockAllContent))
+            throw new ArgumentException("La prueba interna requiere el AAB firmado del juego principal sin opciones de desarrollo.");
+        if(!request.botBeta && request.applicationIdentifier=="monsters_of_eronya.moe.botbeta")
+            throw new ArgumentException("El paquete de bots requiere su variante aislada.");
+        if(request.botBeta && !(request.architectures=="ARM64" &&
+            ((request.channel=="Beta" && request.applicationIdentifier=="monsters_of_eronya.moe.botbeta" && !request.useStoredUploadKey) ||
+             (request.channel=="Play" && request.applicationIdentifier=="monsters_of_eronya.moe.botbeta" && request.useStoredUploadKey && request.playAssetDelivery))))
+            throw new ArgumentException("La beta de bots requiere el APK aislado o el paquete firmado de Play con entrega de recursos.");
+        if(request.playAssetDelivery&&(request.channel!="Play"||request.format!="AAB"))
+            throw new ArgumentException("Los paquetes de recursos requieren el canal Play con formato AAB.");
+        if(request.useStoredUploadKey && request.channel!="Play" && request.channel!="Beta")
+            throw new ArgumentException("La firma almacenada sólo se usa para Jugadores/Beta y Play.");
+        if(request.channel=="Legacy")
+        {
+            if(request.format!="APK"||request.versionCode!=0||request.lastPublishedVersionCode>=0)
+                throw new ArgumentException("Versionado explícito y AAB requieren un canal Beta, Play o DevUpgrade.");
+            return;
+        }
+        if(request.channel!="Beta"&&request.channel!="Play"&&request.channel!="DevUpgrade")
+            throw new ArgumentException("Canales: Legacy, Beta, Play o DevUpgrade.");
+        if(string.IsNullOrWhiteSpace(request.expectedApplicationIdentifier)||request.applicationIdentifier!=request.expectedApplicationIdentifier)
+            throw new ArgumentException("La identidad Android debe coincidir exactamente con la identidad de referencia aportada para este canal.");
+        if(!Regex.IsMatch(request.applicationIdentifier,@"^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$"))
+            throw new ArgumentException("Identificador Android inválido.");
+        if(request.versionCode<=0||request.lastPublishedVersionCode<0||request.versionCode<=request.lastPublishedVersionCode)
+            throw new ArgumentException("Aporta versionCode positivo mayor que lastPublishedVersionCode (0 sólo si nunca se publicó ese canal).");
+        if(string.IsNullOrWhiteSpace(request.versionName))throw new ArgumentException("Falta versionName explícito.");
+        if(request.channel=="Play"&&request.versionCode>2100000000)throw new ArgumentException("Play admite versionCode hasta 2100000000.");
+        bool devIdentifier=request.applicationIdentifier.EndsWith(".devbuild",StringComparison.Ordinal);
+        if(request.channel=="DevUpgrade")
+        {
+            if(request.format!="APK"||!request.development||!request.unlockAllContent||!devIdentifier)
+                throw new ArgumentException("DevUpgrade requiere APK Development, identidad .devbuild y variante DEV; no es distribución Play.");
+            return;
+        }
+        if(request.development||request.unlockAllContent||devIdentifier)
+            throw new ArgumentException("Beta y Play requieren release sin desbloqueos y una identidad distinta de .devbuild.");
+        if(request.channel=="Beta"&&request.format!="APK")throw new ArgumentException("Beta produce un APK explícito.");
+        if(request.channel=="Play"&&(request.format!="AAB"||request.architectures!="ARM64"||!request.uploadKeyConfigured))
+            throw new ArgumentException("Play requiere AAB release ARM64 y confirmación de firma de subida ya configurada en Unity.");
+    }
+
+    static void ValidateSigningAndDefines(Request request)
+    {
+#if ERONYA_INTERNAL_PLAY
+        throw new InvalidOperationException("Retira el símbolo de prueba interna del editor.");
+#endif
+        if(PlayerSettings.GetScriptingDefineSymbols(NamedBuildTarget.Android).Split(';').Any(d=>d.Trim()=="ERONYA_INTERNAL_PLAY"))
+            throw new InvalidOperationException("La prueba interna se activa solo en la solicitud de compilación.");
+        // The beta adds fields to the local receipt format. Unity must compile both
+        // Editor and Player with that schema, and only during the dedicated batch job.
+#if ERONYA_BOT_BETA
+        if(!request.botBeta || !Application.isBatchMode || Environment.GetEnvironmentVariable("ERONYA_BETA_BUILD")!="1")
+            throw new InvalidOperationException("Retira el símbolo de beta antes de compilar otro canal.");
+#else
+        if(request.botBeta)throw new InvalidOperationException("La beta requiere el mismo esquema de guardado en Editor y Android.");
+#endif
+        if(PlayerSettings.GetScriptingDefineSymbols(NamedBuildTarget.Android).Split(';').Any(d=>d.Trim()=="ERONYA_BOT_BETA" || d.Trim()=="ERONYA_BOT_BETA_STORE"))
+            throw new InvalidOperationException("La beta de bots se selecciona por solicitud y nunca como ajuste global.");
+        if(request.useStoredUploadKey && !MonsterPouchReleaseSigning.HasConfiguration)
+            throw new InvalidOperationException("Falta la configuración local de la clave de subida DPAPI.");
+        if(request.channel=="Play"&&!request.useStoredUploadKey&&(!PlayerSettings.Android.useCustomKeystore||
+            string.IsNullOrWhiteSpace(PlayerSettings.Android.keystoreName)||string.IsNullOrWhiteSpace(PlayerSettings.Android.keyaliasName)))
+            throw new InvalidOperationException("Configura la clave de subida y su alias en Unity antes de solicitar Play. El constructor no crea ni lee claves o contraseñas.");
+        if((request.channel=="Play"||request.channel=="Beta")&&PlayerSettings.GetScriptingDefineSymbols(NamedBuildTarget.Android)
+            .Split(';').Any(d=>d.Trim()=="MONSTER_POUCH_ANDROID_DEVBUILD"))
+            throw new InvalidOperationException("Elimina explícitamente el define DEV global antes de un build Beta/Play.");
+    }
+    static bool HasArtifact(string directory)=>Directory.Exists(directory)&&
+        (Directory.GetFiles(directory,"*.apk").Length>0||Directory.GetFiles(directory,"*.aab").Length>0);
     static void EnsureIdle()
     {
         if(TestsRunning)throw new InvalidOperationException("Espera a que terminen las pruebas antes de compilar Android.");
@@ -302,24 +457,26 @@ public static class MonsterPouchAndroidBuild
     static void WriteResult(Request request,Result result){Directory.CreateDirectory(request.outputDirectory);File.WriteAllText(ReportPath(request),JsonUtility.ToJson(result,true),Encoding.UTF8);}
     static void Complete(Request request,Result result)
     {
+        // Reports queued by the previous editor script used apkPath only.
+        if(string.IsNullOrEmpty(result.artifactPath))result.artifactPath=result.apkPath;
         result.completedUtc=DateTime.UtcNow.ToString("O");
         if(result.status=="Succeeded")
         {
-            File.WriteAllText(Path.Combine(request.outputDirectory,"SHA256.txt"),result.sha256+"  "+Path.GetFileName(result.apkPath)+"\n",Encoding.UTF8);
-            Debug.Log("APK Android listo: "+result.apkPath);
+            File.WriteAllText(Path.Combine(request.outputDirectory,"SHA256.txt"),result.sha256+"  "+Path.GetFileName(result.artifactPath)+"\n",Encoding.UTF8);
+            Debug.Log((request.format=="AAB"?"AAB Play listo: ":"APK Android listo: ")+result.artifactPath);
             // Both normal and DEV menu builds need a visible completion result.
             // Previously the normal APK was only announced in the Console.
-            if(!Application.isBatchMode)
+            if(!Application.isBatchMode&&request.showCompletionDialog)
             {
-                string title=request.unlockAllContent?"Android Developer Build lista":"APK Android listo";
-                if(EditorUtility.DisplayDialog(title,result.apkPath,"Mostrar carpeta","Cerrar"))
-                    EditorUtility.RevealInFinder(result.apkPath);
+                string title=request.format=="AAB"?"AAB Play listo":request.unlockAllContent?"Android Developer Build lista":"APK Android listo";
+                if(EditorUtility.DisplayDialog(title,result.artifactPath,"Mostrar carpeta","Cerrar"))
+                    EditorUtility.RevealInFinder(result.artifactPath);
             }
         }
         else
         {
-            Debug.LogError("No se pudo crear el APK. Informe: "+ReportPath(request));
-            if(!Application.isBatchMode&&EditorUtility.DisplayDialog("No se pudo crear el APK",
+            Debug.LogError("No se pudo crear el APK/AAB. Informe: "+ReportPath(request));
+            if(!Application.isBatchMode&&request.showCompletionDialog&&EditorUtility.DisplayDialog("No se pudo crear el APK/AAB",
                 "Consulta el informe y build.log en:\n"+request.outputDirectory,"Mostrar carpeta","Cerrar"))
                 EditorUtility.RevealInFinder(request.outputDirectory);
         }
@@ -331,9 +488,14 @@ public static class MonsterPouchAndroidBuild
     sealed class SettingsSnapshot
     {
         public readonly string ProductName=PlayerSettings.productName;
+        readonly bool splitApplicationBinary=PlayerSettings.Android.splitApplicationBinary;
         readonly string id=PlayerSettings.GetApplicationIdentifier(NamedBuildTarget.Android);
         readonly ScriptingImplementation backend=PlayerSettings.GetScriptingBackend(NamedBuildTarget.Android);
         readonly AndroidArchitecture architectures=PlayerSettings.Android.targetArchitectures;
+        readonly string versionName=PlayerSettings.bundleVersion;
+        readonly int versionCode=PlayerSettings.Android.bundleVersionCode;
+        readonly AndroidSdkVersions targetSdk=PlayerSettings.Android.targetSdkVersion;
+        readonly bool development=EditorUserBuildSettings.development,debugging=EditorUserBuildSettings.allowDebugging,profiler=EditorUserBuildSettings.connectProfiler;
         readonly UIOrientation orientation=PlayerSettings.defaultInterfaceOrientation;
         readonly bool portrait=PlayerSettings.allowedAutorotateToPortrait,upside=PlayerSettings.allowedAutorotateToPortraitUpsideDown,
             left=PlayerSettings.allowedAutorotateToLandscapeLeft,right=PlayerSettings.allowedAutorotateToLandscapeRight,
@@ -341,13 +503,30 @@ public static class MonsterPouchAndroidBuild
             bundle=EditorUserBuildSettings.buildAppBundle,export=EditorUserBuildSettings.exportAsGoogleAndroidProject;
         public void Restore()
         {
-            PlayerSettings.productName=ProductName;
-            PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android,id);PlayerSettings.SetScriptingBackend(NamedBuildTarget.Android,backend);
-            PlayerSettings.Android.targetArchitectures=architectures;PlayerSettings.defaultInterfaceOrientation=orientation;
-            PlayerSettings.allowedAutorotateToPortrait=portrait;PlayerSettings.allowedAutorotateToPortraitUpsideDown=upside;
-            PlayerSettings.allowedAutorotateToLandscapeLeft=left;PlayerSettings.allowedAutorotateToLandscapeRight=right;
-            PlayerSettings.Android.useCustomKeystore=customKey;PlayerSettings.Android.buildApkPerCpuArchitecture=split;
-            EditorUserBuildSettings.buildAppBundle=bundle;EditorUserBuildSettings.exportAsGoogleAndroidProject=export;
+            var errors=new List<Exception>();
+            foreach(var restore in new Action[] {
+                ()=>PlayerSettings.productName=ProductName,
+                ()=>PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android,id),
+                ()=>PlayerSettings.SetScriptingBackend(NamedBuildTarget.Android,backend),
+                ()=>PlayerSettings.Android.targetArchitectures=architectures,
+                ()=>PlayerSettings.defaultInterfaceOrientation=orientation,
+                ()=>PlayerSettings.allowedAutorotateToPortrait=portrait,
+                ()=>PlayerSettings.allowedAutorotateToPortraitUpsideDown=upside,
+                ()=>PlayerSettings.allowedAutorotateToLandscapeLeft=left,
+                ()=>PlayerSettings.allowedAutorotateToLandscapeRight=right,
+                ()=>PlayerSettings.Android.useCustomKeystore=customKey,
+                ()=>PlayerSettings.Android.buildApkPerCpuArchitecture=split,
+                ()=>PlayerSettings.Android.splitApplicationBinary=splitApplicationBinary,
+                ()=>EditorUserBuildSettings.buildAppBundle=bundle,
+                ()=>EditorUserBuildSettings.exportAsGoogleAndroidProject=export,
+                ()=>PlayerSettings.bundleVersion=versionName,
+                ()=>PlayerSettings.Android.bundleVersionCode=versionCode,
+                ()=>PlayerSettings.Android.targetSdkVersion=targetSdk,
+                ()=>EditorUserBuildSettings.development=development,
+                ()=>EditorUserBuildSettings.allowDebugging=debugging,
+                ()=>EditorUserBuildSettings.connectProfiler=profiler
+            })try{restore();}catch(Exception ex){errors.Add(ex);}
+            if(errors.Count>0)throw new AggregateException("No se pudieron restaurar todos los ajustes Android.",errors);
         }
     }
 }

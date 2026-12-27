@@ -13,19 +13,24 @@ MonoBehaviour:
   m_Name: Ability
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: rosie-healing-rose
+    EffectId: rosie-healing-bloom
     Trigger: 1
     EveryAttacks: 0
     Id: rosie-healing-rose
-    Name: Rosa de Vida
-    Description: "Rosa de 3 casillas de ancho: cura el 25% de vida m\xE1xima al pasar,
-      incluida Rosie. \xDAltima fila: aliado m\xE1s cercano; otras filas: el m\xE1s
-      lejano."
+    Name: Rosa Sanadora
+    NameEs: Rosa Sanadora
+    NameEn: Healing Rose
+    AutoNameEs: Rosa Sanadora
+    AutoNameEn: Healing Rose
+    Description: "Lanza una rosa al aliado m\xE1s cercano. Cura {heal} PV a {unit}
+      y los aliados alcanzados. Anchura: {width}."
     Parameters:
-    - Key: healPercent
-      Value: 30
+    - Key: heal
+      Value: 20
     - Key: width
-      Value: 4
+      Value: 2
+    - Key: energyPerAlly
+      Value: 1
     - Key: projectileSpeed
       Value: 5
     - Key: castDuration
@@ -37,6 +42,7 @@ MonoBehaviour:
     Area:
       Shape: 0
       SquareSize: 0
+      DiamondRadius: 0
       IncludeCenter: 0
       UpWidth: 1
       UpDepth: 0
@@ -59,12 +65,15 @@ MonoBehaviour:
   - VariantId: flight
     RendererId: healing-rose
     NameEnglish: Healing rose
-    NameSpanish: Rosa curativa
-    OverrideSize: 1
-    SizePercent: 77.7
+    NameSpanish: "Rosa curativa"
+    OverrideSize: 0
+    ArcHeightInCells: 0
+    OverridePlaybackSpeed: 0
+    PlaybackSpeed: 1
+    SizePercent: 50
     LegacyPercent: -1
-    LegacyNoteEnglish: 
-    LegacyNoteSpanish: 
+    LegacyNoteEnglish: Original flight appearance is retained until custom size is enabled.
+    LegacyNoteSpanish: El vuelo conserva su aspecto original hasta activar el tamaño personalizado.
     Frames:
     - Sprite: {fileID: 21300000, guid: 7ea88fa2e1731a446b919b03e5a55088, type: 3}
       VisibleRect:

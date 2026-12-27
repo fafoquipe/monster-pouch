@@ -17,7 +17,7 @@ using Object = UnityEngine.Object;
 // Renders the actual HUD components in an isolated scene. No balance or scene asset changes.
 public static class MonsterPouchCombatHudReview
 {
-    public const string Folder = "docs/combat-hud-20261017";
+    public const string Folder = "Logs/local-validation/combat-hud-countdown-20261126";
     static Font font;
     static RectTransform Rect(Transform parent, string name, float x, float y, float w, float h)
     {
@@ -53,7 +53,7 @@ public static class MonsterPouchCombatHudReview
             var rt = (RectTransform)canvas.transform; rt.sizeDelta = new Vector2(1200, 960); rt.position = new Vector3(600, 480, 0);
             Label(rt, "MONSTER POUCH  /  ESTADOS DE COMBATE", 36, 22, 1120, 40, 29, Color.white);
             Label(rt, "Espada roja: daño  ·  Espadas azules: velocidad  ·  Aro: duración restante", 36, 67, 1120, 28, 18, new Color(.62f, .76f, .9f));
-            Sample(rt, "trimol", "TRIMOL · PASIVA PREPARADA", 36, 120, BoardSide.Blue, 3,
+            Sample(rt, "trimol", "TRIMOL · FALTA 1 ATAQUE", 36, 120, BoardSide.Blue, 3,
                 new[] { new ActiveStatus("attack-up", -1), new ActiveStatus("haste", -1) }, new[] { new PassiveProgress("trimol-boulder", 3, 4) });
             Sample(rt, "blotan", "BLOTAN · INVISIBILIDAD", 430, 120, BoardSide.Blue, 3,
                 new[] { new ActiveStatus("stealth", 4) }, Array.Empty<PassiveProgress>(), .45f);
@@ -61,12 +61,13 @@ public static class MonsterPouchCombatHudReview
                 new[] { new ActiveStatus("guard", -1) }, new[] { new PassiveProgress("popow-sweep", 1, 3) });
 
             Label(rt, "CICLO DE TRIMOL", 36, 395, 300, 30, 20, Color.white);
-            string[] captions = { "Inicio", "1 golpe", "2 golpes", "Siguiente: roca", "Nuevo ciclo" };
+            string[] captions = { "Inicio: 3", "Faltan 2", "Falta 1", "ATURDIMIENTO", "Nuevo ciclo: 3" };
             for (int i = 0; i < 5; i++)
             {
                 var display = Rect(rt, "cycle", 66 + i * 224, 455, 52, 28); display.localScale = Vector3.one * 2;
                 var statuses = display.gameObject.AddComponent<UnitStatusBadges>();
-                statuses.Present(Array.Empty<ActiveStatus>(), new[] { new PassiveProgress("trimol-boulder", i == 4 ? 0 : i, 4) }, .2f);
+                statuses.Present(Array.Empty<ActiveStatus>(), new[] { new PassiveProgress("trimol-boulder", 0, 3) }, 0);
+                statuses.Present(Array.Empty<ActiveStatus>(), new[] { new PassiveProgress("trimol-boulder", i < 3 ? i : 3, 3) }, i == 4 ? .8f : .2f);
                 Label(rt, captions[i], 36 + i * 224, 483, 210, 25, 17, new Color(.77f, .83f, .93f));
             }
             Label(rt, "ICONOS DE ESTADO · misma familia visual para todo el plantel", 36, 546, 1120, 30, 20, Color.white);

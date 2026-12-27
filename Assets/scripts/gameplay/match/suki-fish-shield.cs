@@ -19,30 +19,32 @@ namespace MonsterPouch.Gameplay.Match
             public bool Active { get; internal set; } = true;
             public bool Arrived { get; internal set; }
             internal int Due, SourceVersion, TargetVersion, Amount, ShieldTicks;
+            internal float ShieldSeconds;
         }
         readonly List<FishShieldFlight> fishFlights = new List<FishShieldFlight>();
         public event Action<FishShieldFlight> FishShieldLaunched;
 
         static bool FishRecipient(ActorClock actor) => actor?.Unit != null && actor.Unit.IsAlive &&
-            actor.Unit.isActiveAndEnabled && !actor.Unit.IsReviving && actor.Unit.CurrentCell != null;
+            actor.Unit.isActiveAndEnabled && !actor.Unit.IsReviving && !actor.Unit.IsProtectedDuringJump && actor.Unit.CurrentCell != null;
 
         void OpenFishShields(ActorClock caster)
         {
             if (!FishRecipient(caster)) return;
             caster.Unit.SetState(UnitState.Attacking);
-            ReserveAbilityMotion(caster, "suki-opening-shield");
-            AbilityUsed?.Invoke(caster.Unit, "suki-opening-shield");
+            caster.AbilityMotionUntil = Math.Max(caster.AbilityMotionUntil,tick+
+                AbilityTiming.Ticks(AbilityTiming.Hold(caster.Unit.BaseStats,"suka-opening-shield")+
+                    AbilityTiming.Recovery(caster.Unit.BaseStats,"suka-opening-shield")));
+            AbilityUsed?.Invoke(caster.Unit, "suka-opening-shield");
             LaunchFishShields(caster);
         }
 
         void LaunchFishShields(ActorClock caster)
         {
             if (!FishRecipient(caster)) return;
-            int amount = Mathf.Max(0, Mathf.RoundToInt(V(caster, "suki-fish-shield", "shield", 15) +
-                (Has(caster, "suki-extra-shield") ? V(caster, "suki-extra-shield", "shieldBonus", 10) : 0)));
-            int duration = AbilityTiming.Ticks(V(caster, "suki-fish-shield", "duration", 5));
-            int travel = Mathf.Max(1, AbilityTiming.Ticks(V(caster, "suki-fish-shield", "travelDuration", .7f)));
-            int count = Mathf.Clamp(Mathf.RoundToInt(V(caster, "suki-fish-shield", "targets", 3)), 0, actors.Count);
+            int amount = Mathf.Max(0, Mathf.RoundToInt(V(caster,"suka-absorption-shield","shield",10)));
+            int duration = EffectDurationTicks(V(caster, "suka-absorption-shield", "duration", 3));
+            int travel = Mathf.Max(1, AbilityTiming.Ticks(V(caster, "suka-absorption-shield", "travelDuration", .7f)));
+            int count = Mathf.Clamp(Mathf.RoundToInt(V(caster, "suka-absorption-shield", "targets", 3)), 0, actors.Count);
             ApplyFishShield(caster, caster.Unit, amount, duration);
             var origin = caster.Unit.CurrentCell;
             // Stable board distances and IDs give both peers exactly the same recipients.
@@ -57,7 +59,7 @@ namespace MonsterPouch.Gameplay.Match
                     Source = caster.Unit, Target = recipient.Unit, Origin = origin,
                     StartedAt = Elapsed, Duration = travel * TickDuration, Due = tick + travel,
                     SourceVersion = caster.Unit.CombatResetVersion, TargetVersion = recipient.Unit.CombatResetVersion,
-                    Amount = amount, ShieldTicks = duration
+                    Amount = amount, ShieldTicks = duration, ShieldSeconds=V(caster,"suka-absorption-shield","duration",3)
                 };
                 fishFlights.Add(flight);
                 FishShieldLaunched?.Invoke(flight);
@@ -67,6 +69,8 @@ namespace MonsterPouch.Gameplay.Match
 
         void ApplyFishShield(ActorClock recipient, BattleUnit source, int amount, int duration)
         {
+            duration = FrenzyDuration(RuleEffectId.AbsorptionShield, duration);
+            amount = Mathf.RoundToInt(amount * DefensiveFactor);
             if (!FishRecipient(recipient) || amount <= 0 || duration <= 0) return;
             recipient.Unit.RefreshFishShield(amount, source, tick + duration);
             recipient.FishShieldUntil = recipient.Unit.FishShieldExpiresAt;
@@ -86,7 +90,7 @@ namespace MonsterPouch.Gameplay.Match
                 flight.Active = false;
                 if (valid)
                 {
-                    ApplyFishShield(recipient, flight.Source, flight.Amount, flight.ShieldTicks);
+                    ApplyFishShield(recipient, flight.Source, flight.Amount, RoundEffectDuration.IsRoundLong(flight.ShieldSeconds)?EffectDurationTicks(flight.ShieldSeconds):flight.ShieldTicks);
                     flight.Arrived = true;
                 }
                 fishFlights.RemoveAt(i);
@@ -95,14 +99,14 @@ namespace MonsterPouch.Gameplay.Match
 
         int AbsorbCombatShield(BattleUnit target, int damage)
         {
-            int remaining = target.AbsorbShield(damage, (source,version,absorbed) =>
+            decimal remaining = target.AbsorbPreciseLegacyShieldWithConsumption(damage, (source,version,absorbed) =>
             {
                 // A hit may consume layers from different Sukis; credit each layer's owner.
                 if (source != null && source != target && source.IsAlive && source.isActiveAndEnabled &&
                     source.Side == target.Side && source.CombatResetVersion == version && source.BaseStats.HasEffect("suki-shield-energy"))
-                    source.AddEnergy(absorbed * source.BaseStats.AbilityValue("suki-shield-energy", "energyPerShieldDamage", 1));
-            });
-            return remaining;
+                    {float visualEnergyBefore=source.Energy;source.AddEnergy((float)absorbed * source.BaseStats.AbilityValue("suki-shield-energy", "energyPerShieldDamage", 1));NotifyEnergyReceipt(source,visualEnergyBefore);}
+            },(source,version)=>RecordSukaConsumption(target,source,version));
+            return EronyaMechanics.Display(remaining);
         }
 
         void TickFishShields()

@@ -17,11 +17,25 @@ MonoBehaviour:
     Trigger: 0
     EveryAttacks: 0
     Id: legionario-fuego-interior
-    Name: Fuego interior
-    Description: 'Activa: Vida +{heal} si el objetivo ya estaba quemado.'
+    Name: Fuego Curativo
+    NameEs: Fuego Curativo
+    AutoNameEs: Fuego Curativo
+    NameEn: Healing Embers
+    AutoNameEn: Healing Embers
+    Description: Los ataques aplican {burnDamage} de quemadura por segundo durante {burnDuration} s. Cada pulso cura {heal}.
     Parameters:
     - Key: heal
-      Value: 10
+      Value: 2
+    - Key: burnDamage
+      Value: 3
+    - Key: burnDuration
+      Value: 2
+    - Key: tickInterval
+      Value: 1
+    - Key: maxStacks
+      Value: 1
+    - Key: refreshOnHit
+      Value: 1
     Area:
       Shape: 0
       SquareSize: 0

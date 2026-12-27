@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using MonsterPouch.Gameplay.Match;
 using MonsterPouch.Gameplay.Presentation;
+using MonsterPouch.Gameplay.Units;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -19,6 +20,45 @@ namespace MonsterPouch.Local
         readonly Dictionary<Renderer, bool> exchangeRenderers = new Dictionary<Renderer, bool>();
         readonly Dictionary<CanvasGroup, ExchangeGroupState> exchangeGroups = new Dictionary<CanvasGroup, ExchangeGroupState>();
         public bool IsPlacementExchanging => placementExchangeRoot != null;
+        readonly Dictionary<BattleUnit,Vector2Int> arrivalCells = new Dictionary<BattleUnit,Vector2Int>();
+        PouchState arrivalPlayer;
+        int arrivalRound;
+
+        void RefreshLocalArrivals()
+        {
+            if(Match==null || !isActiveAndEnabled || Match.Phase!=MatchPhase.Preparation)
+            {CancelLocalArrivals();return;}
+            if(arrivalPlayer!=Match.Player || arrivalRound!=Match.Round)CancelLocalArrivals();
+            arrivalPlayer=Match.Player;arrivalRound=Match.Round;
+            var current=new HashSet<BattleUnit>();
+            foreach(var pair in Match.Actors)
+            {
+                var actor=pair.Value;
+                // Filter side before reading the owned unit; never track the rival pouch.
+                if(actor==null || actor.Side!=Match.LocalSide || actor.CurrentCell==null)continue;
+                var owned=pair.Key;var cell=actor.CurrentCell.Coordinates;current.Add(actor);
+                bool changed=!arrivalCells.TryGetValue(actor,out var previous) || previous!=cell;
+                arrivalCells[actor]=cell;
+                // Journal updates can notify listeners before the pending flag clears.
+                if(placementTargets.TryGetValue(owned.Definition.Id,out var provisional) && provisional==cell)continue;
+                if(!changed || !visuals.TryGetValue(actor,out var view) || view==null || IsPlacementExchanging)continue;
+                var player=Match.Player;int round=Match.Round;
+                view.PlayArrivalLanding(()=>this!=null && isActiveAndEnabled && Match!=null &&
+                    Match.Phase==MatchPhase.Preparation && Match.Player==player && Match.Round==round &&
+                    dragGhost==null && !IsPlacementExchanging && owned.Location==UnitLocation.Field &&
+                    owned.Deployment==cell && actor!=null && actor.CurrentCell?.Coordinates==cell,
+                    // Completing a practice stops simulation, but must let the last piece settle.
+                    ()=>Match.Paused && !(GuidedTutorialActive && guidedCompleted && modal==null));
+            }
+            foreach(var actor in arrivalCells.Keys.Where(a=>!current.Contains(a)).ToArray())
+            {if(actor!=null)actor.GetComponent<UnitPresentation>()?.CancelArrivalLanding();arrivalCells.Remove(actor);}
+        }
+
+        void CancelLocalArrivals()
+        {
+            foreach(var actor in arrivalCells.Keys)if(actor!=null)actor.GetComponent<UnitPresentation>()?.CancelArrivalLanding();
+            arrivalCells.Clear();arrivalPlayer=null;arrivalRound=0;
+        }
 
         struct ExchangeGroupState { public float Alpha; public bool Raycasts; }
         struct ExchangeEndpoint
@@ -33,16 +73,100 @@ namespace MonsterPouch.Local
         sealed class ExchangePiece
         {
             public OwnedUnit Unit;
+            public UnitArt Art;
             public ExchangeEndpoint From, To;
             public RectTransform Root, Shadow;
             public Image Source, Destination;
             public PlacementExchangeShadow ShadowGraphic;
         }
 
+        // A placement draws from a private copy. The board, confirmed actor table,
+        // journal, balances and RNG stay untouched until the server replies.
+        PouchState visiblePlacement;
+        readonly List<UnitPresentation> placementFigures = new List<UnitPresentation>(2);
+        readonly List<UnitPresentation> placementSources = new List<UnitPresentation>(2);
+        readonly Dictionary<string, Vector2Int> placementTargets = new Dictionary<string, Vector2Int>();
+        void ClearPendingPlacement()
+        {
+            foreach (var view in placementSources) if (view != null) view.SetFullyHidden(false);
+            foreach (var view in placementFigures) if (view != null)
+            {
+                view.gameObject.SetActive(false);
+                Destroy(view.gameObject);
+            }
+            placementFigures.Clear(); placementSources.Clear(); placementTargets.Clear();
+            visiblePlacement = null;
+        }
+
+        void UpdatePendingPlacement()
+        {
+            var next = Match == null ? null : Match.AuthorityPlacementPreview;
+            if (ReferenceEquals(next,visiblePlacement)) return;
+            if (visiblePlacement != null)
+            {
+                // Hand over in the same frame, retaining the preview's remaining
+                // landing. A rejected target only restores the original view.
+                if (Match != null && Match.Phase == MatchPhase.Preparation &&
+                    Match.Player == arrivalPlayer && Match.Round == arrivalRound)
+                    foreach (var pair in placementTargets)
+                        if (Match.Player.Owned.TryGetValue(pair.Key,out var current) &&
+                            Match.Actors.TryGetValue(current,out var actor) && actor != null &&
+                            actor.CurrentCell != null && actor.CurrentCell.Coordinates == pair.Value)
+                        {
+                            arrivalCells[actor] = pair.Value;
+                            if(visuals.TryGetValue(actor,out var view) && view!=null)
+                            {
+                                var player=Match.Player;int round=Match.Round;var cell=pair.Value;
+                                var preview=placementFigures.FirstOrDefault(v=>v!=null && v.FigureId==pair.Key);
+                                view.ContinueArrivalLandingFrom(preview,()=>this!=null && isActiveAndEnabled && Match!=null &&
+                                    Match.Phase==MatchPhase.Preparation && Match.Player==player && Match.Round==round &&
+                                    dragGhost==null && !IsPlacementExchanging && current.Location==UnitLocation.Field &&
+                                    current.Deployment==cell && actor!=null && actor.CurrentCell?.Coordinates==cell,
+                                    ()=>Match.Paused && !(GuidedTutorialActive && guidedCompleted && modal==null));
+                            }
+                        }
+                ClearPendingPlacement();
+            }
+            if (next == null || Match == null || !isActiveAndEnabled) return;
+            visiblePlacement = next;
+            foreach (var unit in next.Owned.Values)
+            {
+                if (unit.Location != UnitLocation.Field) continue;
+                string id = unit.Definition.Id;
+                Match.Player.Owned.TryGetValue(id,out var old);
+                if (old != null && old.Location == UnitLocation.Field && old.Deployment == unit.Deployment) continue;
+                var cell = Match.Board.GetCell(unit.Deployment.x,unit.Deployment.y);
+                var artwork = PlacementArt(unit);
+                if (cell == null || artwork == null) continue;
+                var root = new GameObject("Pending placement " + id);
+                root.transform.SetParent(transform,false);
+                root.transform.position = Match.Mapper.GetWorldPosition(cell);
+                var figure = root.AddComponent<UnitPresentation>();
+                placementFigures.Add(figure);
+                figure.ConfigurePreparationFigure(Match.Mapper,artwork);
+                figure.Face(0,-1);
+                figure.SetAlliedContact();
+                placementTargets.Add(id,unit.Deployment);
+                if (old != null && Match.Actors.TryGetValue(old,out var source) && source != null &&
+                    visuals.TryGetValue(source,out var view) && view != null && !view.IsFullyHidden)
+                {
+                    view.SetFullyHidden(true);
+                    placementSources.Add(view);
+                }
+                var player=Match.Player;int round=Match.Round;
+                figure.PlayArrivalLanding(()=>this!=null && isActiveAndEnabled && Match!=null &&
+                    Match.Phase==MatchPhase.Preparation && Match.Player==player && Match.Round==round &&
+                    ReferenceEquals(Match.AuthorityPlacementPreview,next) && dragGhost==null && !IsPlacementExchanging,
+                    ()=>Match.Paused && !(GuidedTutorialActive && guidedCompleted && modal==null));
+            }
+        }
+
         void HandlePlacementMatchChanged()
         {
+            UpdatePendingPlacement();
             if(IsPlacementExchanging && !PlacementExchangeStillCurrent())
                 CancelPlacementExchange();
+            RefreshLocalArrivals();
             rebuild = true;
         }
 
@@ -79,10 +203,10 @@ namespace MonsterPouch.Local
 
         ExchangePiece BuildExchangePiece(OwnedUnit unit,UnitLocation oldLocation,Vector2Int oldCell,int oldSlot)
         {
-            var unitArt = art?.Get(unit.Definition.Id);
+            var unitArt = PlacementArt(unit);
             if(unitArt == null) return null;
             var piece = new ExchangePiece {
-                Unit = unit,
+                Unit = unit, Art = unitArt,
                 From = ExchangeGeometry(unit,unitArt,oldLocation,oldCell,oldSlot,true),
                 To = ExchangeGeometry(unit,unitArt,unit.Location,unit.Deployment,unit.BriefSlot,false)
             };
@@ -109,7 +233,7 @@ namespace MonsterPouch.Local
         ExchangeEndpoint ExchangeGeometry(OwnedUnit unit,UnitArt unitArt,UnitLocation location,Vector2Int cell,int slot,bool source)
         {
             bool field = location == UnitLocation.Field;
-            Sprite sprite = field ? unitArt.Idle(UnitFacing.North) : unitArt.Portrait;
+            Sprite sprite = field ? unitArt.Idle(UnitFacing.North) : PlacementPortrait(unitArt);
             if(sprite == null) sprite = unitArt.Portrait ?? unitArt.Idle(UnitFacing.North);
             var result = new ExchangeEndpoint { Location=location,Cell=cell,BriefSlot=slot,Sprite=sprite,
                 FlipX=field && (unitArt.Animation(UnitFacing.North)?.FlipX ?? false) };
@@ -119,8 +243,9 @@ namespace MonsterPouch.Local
             if(field)
             {
                 Vector3 world = Match.Mapper.GetWorldPosition(Match.Board.GetCell(cell.x,cell.y));
+                float scale = UnitPresentation.BoardFigureScale(unitArt, Match.Mapper, out float baseline) / sprite.pixelsPerUnit;
+                world += Vector3.up * baseline;
                 result.Foot = WorldToPortrait(world);
-                float scale = UnitPresentation.PresentationScale(unitArt, Match.Mapper.CellSize.x) / sprite.pixelsPerUnit;
                 var right = WorldToPortrait(world+Vector3.right*sprite.rect.width*scale);
                 var up = WorldToPortrait(world+Vector3.up*sprite.rect.height*scale);
                 result.Size = new Vector2(Mathf.Abs(right.x-result.Foot.x),Mathf.Abs(up.y-result.Foot.y));
@@ -198,7 +323,7 @@ namespace MonsterPouch.Local
             if(!IsPlacementExchanging) yield break;
             Canvas.ForceUpdateCanvases();
             foreach(var piece in placementExchangePieces)
-                piece.To = ExchangeGeometry(piece.Unit,art.Get(piece.Unit.Definition.Id),piece.To.Location,piece.To.Cell,piece.To.BriefSlot,false);
+                piece.To = ExchangeGeometry(piece.Unit,piece.Art,piece.To.Location,piece.To.Cell,piece.To.BriefSlot,false);
             UpdatePlacementExchangeBend();
             RefreshPlacementExchangeVisibility();
             float elapsed = 0;
@@ -206,7 +331,8 @@ namespace MonsterPouch.Local
             {
                 if(!PlacementExchangeStillCurrent())
                 { FinishPlacementExchange(); yield break; }
-                elapsed += Time.unscaledDeltaTime;
+                // Preserve intermediate poses after a slow page rebuild/resume.
+                elapsed += Mathf.Min(Time.unscaledDeltaTime,PlacementExchangeDuration*.25f);
                 foreach(var piece in placementExchangePieces) PoseExchangePiece(piece,Mathf.Clamp01(elapsed/PlacementExchangeDuration));
                 yield return null;
             }
@@ -267,6 +393,8 @@ namespace MonsterPouch.Local
 
         void OnDisable()
         {
+            CancelLocalArrivals();
+            if(dragGhost!=null)EndDragPreview();
             HideBoardSelectionFeedback();
             CancelPlacementExchange();
             if(attackRangePreview != null) attackRangePreview.gameObject.SetActive(false);

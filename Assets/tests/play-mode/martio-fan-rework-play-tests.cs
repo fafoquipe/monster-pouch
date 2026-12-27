@@ -84,25 +84,53 @@ public sealed class MartioFanReworkPlayTests
         yield return null;yield return null;
         var effects=Object.FindFirstObjectByType<DocumentedBattleEffects>();Assert.NotNull(effects);
         match.Pause(true);
-        typeof(DocumentedBattleEffects).GetField("martioBetweenTicks",Private).SetValue(effects,CombatSimulation.TickDuration);
         typeof(DocumentedBattleEffects).GetMethod("DrawMartioFlights",Private).Invoke(effects,null);
         var images=ui.CanvasRoot.GetComponentsInChildren<Image>().Where(i=>i.name.StartsWith("Martio projectile ")&&i.enabled).ToArray();
         Assert.AreEqual(9,images.Length);Assert.IsTrue(images.All(i=>i.sprite!=null&&!i.raycastTarget));
-        foreach(string name in new[]{"Martio projectile 0","Martio projectile 1","Martio projectile 2"}) {
-            var widths=images.Where(i=>i.name==name).Select(i=>i.rectTransform.sizeDelta.x).ToArray();
-            Assert.AreEqual(3,widths.Length);Assert.IsTrue(widths.All(w=>Mathf.Abs(w-widths[0])<.01f));
+        // Size is in local board tiles. The arena's projection varies with depth.
+        var project=typeof(DocumentedBattleEffects).GetMethod("Point",Private);
+        Vector2 Point(Vector3 world)=>(Vector2)project.Invoke(effects,new object[]{world});
+        var zero=match.Mapper.GetWorldPosition(match.Board.GetCell(0,0));
+        float sign=match.Mapper.Flipped?-1:1;
+        var size=match.Mapper.CellSize;
+        var subTick=match.Simulation.PresentationElapsed-match.Simulation.Elapsed;
+        for(int lane=0;lane<3;lane++)
+        {
+            float? first=null;
+            foreach(var volley in match.Simulation.MartioVolleys)
+            {
+                var image=images.Single(i=>i.name=="Martio projectile "+lane && i.transform.parent.name=="Martio volley "+volley.Id);
+                var display=Math.Max(0,volley.Flight.Progress-volley.Speed*(CombatSimulation.TickDuration-subTick));
+                var point=volley.Flight.PositionAt((BraidedProjectile)lane,display);
+                var world=zero+new Vector3((float)point.X*size.x*sign,(float)point.Y*size.y*sign)+Vector3.up*.4f;
+                var projected=Point(world);
+                Assert.Less(Vector2.Distance(projected,image.rectTransform.anchoredPosition),.01f);
+                var tile=Vector2.Distance(projected,Point(world+Vector3.right*Mathf.Abs(size.x)));
+                Assert.Greater(tile,0);
+                float width=image.rectTransform.sizeDelta.x/tile;
+                if(!first.HasValue)first=width;
+                Assert.AreEqual(first.Value,width,.001f,"lane "+lane);
+            }
         }
         Capture("nine-projectiles");
         double progress=central.Flight.Progress;var positions=images.Select(i=>i.rectTransform.anchoredPosition).ToArray();
         yield return new WaitForSecondsRealtime(.08f);
         Assert.AreEqual(progress,central.Flight.Progress);CollectionAssert.AreEqual(positions,images.Select(i=>i.rectTransform.anchoredPosition).ToArray());
         match.Pause(false);
+        match.Advance(CombatSimulation.TickDuration);
+        typeof(DocumentedBattleEffects).GetMethod("DrawMartioFlights",Private).Invoke(effects,null);
+        for(int index=0; index<images.Length; ++index)
+        {
+            var rect=images[index].rectTransform;
+            var moved=rect.anchoredPosition-positions[index];
+            Assert.Greater(moved.sqrMagnitude,.0001f,images[index].name);
+            Assert.Less(Vector2.Angle(moved,(Vector2)(rect.localRotation*Vector3.right)),.2f,images[index].name);
+        }
         int guard=0;while(sides.Any(v=>!v.Flight.Complete)&&guard++<100)match.Advance(CombatSimulation.TickDuration);
         Assert.IsTrue(sides.All(v=>v.Flight.Complete));
         var terminal=match.Simulation.MartioContacts.Where(c=>sides.Any(v=>v.Id==c.VolleyId)&&c.StopsProjectile).ToArray();
         Assert.AreEqual(6,terminal.Length);Assert.IsTrue(terminal.All(c=>!c.Explodes));
         yield return null;yield return null;match.Pause(true);
-        typeof(DocumentedBattleEffects).GetField("martioBetweenTicks",Private).SetValue(effects,0f);
         typeof(DocumentedBattleEffects).GetMethod("DrawMartioFlights",Private).Invoke(effects,null);
         foreach(var contact in terminal) {
             var root=ui.CanvasRoot.GetComponentsInChildren<RectTransform>().Single(r=>r.name=="Martio impact "+contact.Id);

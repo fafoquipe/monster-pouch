@@ -13,27 +13,19 @@ MonoBehaviour:
   m_Name: Upgrade1
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: blotan-fast-income
+    EffectId: blotun-faster-income
     Trigger: 0
     EveryAttacks: 0
     Id: blotan-fast-income
-    Name: Fortuna Acelerada
-    Description: Consigue munkens cada 10 s.
+    Name: "Renta Acelerada"
+    NameEs: "Renta Acelerada"
+    AutoNameEs: "Renta Acelerada"
+    NameEn: "Faster Income"
+    AutoNameEn: "Faster Income"
+    Description: "Reduce {intervalReduction} s el intervalo de generación."
     Parameters:
-    - Key: interval
-      Value: 10
-    Area:
-      Shape: 0
-      SquareSize: 0
-      IncludeCenter: 0
-      UpWidth: 1
-      UpDepth: 0
-      RightWidth: 1
-      RightDepth: 0
-      DownWidth: 1
-      DownDepth: 0
-      LeftWidth: 1
-      LeftDepth: 0
+    - Key: intervalReduction
+      Value: 5
     Cost: 2
     HealthBonus: 0
     DamageBonus: 0

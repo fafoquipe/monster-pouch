@@ -14,7 +14,7 @@ namespace MonsterPouch.Gameplay.Profiles
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
         , DeveloperBuild = 4
 #endif
-        , Purchase = 5
+        , Purchase = 5, Shop = 6
     }
     [Serializable] public sealed class GuestCharacterUnlockReceipt
     {
@@ -58,7 +58,7 @@ namespace MonsterPouch.Gameplay.Profiles
             foreach(var receipt in CharacterUnlocks)
             {
                 if(receipt==null||string.IsNullOrWhiteSpace(receipt.ReceiptId)||receipt.ReceiptId.Length>160||
-                    receipt.ReceiptId==StarterRoster.LegacyReceiptId||receipt.ReceiptId==StarterRoster.CurrentReceiptId||
+                    receipt.ReceiptId==StarterRoster.LegacyReceiptId||receipt.ReceiptId==StarterRoster.CurrentReceiptId||receipt.ReceiptId==StarterRoster.QuickReceiptId||
                     !receiptIds.Add(receipt.ReceiptId)||string.IsNullOrWhiteSpace(receipt.CharacterId)||
                     !characterIds.Add(receipt.CharacterId)||!Enum.IsDefined(typeof(GuestUnlockSource),receipt.Source)||
                     !DateTime.TryParse(receipt.TimestampUtc,CultureInfo.InvariantCulture,DateTimeStyles.RoundtripKind,out _))

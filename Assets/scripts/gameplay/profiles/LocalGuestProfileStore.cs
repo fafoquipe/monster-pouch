@@ -7,7 +7,6 @@ using MonsterPouch.Gameplay.Match;
 using UnityEngine;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
-
 namespace MonsterPouch.Gameplay.Profiles
 {
     /// <summary>Device-local identity, collection and earned-currency receipts. No purchases or QA imports.</summary>
@@ -19,7 +18,6 @@ namespace MonsterPouch.Gameplay.Profiles
         public enum TutorialStepResult { Completed, AlreadyCompleted, OutOfOrder, InvalidStep, NotInTutorial, RecoveryRequired, NotImplemented, ObjectivePending }
         readonly string directory,primary,backup;
         public bool NeedsRecovery { get; private set; }
-
         public LocalGuestProfileStore(string profileDirectory)
         {
             directory=Path.GetFullPath(profileDirectory);
@@ -48,8 +46,8 @@ namespace MonsterPouch.Gameplay.Profiles
         }
         public SelectionResult ChooseStarter(MatchConfig catalogue,string monsterId)
         {
-            if(!StarterRoster.IsChoice(monsterId))return SelectionResult.InvalidStarter;
-            if(!StarterRoster.TryBuild(monsterId,catalogue,out var deck))return SelectionResult.InvalidCatalogue;
+            if(!StarterRoster.QuickMonsters.Contains(monsterId))return SelectionResult.InvalidStarter;
+            if(!StarterRoster.TryBuildQuick(monsterId,catalogue,out var deck))return SelectionResult.InvalidCatalogue;
             using(Lock())
             {
                 var profile=LoadExisting();
@@ -58,14 +56,16 @@ namespace MonsterPouch.Gameplay.Profiles
                 if(profile.Starter!=null)return profile.Starter.Deck.Monster==monsterId?SelectionResult.AlreadySelected:SelectionResult.Conflict;
                 if(profile.OnboardingStage!=GuestOnboardingStage.ChooseStarter)return SelectionResult.NotRequired;
                 profile.StarterSelections.Add(new StarterSelection{
-                    ReceiptId=StarterRoster.CurrentReceiptId,TimestampUtc=DateTime.UtcNow.ToString("O"),Deck=deck
+                    ReceiptId=StarterRoster.QuickReceiptId,TimestampUtc=DateTime.UtcNow.ToString("O"),Deck=deck
                 });
+                profile.QuickTutorialRewardOrder=CreateQuickTutorialRewardOrder(PouchRoll);
+                foreach(string id in profile.GetOwnedCharacterIds())EnsureCharacterTricks(profile,catalogue,id,GuestUnlockSource.Tutorial,profile.Starter.TimestampUtc);
                 profile.OnboardingStage=GuestOnboardingStage.Tutorial;
                 profile.Revision=checked(profile.Revision+1);
                 Save(profile);return SelectionResult.Selected;
             }
         }
-        public TutorialStepResult CompleteTutorialModule(string moduleId)
+        public TutorialStepResult CompleteTutorialModule(string moduleId,MatchConfig catalogue=null)
         {
             if(!GuestTutorialModules.IsKnown(moduleId))return TutorialStepResult.InvalidStep;
             using(Lock())
@@ -73,6 +73,17 @@ namespace MonsterPouch.Gameplay.Profiles
                 var profile=LoadExisting();
                 if(profile==null)throw new InvalidOperationException("Open the guest profile before recording a tutorial objective.");
                 if(NeedsRecovery)return TutorialStepResult.RecoveryRequired;
+                if(profile.QuickOnboarding&&profile.OnboardingStage==GuestOnboardingStage.Complete&&GuestTutorialModules.MiniIds.Contains(moduleId))
+                {
+                    if(profile.CompletedMiniTutorialModules.Contains(moduleId))return TutorialStepResult.AlreadyCompleted;
+                    if(moduleId==GuestTutorialModules.FirstMachine&&!profile.TutorialMachineReady)return TutorialStepResult.ObjectivePending;
+                    if(GuestTutorialModules.CharacterMiniIds.Contains(moduleId))
+                    {
+                        if(!GuestAbilityCatalogue.KnownCollection(profile,catalogue))return TutorialStepResult.ObjectivePending;
+                        GrantQuickTutorialCharacter(profile,catalogue,moduleId,DateTime.UtcNow.ToString("O"));
+                    }
+                    profile.CompletedMiniTutorialModules.Add(moduleId);profile.Revision=checked(profile.Revision+1);Save(profile);return TutorialStepResult.Completed;
+                }
                 if(profile.CompletedTutorialModules.Contains(moduleId))return TutorialStepResult.AlreadyCompleted;
                 if(profile.OnboardingStage!=GuestOnboardingStage.Tutorial)return TutorialStepResult.NotInTutorial;
                 if(profile.NextTutorialModuleId!=moduleId)return TutorialStepResult.OutOfOrder;
@@ -80,6 +91,7 @@ namespace MonsterPouch.Gameplay.Profiles
                 if(moduleId==GuestTutorialModules.ProgressionCollection&&!profile.TutorialCollectionReady||
                     moduleId==GuestTutorialModules.FirstMachine&&!profile.TutorialMachineReady)return TutorialStepResult.ObjectivePending;
                 profile.CompletedTutorialModules.Add(moduleId);
+                if(profile.QuickOnboarding&&profile.CompletedTutorialModules.Count==profile.OnboardingModules.Count)profile.OnboardingStage=GuestOnboardingStage.Complete;
                 // Unimplemented modules remain pending. Recording one objective
                 // never grants rewards or completes the entire tutorial.
                 profile.Revision=checked(profile.Revision+1);
@@ -116,7 +128,7 @@ namespace MonsterPouch.Gameplay.Profiles
             var profile=new LocalGuestProfile{Version=0,ProfileKind=null,ProfileId=null,Revision=-1,StarterSelections=null,
                 OnboardingStage=(GuestOnboardingStage)(-1),CompletedTutorialModules=null,
                 CollectionMode=(GuestCollectionMode)(-1),CharacterUnlocks=null,AbilityUnlocks=null,WalletEvents=null,VendingMachines=null,
-                PouchRoomDay=null,PouchVictories=null,Pouches=null,PouchOpenings=null,TutorialPouches=null,TutorialMenuVisits=null};
+                PouchRoomDay=null,PouchVictories=null,Pouches=null,PouchOpenings=null,TutorialPouches=null,TutorialMenuVisits=null,Challenges=null};
             int version=JsonUtility.FromJson<PayloadVersion>(envelope.Payload)?.Version??0;
             string payload=ValidatePayloadCollections(envelope.Payload,version);
             JsonUtility.FromJsonOverwrite(payload,profile);
@@ -125,6 +137,7 @@ namespace MonsterPouch.Gameplay.Profiles
             if(version>=1&&version<=9)profile.TrophyLadder=null;
             if(profile.TrophyLadder!=null&&profile.TrophyLadder.Version<3)
                 profile.TrophyLadder.HistoricalSegments=Array.Empty<MonsterPouch.Gameplay.Progression.TrophyPolicySegment>();
+            if(version>=1&&version<16&&!File.Exists(path+".pre-economy-v16.bak"))File.Copy(path,path+".pre-economy-v16.bak");
             profile.UpgradeSchema();return profile;
         }
         static string ValidatePayloadCollections(string payload,int version)
@@ -152,9 +165,20 @@ namespace MonsterPouch.Gameplay.Profiles
             if(version>=6){RequireArray(root,"WalletEvents");RequireArray(root,"VendingMachines");}
             if(version>=7){RequireArray(root,"PouchVictories");RequireArray(root,"Pouches");RequireArray(root,"PouchOpenings");}
             if(version>=9){RequireArray(root,"TutorialPouches");RequireArray(root,"TutorialMenuVisits");}
+            if(version>=12){RequireArray(root,"CompletedMiniTutorialModules");RequireArray(root,"QuickTutorialRewardOrder");}
             if(version>=11){RequireArray(root,"ProgressionClaims");RequireArray(root,"ProgressionPouches");RequireArray(root,"ProgressionOpenings");}
             else if(new[]{"ProgressionClaims","ProgressionPouches","ProgressionOpenings"}.Any(name=>root[name]!=null&&root[name].Type!=JTokenType.Null&&(!(root[name] is JArray array)||array.Count!=0))||!string.IsNullOrEmpty((string)root["ProgressionTutorialVisitedUtc"]))
                 throw new InvalidDataException("An older guest cannot contain trophy-road rewards.");
+            if(version>=13)
+            {
+                RequireArray(root,"PouchRoomActiveIds"); RequireArray(root,"PouchRoomLegacyPendingIds");
+                RequireArray(root,"PouchRoomResetPreparations"); RequireArray(root,"PouchRoomResets");
+                if(root["PouchRoomLastMutationUtc"]?.Type!=JTokenType.String)
+                    throw new InvalidDataException("Missing pouch-room mutation clock.");
+            }
+            if(version>=16){RequireArray(root,"EconomyPouches");RequireArray(root,"EconomyOpenings");RequireArray(root,"EconomyRewardReceipts");}
+            ValidateDailyGiftPayload(root,version);
+            ValidateChallengePayload(root,version);
             ValidateTrophyPayload(root,version);
             // Keep dates as strings so receipt timestamps are preserved exactly.
             return root.ToString(Formatting.None);
@@ -178,6 +202,7 @@ namespace MonsterPouch.Gameplay.Profiles
                 }
                 if(File.Exists(primary))File.Replace(temporary,primary,backup);
                 else File.Move(temporary,primary);
+                GuestEconomyDiagnostics.Committed(profile);
             }
             finally{if(File.Exists(temporary))File.Delete(temporary);}
         }
@@ -188,5 +213,4 @@ namespace MonsterPouch.Gameplay.Profiles
         }
     }
 }
-
 

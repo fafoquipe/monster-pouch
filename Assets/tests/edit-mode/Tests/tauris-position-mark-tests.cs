@@ -46,6 +46,8 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
                 new AbilityParameter { Key = "energy", Value = 5 }, new AbilityParameter { Key = "range", Value = range } };
             return definition;
         }
+        static float MarkPreparationSeconds(BattleUnit source) =>
+            OpeningFlashTiming.PreparationTicks(source.BaseStats, "tauris-mark") * CombatSimulation.TickDuration;
         [TestCase(BoardSide.Blue, 8)] [TestCase(BoardSide.Red, 1)]
         public void GeometryIsOnlyFiveDeployedCellsDirectlyAhead(BoardSide side, int originY)
         {
@@ -77,6 +79,9 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             var marked = new List<BattleUnit>(); simulation = new CombatSimulation(board);
             simulation.PositionMarked += marked.Add;
             simulation.Begin(new[] { source, nearest, edge, outside, row, diagonal, behind, ally });
+            Assert.IsEmpty(marked, "The opening mark waits for its preparation before applying.");
+            Assert.AreEqual(0, source.Energy);
+            simulation.Step(MarkPreparationSeconds(source));
             CollectionAssert.AreEquivalent(new[] { nearest, edge }, marked);
             Assert.AreEqual(10, source.Energy); Assert.IsFalse(nearest.IsStunned); Assert.IsFalse(edge.IsStunned);
             simulation.Step(.2f); Assert.AreEqual(2, marked.Count, "Marks are applied only at combat start.");
@@ -87,14 +92,16 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             var source = Unit(Tauris(range), 2, 7, BoardSide.Blue, purchased);
             var inside = Unit(Target(), 2, 4, BoardSide.Red); var outside = Unit(Target(), 2, 3, BoardSide.Red);
             int marked = 0; simulation = new CombatSimulation(board); simulation.PositionMarked += _ => marked++;
-            simulation.Begin(new[] { source, inside, outside }); Assert.AreEqual(count, marked);
+            simulation.Begin(new[] { source, inside, outside });
+            simulation.Step(MarkPreparationSeconds(source)); Assert.AreEqual(count, marked);
         }
         [Test] public void MarkDoesNotRootOrStopAutomaticCombatMovement()
         {
             var source = Unit(Tauris(), 2, 7, BoardSide.Blue, true);
             var target = Unit(Target(), 2, 3, BoardSide.Red); var initial = target.CurrentCell;
             int marked = 0; simulation = new CombatSimulation(board); simulation.PositionMarked += _ => marked++;
-            simulation.Begin(new[] { source, target }); Assert.AreEqual(1, marked);
+            simulation.Begin(new[] { source, target });
+            simulation.Step(MarkPreparationSeconds(source)); Assert.AreEqual(1, marked);
             simulation.Step(2); Assert.AreNotSame(initial, target.CurrentCell); Assert.IsFalse(target.IsStunned);
         }
         [Test] public void ControllerKeepsMarkForNextPreparationAndJournalButNewMatchClearsIt()
@@ -110,6 +117,9 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             enemy.Deployment = new Vector2Int(2, 4);
             Assert.IsFalse(enemy.IsPositionLocked(1)); Assert.AreEqual(0, enemy.MarkedPositionRound);
             match.Ready(); simulation = match.Simulation;
+            Assert.AreEqual(0, enemy.MarkedPositionRound, "Ready starts the Flash preparation without applying the curse.");
+            var source = match.Actors.Values.Single(u => u.Side == BoardSide.Blue && u.BaseStats.HasEffect("tauris-mark"));
+            match.Advance(MarkPreparationSeconds(source));
             Assert.AreEqual(1, enemy.MarkedPositionRound); Assert.IsFalse(enemy.IsPositionLocked(1));
             foreach (var actor in match.Actors.Values.Where(u => u.Side == BoardSide.Red)) actor.ApplyDamage(99999);
             match.Advance(.1f); Assert.AreEqual(MatchPhase.RoundResult, match.Phase);
@@ -123,6 +133,14 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
                 return !candidate.TrySetLocation(candidate.Monster, UnitLocation.Field, new Vector2Int(3, 4), out _);
             }));
             Assert.AreSame(enemy, match.Bot.Monster); Assert.AreEqual(1, enemy.MarkedPositionRound);
+            match.Player.AddCombatCoins(20); Assert.IsTrue(match.UpgradeMonster(1));
+            Assert.IsFalse(match.Bot.TrySetLocation(enemy,UnitLocation.Field,new Vector2Int(3,4),out _),
+                "Replacing the source Trick cannot cancel a curse applied last combat.");
+            match.Ready(); simulation=match.Simulation;
+            foreach(var actor in match.Actors.Values.Where(u=>u.Side==BoardSide.Red))actor.ApplyDamage(99999);
+            match.Advance(.1f);match.Advance(match.RoundTransitionDuration+.1f);
+            Assert.AreEqual(3,match.Round); Assert.AreEqual(0,enemy.MarkedPositionRound);
+            Assert.IsFalse(enemy.IsPositionLocked(3));
             match.StartMatch("tauris", 492); simulation = null;
             Assert.IsTrue(match.Player.AllOwned.Concat(match.Bot.AllOwned).All(u => u.MarkedPositionRound == 0));
         }

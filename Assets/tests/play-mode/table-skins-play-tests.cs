@@ -33,7 +33,7 @@ public sealed class TableSkinsPlayTests
         guestDirectory=Path.Combine(Path.GetTempPath(),"MonsterPouchTableSkins",Guid.NewGuid().ToString("N"));
         guestOverride.SetValue(null,guestDirectory);
         var store=new LocalGuestProfileStore(guestDirectory);store.OpenOrCreate(true);
-        for(int i=0;i<5;i++)Assert.AreEqual(GuestTrophyResultStatus.Applied,store.RecordTrophyResult(new GuestTrophyResultRequest {
+        for(int i=0;i<50;i++)Assert.AreEqual(GuestTrophyResultStatus.Applied,store.RecordTrophyResult(new GuestTrophyResultRequest {
             MatchId=Guid.NewGuid().ToString("N"),OpponentId="style-fixture",SourceModeId="online",
             PlayerWins=3,OpponentWins=0,VerifiedDigest=new string('A',64)
         }).Status);
@@ -72,7 +72,7 @@ public sealed class TableSkinsPlayTests
         }
     }
 
-    [UnityTest] public IEnumerator AllCombatMapsPersistWithoutChangingLobbyLoadoutFiguresOrSourceArt()
+    [UnityTest] public IEnumerator AllConfirmedMapsPersistForBothScenesWithoutChangingLoadoutOrSourceArt()
     {
         string brief=Decks.Serialize();var figures=CaptureFigures();
         var catalog=Resources.Load<UnitArtCatalog>("MonsterPouch/UnitArt");Assert.IsNotNull(catalog);
@@ -92,10 +92,10 @@ public sealed class TableSkinsPlayTests
             AssertSingleScenarioModal();Assert.IsEmpty(ScenarioPanel().GetComponentsInChildren<LobbyPersonality>());
             Assert.AreEqual(CardTableTheme.MapId(selected),PlayerPrefs.GetString(CardTableTheme.PreferenceKey));
             Assert.AreEqual(selected,CardTableTheme.Current);
-            Assert.AreEqual(lobby,CardTableTheme.Lobby);
+            Assert.AreEqual(selected,CardTableTheme.Lobby);
             var arena=Object.FindFirstObjectByType<CardTableArena>();Assert.IsNotNull(arena);
             Assert.AreEqual(selected==TableStyle.GrandCasaHotel,arena.LoungeEnabled);
-            Assert.AreSame(lobbyArtwork,Background().sprite,"Selecting a combat map must preserve the lobby artwork.");
+            Assert.AreSame(LobbyArtwork.Find(CardTableTheme.MapId(selected)).Background,Background().sprite);
             AssertBriefUnchanged(brief,figures);AssertOriginalAssets(catalog,originals);
             foreach(var item in scenery)
             {
@@ -108,12 +108,12 @@ public sealed class TableSkinsPlayTests
             // Reload the real scene, so this cannot pass by checking only a static preference getter.
             yield return LoadBrief();
             Assert.AreEqual(selected,CardTableTheme.Current);
-            Assert.AreEqual(lobby,CardTableTheme.Lobby);
-            Assert.AreSame(lobbyArtwork,Background().sprite,"The lobby was lost after loading the scene.");
+            Assert.AreEqual(selected,CardTableTheme.Lobby);
+            Assert.AreSame(LobbyArtwork.Find(CardTableTheme.MapId(selected)).Background,Background().sprite);
             Assert.AreEqual(selected==TableStyle.GrandCasaHotel,Object.FindFirstObjectByType<CardTableArena>().LoungeEnabled);
             AssertBriefUnchanged(brief,figures);AssertOriginalAssets(catalog,originals);
             ui.OpenHome();yield return new WaitForSecondsRealtime(.35f);
-            Assert.AreSame(lobbyArtwork,Background().sprite,"Home must preserve the selected lobby's current artwork.");
+            Assert.AreSame(LobbyArtwork.Find(CardTableTheme.MapId(selected)).Background,Background().sprite);
             ui.OpenDecks();yield return new WaitForSecondsRealtime(.35f);AssertBriefUnchanged(brief,figures);
         }
     }
@@ -129,7 +129,7 @@ public sealed class TableSkinsPlayTests
             ui.ShowMapSkins();yield return null;director.Advance(.01f);
             AssertSingleScenarioModal();Assert.AreEqual(0,director.ActiveCount,"A covered Brief kept an animation slot.");
             AssertMobileTargets(ScenarioPanel());
-            Assert.AreEqual(8,ScenarioPanel().GetComponentsInChildren<Button>().Length,"Three styles, two collection tabs, Lobby/Map and Close must remain reachable.");
+            Assert.AreEqual(13,ScenarioPanel().GetComponentsInChildren<Button>().Length,"Nine dioramas, three collection routes and Close remain reachable.");
             var old=ScenarioPanel();yield return Tap(SkinButton(cycle%2==0?TableStyle.GrandCasaHotel:TableStyle.Default));
             Assert.IsTrue(old==null);AssertSingleScenarioModal();AssertMobileTargets(ScenarioPanel());
             AssertBriefUnchanged(brief,figures);
@@ -184,17 +184,22 @@ public sealed class TableSkinsPlayTests
     ArenaSnapshot[] CaptureArenaSprites()=>Object.FindObjectsByType<SpriteRenderer>(FindObjectsInactive.Include,FindObjectsSortMode.None)
         .Where(r=>r.name=="table-surface"||r.name=="casino-table-path"||r.name=="table-frame")
         .Select(r=>new ArenaSnapshot{Renderer=r,Sprite=r.sprite,Position=r.transform.position,Scale=r.transform.localScale}).ToArray();
-    RectTransform[] ScenarioPanels()=>ui.CanvasRoot.GetComponentsInChildren<RectTransform>(true).Where(r=>r.name=="Scenario skins").ToArray();
+    RectTransform[] ScenarioPanels()=>ui.CanvasRoot.GetComponentsInChildren<RectTransform>(true).Where(r=>r.name=="Map gallery").ToArray();
     RectTransform ScenarioPanel()=>ScenarioPanels().Single();
     void AssertSingleScenarioModal()=>Assert.AreEqual(1,ScenarioPanels().Length,"A hidden or active duplicate scenario modal remains.");
-    Button SkinButton(TableStyle style)=>ScenarioPanel().GetComponentsInChildren<Button>()
-        .Single(b=>b.name=="use-style-"+style);
-    Image Background()=>ui.CanvasRoot.GetComponentsInChildren<Image>().Single(i=>i.name=="Square scenery");
+    Button SkinButton(TableStyle style)=>MapGalleryTestAccess.Inspect(ui,style);
+    Image Background()=>ui.CanvasRoot.GetComponentsInChildren<Image>().Single(i=>i.name=="Painted lobby artwork"||i.name=="Square scenery");
     void AssertMobileTargets(RectTransform panel)
     {
         Canvas.ForceUpdateCanvases();var corners=new Vector3[4];var safe=Screen.safeArea;
         foreach(var button in panel.GetComponentsInChildren<Button>())
         {
+            var scroll=button.GetComponentInParent<ScrollRect>();
+            if(scroll!=null)
+            {
+                ((RectTransform)button.transform).GetWorldCorners(corners);
+                if(corners.Any(c=>!scroll.viewport.rect.Contains(scroll.viewport.InverseTransformPoint(c))))continue;
+            }
             Assert.IsTrue(button.interactable,button.name);
             var rect=(RectTransform)button.transform;
             rect.GetWorldCorners(corners);

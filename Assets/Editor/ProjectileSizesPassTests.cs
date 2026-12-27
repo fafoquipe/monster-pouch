@@ -43,7 +43,6 @@ public sealed class ProjectileSizesPassTests
         ("gochan","Ability","flight","fire-seal",true,35f),
         ("guarda-veterano","Attack","flight","naturalis-catalog",true,17.5f),
         ("jabalinero","Attack","flight","aquarion-javelin",true,17.5f),
-        ("jabalinero","Ability","binding-javelin","aquarion-binding-javelin",true,35f),
         ("jazar","Attack","flight","toxic",true,25f),
         ("kayon","Attack","flight","catalog",true,17.5f),
         ("kazuru","Attack","flight","catalog-spin",true,17.5f),

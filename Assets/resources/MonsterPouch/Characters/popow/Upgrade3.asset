@@ -17,11 +17,17 @@ MonoBehaviour:
     Trigger: 0
     EveryAttacks: 0
     Id: popow-dash-charge
-    Name: Carga de Impacto
-    Description: "El siguiente golpe gana +3 de da\xF1o por enemigo embestido."
+    Name: Remate de Embestida
+    NameEs: Remate de Embestida
+    AutoNameEs: Remate de Embestida
+    NameEn: Charge Follow-Through
+    AutoNameEn: Charge Follow-Through
+    Description: Por enemigo embestido, el próximo básico gana {damage} de daño y Pombú se cura {healPerEnemy} PV. La embestida deja de aturdir.
     Parameters:
     - Key: damage
-      Value: 5
+      Value: 3
+    - Key: healPerEnemy
+      Value: 4
     Cost: 5
     HealthBonus: 0
     DamageBonus: 0

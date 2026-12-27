@@ -104,8 +104,19 @@ public static class MonsterPouchLocalBridge
         Command c = null;
         try
         {
-            c = JsonUtility.FromJson<Command>(File.ReadAllText(Queue));
-            File.Delete(Queue);
+            try
+            {
+                // Older senders create the queue file before finishing their write.
+                // Read only after the writer has closed it; a busy file is retried
+                // on the next editor update, never treated as a failed command.
+                string json;
+                using (var stream = new FileStream(Queue, FileMode.Open, FileAccess.Read, FileShare.None))
+                using (var reader = new StreamReader(stream)) json = reader.ReadToEnd();
+                c = JsonUtility.FromJson<Command>(json);
+                File.Delete(Queue);
+            }
+            catch (FileNotFoundException) { return; }
+            catch (IOException ex) when ((ex.HResult & 0xffff) == 32 || (ex.HResult & 0xffff) == 33) { return; }
             switch (c.action)
             {
                 case "status": Reply(c.id, "ready; playing=" + EditorApplication.isPlaying + "; compilationFailed=" + EditorUtility.scriptCompilationFailed + "; scene=" + EditorSceneManager.GetActiveScene().path); break;

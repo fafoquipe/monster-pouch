@@ -13,13 +13,35 @@ MonoBehaviour:
   m_Name: Upgrade1
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: jazar-cross
+    EffectId: jazzy-wide-barrels
     Trigger: 0
     EveryAttacks: 0
     Id: jazar-cross
-    Name: Onda Radiactiva
-    Description: "Sus ataques da\xF1an en cruz alrededor del objetivo."
-    Parameters: []
+    Name: Salpicadura extendida
+    NameEs: Salpicadura extendida
+    NameEn: Wider Splash
+    AutoNameEs: Salpicadura extendida
+    AutoNameEn: Wider Splash
+    Description: "Los b\xE1sicos afectan una cruz de brazos {basicWidth} \xD7 {basicDepth}.
+      Aumenta el \xE1rea de los barriles."
+    Parameters:
+    - Key: basicWidth
+      Value: 1
+    - Key: basicDepth
+      Value: 1
+    Area:
+      Shape: 3
+      SquareSize: 5
+      DiamondRadius: 2
+      IncludeCenter: 1
+      UpWidth: 1
+      UpDepth: 0
+      RightWidth: 1
+      RightDepth: 0
+      DownWidth: 1
+      DownDepth: 0
+      LeftWidth: 1
+      LeftDepth: 0
     Cost: 2
     HealthBonus: 0
     DamageBonus: 0
@@ -29,6 +51,7 @@ MonoBehaviour:
     HealOnHit: 0
     BonusEveryHits: 0
     BonusDamage: 0
+  ProjectileVisuals: []
   Icon: {fileID: 0}
   Effect: {fileID: 0}
   Sound: {fileID: 0}

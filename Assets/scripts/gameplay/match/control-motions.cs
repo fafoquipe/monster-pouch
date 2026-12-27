@@ -61,24 +61,28 @@ namespace MonsterPouch.Gameplay.Match
                 if (tick >= dash.Start + dash.Duration) travellingDashes.Remove(dash);
             }
         }
-        private bool StartHookPull(ActorClock source, ActorClock target, BoardCell destination)
+        private bool StartHookPull(ActorClock source, ActorClock target, BoardCell destination) => StartHookPullWithTiming(source,target,destination,null,null);
+        private bool StartHookPullWithTiming(ActorClock source, ActorClock target, BoardCell destination,float? duration,float? postStun)
         {
+            if(target?.Unit==null||target.Unit.IsProtectedDuringJump)return false;
             foreach (HookPull previous in hookPulls.Where(pull => pull.Target == target).ToList()) FinishHookPull(previous, false);
+            var pullFrom=target.Unit.CurrentCell;
             bool moving = destination != target.Unit.CurrentCell;
-            int travel = moving ? ToTicks(V(source, "hymay-pull", "pullDuration", .45f)) : 0;
-            float post = V(source, "hymay-pull", "postArrivalStun", 1f);
+            int travel = moving ? AbilityTiming.Ticks(Mathf.Max(0,duration??V(source, HymalReworkDefinition.Main, "pullDuration", .6f))) : 0;
+            float post = postStun??HymalStunSeconds(source);
             int after = post > 0 ? ToTicks(post) : 0;
             var pull = new HookPull { Source = source, Target = target, Due = tick + travel,
                 SourceVersion = source.Unit.CombatResetVersion, TargetVersion = target.Unit.CombatResetVersion,
-                PreviousStun = target.StunUntil, PreviousMove = target.NextMove, StunUntil = tick + travel + after };
+                PreviousStun = target.StunUntil, PreviousMove = target.NextMove, StunUntil = tick + FrenzyDuration(RuleEffectId.Stun, travel + after) };
             // The board owns the destination immediately; the state keeps the target disabled
             // for the actual visible journey and the configured pause after arrival.
-            if (moving)
+            if (moving&&travel>0)
             {
                 target.Unit.BeginPull(travel * TickDuration);
             }
             if (travel + after > 0) Stun(target, travel + after);
             if (moving && !Reposition(target, destination)) { FinishHookPull(pull, false); return false; }
+            if(moving&&travel==0)EronyaPublishDisplacement(new CombatDisplacementSnapshot(target.Unit,pullFrom,destination,CombatDisplacementKind.Teleport,++eronyaEventSequence,tick,tick,true));
             if (target.StunUntil == pull.StunUntil && pull.PreviousStun < pull.StunUntil)
             {
                 // A shorter stun lost the comparison; cancelling this hook cannot revive it.
@@ -89,7 +93,7 @@ namespace MonsterPouch.Gameplay.Match
             source.PullUntilTick = pull.Due;
             source.NextAttack = Mathf.Max(source.NextAttack, pull.Due);
             source.NextMove = Mathf.Max(source.NextMove, pull.Due);
-            if (!moving) FinishHookPull(pull, true);
+            if (!moving||travel==0) FinishHookPull(pull, true);
             return true;
         }
         private void FinishHookPull(HookPull pull, bool arrived)
@@ -112,13 +116,12 @@ namespace MonsterPouch.Gameplay.Match
                 }
                 return;
             }
-            if (Has(pull.Source, "hymay-backstep"))
-                TryHymayRetreat(pull.Source, N(pull.Source, "hymay-backstep", "distance", 1));
+
         }
         private bool TryHymayBackflip(ActorClock actor, BoardCell destination)
         {
             if (actor.Unit == null || !actor.Unit.IsAlive || actor.Unit.IsFlying || !Free(destination)) return false;
-            int travel = ToTicks(V(actor, "hymay-backstep", "travelDuration", .7f));
+            int travel = ToTicks(V(actor, HymalReworkDefinition.Backstep, "travelDuration", .7f));
             InterruptAttack(actor);
             actor.Unit.BeginFlight(travel * TickDuration);
             if (!Reposition(actor, destination)) { actor.Unit.EndFlight(); return false; }
@@ -152,10 +155,13 @@ namespace MonsterPouch.Gameplay.Match
                     : DistanceToSegmentSquared(position, start, end) <= radiusSquared;
                 if (!contact) continue;
                 dash.Hit.Add(victim);
-                float duration = Has(dash.Source, "popow-dash-stun") ? V(dash.Source, "popow-dash-stun", "duration", 2f) : V(dash.Source, "popow-dash", "duration", 1f);
-                if (duration > 0) Stun(Clock(victim), ToTicks(duration), "popow");
-                if (Has(dash.Source, "popow-dash-charge"))
-                    dash.Source.NextBasicBonus += Mathf.RoundToInt(V(dash.Source, "popow-dash-charge", "damage", 3f));
+                var defender=Clock(victim);
+                DirectDamage(dash.Source,defender,BasicDamageFrom(dash.Source,N(dash.Source,"popow-dash","damage",3)));
+                CreditWhelpEnergy(dash.Source,V(dash.Source,"popow-dash","energyPerEnemy",1));
+                bool restorative=Has(dash.Source,"popow-dash-charge");
+                float duration=restorative?0:Has(dash.Source,"popow-dash-stun")?V(dash.Source,"popow-dash-stun","duration",5.5f):V(dash.Source,"popow-dash","duration",2.5f);
+                if(duration>0)Stun(defender,EffectDurationTicks(duration),"popow");
+                if(restorative){dash.Source.NextBasicBonus+=N(dash.Source,"popow-dash-charge","damage",3);Heal(dash.Source,N(dash.Source,"popow-dash-charge","healPerEnemy",4));}
             }
         }
     }

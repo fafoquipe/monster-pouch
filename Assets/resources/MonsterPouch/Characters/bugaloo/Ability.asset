@@ -17,13 +17,21 @@ MonoBehaviour:
     Trigger: 1
     EveryAttacks: 0
     Id: bugaloo-reflect
-    Name: Rebote Lunar
-    Description: "Provoca a enemigos cercanos y refleja su da\xF1o durante 3 s."
+    Name: "Desafío Reflejado"
+    NameEs: "Desafío Reflejado"
+    AutoNameEs: "Desafío Reflejado"
+    NameEn: "Reflected Challenge"
+    AutoNameEn: "Reflected Challenge"
+    Description: "REFLEJACIÓN CONJUNTA: {reflectPercent} % durante {duration} s. Provoca {tauntDuration} s a enemigos del área."
     Parameters:
     - Key: duration
       Value: 5
     - Key: radius
       Value: 3
+    - Key: reflectPercent
+      Value: 100
+    - Key: tauntGroundDuration
+      Value: 0.1
     - Key: tauntDuration
       Value: 4
     - Key: castDuration
@@ -32,6 +40,10 @@ MonoBehaviour:
       Value: 0
     - Key: recoveryDuration
       Value: 0.18
+    Area:
+      Shape: 3
+      DiamondRadius: 3
+      IncludeCenter: 1
     Cost: 0
     HealthBonus: 0
     DamageBonus: 0

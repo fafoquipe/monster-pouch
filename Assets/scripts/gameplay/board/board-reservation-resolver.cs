@@ -20,6 +20,19 @@ namespace MonsterPouch.Gameplay.Board
             }
 
             int count = intents.Count;
+            if (count == 0) return new List<BoardReservationResult>();
+            // With only one request there are no duplicates or priority ties.
+            if (count == 1)
+            {
+                var intent = intents[0];
+                bool reserved = IsValidIntent(boardManager, intent) &&
+                    boardManager.TryReserveCell(intent.Unit, intent.DestinationCell);
+                return new List<BoardReservationResult>(1)
+                {
+                    new BoardReservationResult(intent, reserved ? BoardReservationOutcome.Reserved : BoardReservationOutcome.Invalid)
+                };
+            }
+
             BoardReservationResult[] results = new BoardReservationResult[count];
             bool[] isDuplicate = new bool[count];
 
@@ -154,6 +167,19 @@ namespace MonsterPouch.Gameplay.Board
                 return;
             }
 
+            int nearestCenter = int.MaxValue;
+            foreach (int index in survivors)
+                nearestCenter = System.Math.Min(nearestCenter, BoardPriorityResolver.CenterDistanceSquaredTimesFour(allIntents[index].OriginCell));
+            var central = new List<int>();
+            foreach (int index in survivors)
+                if (BoardPriorityResolver.CenterDistanceSquaredTimesFour(allIntents[index].OriginCell) == nearestCenter) central.Add(index);
+                else groupOutcomes[index] = BoardReservationOutcome.Rejected;
+            survivors = central;
+            if (survivors.Count == 1)
+            {
+                ApplyWinner(boardManager, allIntents, survivors[0], groupIndices, groupOutcomes, results);
+                return;
+            }
             survivors = FilterByHighestCellValue(allIntents, survivors, groupOutcomes);
             if (survivors.Count == 1)
             {
@@ -186,10 +212,18 @@ namespace MonsterPouch.Gameplay.Board
                 return;
             }
 
-            foreach (int idx in survivors)
-                groupOutcomes[idx] = BoardReservationOutcome.Unresolved;
-
-            WriteGroupResults(allIntents, groupIndices, groupOutcomes, results);
+            // Residual cycles/equalities must make progress. Rotate coordinate order by
+            // destination; never depend on input list order, team or global random state.
+            int cells = BoardManager.Width * BoardManager.Height;
+            int pivot = destinationCell.Y * BoardManager.Width + destinationCell.X;
+            int winner = survivors[0], best = int.MaxValue;
+            foreach (int index in survivors)
+            {
+                var origin = allIntents[index].OriginCell;
+                int key = (origin.Y * BoardManager.Width + origin.X - pivot + cells) % cells;
+                if (key < best) { best = key; winner = index; }
+            }
+            ApplyWinner(boardManager, allIntents, winner, groupIndices, groupOutcomes, results);
         }
 
         private static List<int> FilterByHighestIQSpeed(

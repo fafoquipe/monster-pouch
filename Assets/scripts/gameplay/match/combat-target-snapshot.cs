@@ -14,7 +14,7 @@ namespace MonsterPouch.Gameplay.Match
             if (target == null || !target.IsAlive || target.IsReviving || !target.isActiveAndEnabled ||
                 target.Side == source.Side || target.CombatResetVersion != actor.TargetResetVersion ||
                 target.CurrentCell == null || !board.IsManagedCell(target.CurrentCell) ||
-                !ReferenceEquals(target.CurrentCell.OccupiedBy, target) || (documentedCombat && IsInvisible(target)))
+                !Board.CombatTargetSelector.IsValidBoardPlacement(board,target) || (documentedCombat && IsInvisible(target)))
                 return null;
             return target;
         }

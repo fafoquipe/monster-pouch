@@ -13,17 +13,19 @@ MonoBehaviour:
   m_Name: "Upgrade1"
   m_EditorClassIdentifier: "MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility"
   Definition:
-    EffectId: "titanica-hielo-grueso"
+    EffectId: tina-lethal-charge
     Trigger: 0
     EveryAttacks: 0
     Id: "titanica-hielo-grueso"
-    Name: "Hielo grueso"
-    Description: "Al lanzar Ancla, escudo: {shield} durante {duration} s."
+    Name: "Embestida Titánica"
+    NameEs: "Embestida Titánica"
+    AutoNameEs: "Embestida Titánica"
+    NameEn: "Titanic Charge"
+    AutoNameEn: "Titanic Charge"
+    Description: "Daño del súper: {healthPercent} % de la vida máxima de cada objetivo."
     Parameters:
-    - Key: "shield"
-      Value: 10
-    - Key: "duration"
-      Value: 4
+    - Key: healthPercent
+      Value: 30
     Cost: 3
     HealthBonus: 0
     DamageBonus: 0

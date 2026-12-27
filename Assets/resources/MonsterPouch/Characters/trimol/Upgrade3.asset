@@ -13,19 +13,45 @@ MonoBehaviour:
   m_Name: Upgrade3
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: trimol-brutal-boulder
+    EffectId: trimol-opening-boulder
     Trigger: 0
     EveryAttacks: 0
     Id: trimol-brutal-boulder
-    Name: Pedrada Brutal
-    Description: "La roca inflige da\xF1o \xD73 y aturde 2 s."
+    Name: Carga de Apertura
+    NameEs: Carga de Apertura
+    NameEn: Opening Charge
+    AutoNameEs: Carga de Apertura
+    AutoNameEn: Opening Charge
+    Description: 'Flash: empieza la ronda con la roca lista para lanzar.'
     Parameters:
-    - Key: multiplier
-      Value: 4
-    - Key: duration
-      Value: 4
-    - Key: damageOverride
-      Value: -1
+    - Key: activationDelay
+      Value: 0.6
+    RangeArea:
+      Shape: 0
+      SquareSize: 0
+      DiamondRadius: 0
+      IncludeCenter: 0
+      UpWidth: 1
+      UpDepth: 0
+      RightWidth: 1
+      RightDepth: 0
+      DownWidth: 1
+      DownDepth: 0
+      LeftWidth: 1
+      LeftDepth: 0
+    Area:
+      Shape: 0
+      SquareSize: 0
+      DiamondRadius: 0
+      IncludeCenter: 0
+      UpWidth: 1
+      UpDepth: 0
+      RightWidth: 1
+      RightDepth: 0
+      DownWidth: 1
+      DownDepth: 0
+      LeftWidth: 1
+      LeftDepth: 0
     Cost: 4
     HealthBonus: 0
     DamageBonus: 0
@@ -35,6 +61,7 @@ MonoBehaviour:
     HealOnHit: 0
     BonusEveryHits: 0
     BonusDamage: 0
+  ProjectileVisuals: []
   Icon: {fileID: 0}
   Effect: {fileID: 0}
   Sound: {fileID: 0}

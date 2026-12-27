@@ -24,6 +24,7 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             mapper.Configure(board,root.transform,new Vector2(.26f,-.18f),new Vector2(-.65f,.81f));
             match = root.AddComponent<MatchController>();
             match.Configure(config,board,mapper);
+            match.CurrentLocalTrophies = () => 1500; // Synthetic historical catalogue includes Aireola pieces.
         }
 
         [TearDown]
@@ -150,7 +151,8 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             Assert.AreEqual(config.IncomeForRound(1),match.Player.Coins);
             Assert.AreEqual(MatchConfig.FreeRerollsPerRound,match.Player.Rerolls);
             Assert.AreEqual(UnitLocation.Field,match.Player.Monster.Location);
-            Assert.IsNotNull(match.InitialOpponent);
+            Assert.NotNull(match.InitialOpponent);Assert.AreEqual(0,match.InitialOpponent.Round);
+            Assert.AreEqual(config.FormationCells(match.Bot.Monster.Definition,BoardSide.Red)[0],match.InitialOpponent.Position);
             match.Advance(40);
             Assert.AreEqual(MatchPhase.Combat,match.Phase);
             Assert.IsNotNull(match.Simulation);

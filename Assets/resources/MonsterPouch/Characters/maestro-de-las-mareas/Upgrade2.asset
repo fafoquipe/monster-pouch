@@ -13,32 +13,19 @@ MonoBehaviour:
   m_Name: Upgrade2
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: maestro-de-las-mareas-manto-lunar
+    EffectId: tamar-crushing-tide
     Trigger: 0
     EveryAttacks: 0
     Id: maestro-de-las-mareas-manto-lunar
-    Name: Manto lunar
-    Description: 'Oleaje da escudo durante {duration} s: {selfShield} al Maestro
-      y {allyShield} a aliados adyacentes.'
+    Name: "Ola Demoledora"
+    NameEs: "Ola Demoledora"
+    AutoNameEs: "Ola Demoledora"
+    NameEn: "Crushing Wave"
+    AutoNameEn: "Crushing Wave"
+    Description: "Daño de la ola: +{extraDamage}."
     Parameters:
-    - Key: selfShield
-      Value: 20
-    - Key: allyShield
-      Value: 10
-    - Key: duration
-      Value: 2
-    Area:
-      Shape: 1
-      SquareSize: 3
-      IncludeCenter: 0
-      UpWidth: 1
-      UpDepth: 0
-      RightWidth: 1
-      RightDepth: 0
-      DownWidth: 1
-      DownDepth: 0
-      LeftWidth: 1
-      LeftDepth: 0
+    - Key: extraDamage
+      Value: 7
     Cost: 3
     HealthBonus: 0
     DamageBonus: 0

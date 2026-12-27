@@ -1,3 +1,5 @@
+using System;
+using System.Buffers;
 using System.Collections.Generic;
 using MonsterPouch.Gameplay.Units;
 using MonsterPouch.Gameplay.Match;
@@ -8,7 +10,8 @@ namespace MonsterPouch.Gameplay.Board
     {
         NoTarget,
         ReadyToAttack,
-        MoveRequested
+        MoveRequested,
+        WaitingForArrival
     }
 
     public readonly struct CombatTargetSelection
@@ -50,39 +53,25 @@ namespace MonsterPouch.Gameplay.Board
 
     public static class CombatTargetSelector
     {
-        private sealed class Candidate
+        private readonly struct Candidate
         {
             public BattleUnit Target { get; }
             public BoardCell AttackCell { get; }
-            public BoardCell NextCell { get; }
             public int PathLength { get; }
+            public BoardCell SelectionCell { get; }
+            public bool WaitingForArrival { get; }
 
             public Candidate(
                 BattleUnit target,
                 BoardCell attackCell,
-                BoardCell nextCell,
-                int pathLength)
+                int pathLength,
+                BoardCell selectionCell = null,
+                bool waitingForArrival = false)
             {
+                SelectionCell = selectionCell ?? target.CurrentCell;
+                WaitingForArrival = waitingForArrival;
                 Target = target;
                 AttackCell = attackCell;
-                NextCell = nextCell;
-                PathLength = pathLength;
-            }
-        }
-
-        private sealed class AttackPosition
-        {
-            public BoardCell Cell { get; }
-            public BoardCell NextCell { get; }
-            public int PathLength { get; }
-
-            public AttackPosition(
-                BoardCell cell,
-                BoardCell nextCell,
-                int pathLength)
-            {
-                Cell = cell;
-                NextCell = nextCell;
                 PathLength = pathLength;
             }
         }
@@ -90,7 +79,8 @@ namespace MonsterPouch.Gameplay.Board
         public static CombatTargetSelection SelectTarget(
             BoardManager boardManager,
             BattleUnit actor,
-            IReadOnlyList<BattleUnit> availableUnits)
+            IReadOnlyList<BattleUnit> availableUnits,
+            Func<BattleUnit, BoardCell> incomingDestination = null)
         {
             if (boardManager == null ||
                 !IsValidBoardPlacement(boardManager, actor) ||
@@ -99,71 +89,52 @@ namespace MonsterPouch.Gameplay.Board
                 return CombatTargetSelection.NoTarget(actor);
             }
 
-            var candidates = new List<Candidate>();
-            var evaluatedEnemies = new List<BattleUnit>();
-            var reachableDistances = new int[BoardManager.Width, BoardManager.Height];
-            if (!BoardPathfinder.CalculateReachableDistances(boardManager, actor, reachableDistances))
+            int availableCount = availableUnits.Count;
+            if (availableCount == 0) return CombatTargetSelection.NoTarget(actor);
+            Span<int> distances = stackalloc int[BoardPathfinder.CellCount];
+            if (!BoardPathfinder.CalculateReachableDistances(boardManager, actor, distances))
                 return CombatTargetSelection.NoTarget(actor);
 
-            for (int i = 0; i < availableUnits.Count; i++)
+            // Keep ties in input order. Board priority may be unresolved for several cells.
+            var buffer = ArrayPool<Candidate>.Shared.Rent(availableCount);
+            Candidate selected;
+            try
             {
-                BattleUnit possibleTarget = availableUnits[i];
-
-                if (possibleTarget == null ||
-                    ReferenceEquals(possibleTarget, actor) ||
-                    possibleTarget.Side == actor.Side ||
-                    ContainsReference(evaluatedEnemies, possibleTarget) ||
-                    !IsValidBoardPlacement(boardManager, possibleTarget))
+                int count = 0;
+                for (int i = 0; i < availableCount; i++)
                 {
-                    continue;
+                    var target = availableUnits[i];
+                    if (target == null || ReferenceEquals(target, actor) || target.Side == actor.Side ||
+                        target.IsProtectedDuringJump || target.IsUnderground ||
+                        ContainsReference(availableUnits, i, target) || !IsValidBoardPlacement(boardManager, target))
+                        continue;
+
+                    if (TryEvaluateEnemy(boardManager, actor, target, incomingDestination?.Invoke(target),
+                            distances, out var candidate))
+                        buffer[count++] = candidate;
                 }
 
-                evaluatedEnemies.Add(possibleTarget);
-
-                if (!TryEvaluateEnemy(
-                        boardManager,
-                        actor,
-                        possibleTarget,
-                        reachableDistances,
-                        out Candidate candidate))
-                {
-                    continue;
-                }
-
-                candidates.Add(candidate);
+                if (count == 0) return CombatTargetSelection.NoTarget(actor);
+                int tied = KeepBestCandidates(actor, buffer.AsSpan(0, count));
+                selected = SelectTargetByPriority(buffer.AsSpan(0, tied));
             }
-
-            if (candidates.Count == 0)
-                return CombatTargetSelection.NoTarget(actor);
-
-            bool lowHealthPolicy = actor.BaseStats.TargetPolicy == TargetPolicy.LowestHealth;
-            bool hasInRange = candidates.Exists(candidate => candidate.PathLength == 0);
-            // Rank occupied cell centers by geometric distance, not cross-shaped rings.
-            // Keep attackability and explicit weakest-target acquisition ahead of proximity.
-            int bestScore = int.MaxValue;
-            foreach (Candidate candidate in candidates)
+            finally
             {
-                if (!lowHealthPolicy && hasInRange && candidate.PathLength != 0) continue;
-                int score = lowHealthPolicy ? candidate.Target.CurrentHealth : DistanceSquared(actor.CurrentCell, candidate.Target.CurrentCell);
-                if (score < bestScore) bestScore = score;
+                // The shared pool must not retain actors or cells from a finished match.
+                ArrayPool<Candidate>.Shared.Return(buffer, clearArray: true);
             }
-            candidates.RemoveAll(candidate => (!lowHealthPolicy && hasInRange && candidate.PathLength != 0) ||
-                (lowHealthPolicy ? candidate.Target.CurrentHealth : DistanceSquared(actor.CurrentCell,candidate.Target.CurrentCell)) != bestScore);
 
-            Candidate selected = SelectTargetByPriority(candidates);
             CombatTargetSelectionStatus status =
+                selected.WaitingForArrival ? CombatTargetSelectionStatus.WaitingForArrival :
                 selected.PathLength == 0
                     ? CombatTargetSelectionStatus.ReadyToAttack
                     : CombatTargetSelectionStatus.MoveRequested;
 
             BoardCell nextCell = null;
-            if (selected.PathLength > 0)
-            {
-                var path = new List<BoardCell>();
-                if (!BoardPathfinder.TryFindPath(boardManager, actor, actor.CurrentCell, selected.AttackCell, path) || path.Count == 0)
-                    return CombatTargetSelection.NoTarget(actor);
-                nextCell = path[0];
-            }
+            if (selected.PathLength > 0 &&
+                (!BoardPathfinder.TryFindNextStep(boardManager, actor, actor.CurrentCell, selected.AttackCell, out nextCell) ||
+                 nextCell == null))
+                return CombatTargetSelection.NoTarget(actor);
 
             return new CombatTargetSelection(
                 actor,
@@ -185,12 +156,27 @@ namespace MonsterPouch.Gameplay.Board
             from == null || to == null ? int.MaxValue : Abs(from.X-to.X) + Abs(from.Y-to.Y);
 
         // Integer squared distance preserves Euclidean ordering without floating-point
-        // ties. Callers pass CurrentCell: a movement reservation is not a reached cell.
+        // ties. Selection may project a validated arrival; attack range still uses occupancy.
         public static int DistanceSquared(BoardCell from, BoardCell to)
         {
             if (from == null || to == null) return int.MaxValue;
             int dx = from.X - to.X, dy = from.Y - to.Y;
             return dx * dx + dy * dy;
+        }
+
+        // Only a real, opposing rider/host pair can make melee contact at distance zero.
+        internal static bool InContact(BattleUnit actor,BattleUnit target)
+        {
+            if(actor==null || target==null || actor.Side==target.Side || actor.CurrentCell==null)return false;
+            if(actor.CurrentCell!=target.CurrentCell)return IsInAttackRange(actor.BaseStats,actor.CurrentCell,target.CurrentCell);
+            return ReferenceEquals(actor.MikoHost,target)||ReferenceEquals(target.MikoHost,actor);
+        }
+
+        public static bool IsInAttackRange(UnitStats stats,BoardCell actorCell,BoardCell targetCell)
+        {
+            if(actorCell==null||targetCell==null||actorCell==targetCell)return false;
+            if(stats.DefinitionId=="miko")return IsInBasicAttackRange(actorCell,targetCell);
+            return stats.BasicRangeArea?.IsEdited==true?AbilityAreaResolver.Contains(stats.BasicRangeArea,targetCell.X-actorCell.X,targetCell.Y-actorCell.Y):IsInAttackRange(actorCell,targetCell,stats.AttackRange);
         }
 
         public static bool IsInAttackRange(BoardCell actorCell, BoardCell targetCell, int range)
@@ -220,87 +206,108 @@ namespace MonsterPouch.Gameplay.Board
                 return false;
             }
 
-            return ReferenceEquals(unit.CurrentCell.OccupiedBy, unit);
+            return ReferenceEquals(unit.CurrentCell.OccupiedBy, unit) || unit.HasValidMikoAttachment(boardManager);
         }
 
         private static bool TryEvaluateEnemy(
             BoardManager boardManager,
             BattleUnit actor,
             BattleUnit target,
-            int[,] reachableDistances,
+            BoardCell incomingDestination,
+            ReadOnlySpan<int> reachableDistances,
             out Candidate candidate)
         {
-            candidate = null;
+            candidate = default;
 
-            int range = actor.BaseStats.AttackRange;
-            if (IsInAttackRange(actor.CurrentCell, target.CurrentCell, range))
+            if (InContact(actor,target))
             {
                 candidate = new Candidate(
                     target,
                     actor.CurrentCell,
-                    null,
                     0);
                 return true;
             }
 
-            var shortestPositions = new List<AttackPosition>();
-            int shortestPathLength = int.MaxValue;
-
-            for (int y = 0; y < BoardManager.Height; y++)
+            // Only the simulation supplies destinations backed by a live step.
+            // A projected cell permits waiting, never an early attack or occupancy.
+            if (incomingDestination != null && boardManager.IsManagedCell(incomingDestination) &&
+                ReferenceEquals(target.ReservedCell, incomingDestination) &&
+                ReferenceEquals(incomingDestination.ReservedBy, target) &&
+                IsInAttackRange(actor.BaseStats, actor.CurrentCell, incomingDestination))
             {
-                for (int x = 0; x < BoardManager.Width; x++)
-                {
-                    BoardCell attackCell = boardManager.GetCell(x, y);
-                    int pathLength = reachableDistances[x, y];
-                    if (pathLength < 0 || !IsInAttackRange(attackCell, target.CurrentCell, range)) continue;
-                    var position =
-                        new AttackPosition(attackCell, null, pathLength);
-
-                    if (pathLength < shortestPathLength)
-                    {
-                        shortestPathLength = pathLength;
-                        shortestPositions.Clear();
-                        shortestPositions.Add(position);
-                    }
-                    else if (pathLength == shortestPathLength)
-                    {
-                        shortestPositions.Add(position);
-                    }
-                }
+                candidate = new Candidate(target, actor.CurrentCell, 0, incomingDestination, true);
+                return true;
             }
 
-            if (shortestPositions.Count == 0)
-                return false;
-
-            AttackPosition selected =
-                SelectAttackPositionByPriority(shortestPositions, actor.Side);
-
-            candidate = new Candidate(
-                target,
-                selected.Cell,
-                selected.NextCell,
-                selected.PathLength);
+            // Row-major order also supplies the stable fallback when priorities cycle.
+            Span<int> shortest = stackalloc int[BoardPathfinder.CellCount];
+            int count = 0;
+            int shortestLength = int.MaxValue;
+            for (int i = 0; i < reachableDistances.Length; i++)
+            {
+                int length = reachableDistances[i];
+                if (length < 0 || length > shortestLength) continue;
+                BoardCell cell = BoardPathfinder.Cell(boardManager, i);
+                if (!IsInAttackRange(actor.BaseStats, cell, target.CurrentCell)) continue;
+                if (length < shortestLength)
+                {
+                    shortestLength = length;
+                    count = 0;
+                }
+                shortest[count++] = i;
+            }
+            if (count == 0) return false;
+            BoardCell selected = SelectAttackPositionByPriority(boardManager, shortest.Slice(0, count), actor.Side);
+            candidate = new Candidate(target, selected, shortestLength);
             return true;
         }
 
-        private static Candidate SelectTargetByPriority(
-            List<Candidate> candidates)
+        private static int KeepBestCandidates(BattleUnit actor, Span<Candidate> candidates)
         {
-            Candidate dominant = null;
+            // Baltrik ranks HP before distance. Other policies break distance ties by health.
+            bool baltrik = actor.BaseStats.HasEffect("baltrik-stunning-headbutt");
+            var policy = actor.BaseStats.TargetPolicy;
+            decimal bestHealth = decimal.MaxValue;
+            int nearest = int.MaxValue;
+            int count = 0;
+            for (int i = 0; i < candidates.Length; i++)
+            {
+                var candidate = candidates[i];
+                var target = candidate.Target;
+                int distance = DistanceSquared(actor.CurrentCell, candidate.SelectionCell);
+                decimal health = baltrik || policy == TargetPolicy.LowestHealth ? target.PreciseHealth :
+                    policy == TargetPolicy.MostMissingHealth ? -(target.BaseStats.MaxHealth - target.PreciseHealth) : 0m;
+                int rank = baltrik ? health.CompareTo(bestHealth) : distance.CompareTo(nearest);
+                if (rank == 0) rank = baltrik ? distance.CompareTo(nearest) : health.CompareTo(bestHealth);
+                if (rank > 0) continue;
+                if (rank < 0)
+                {
+                    bestHealth = health;
+                    nearest = distance;
+                    count = 0;
+                }
+                candidates[count++] = candidate;
+            }
+            return count;
+        }
 
-            for (int i = 0; i < candidates.Count; i++)
+        private static Candidate SelectTargetByPriority(ReadOnlySpan<Candidate> candidates)
+        {
+            int dominant = -1;
+
+            for (int i = 0; i < candidates.Length; i++)
             {
                 Candidate possibleDominant = candidates[i];
                 bool beatsEveryOther = true;
 
-                for (int j = 0; j < candidates.Count; j++)
+                for (int j = 0; j < candidates.Length; j++)
                 {
                     if (i == j)
                         continue;
 
                     Candidate other = candidates[j];
                     BoardPriorityResult result =
-                        BoardPriorityResolver.CompareInRoundPosition(possibleDominant.Target, other.Target);
+                        CompareTargetPriority(possibleDominant, other);
 
                     if (result != BoardPriorityResult.First)
                     {
@@ -312,25 +319,25 @@ namespace MonsterPouch.Gameplay.Board
                 if (!beatsEveryOther)
                     continue;
 
-                if (dominant != null)
+                if (dominant >= 0)
                 {
-                    dominant = null;
+                    dominant = -1;
                     break;
                 }
 
-                dominant = possibleDominant;
+                dominant = i;
             }
 
-            if (dominant != null)
-                return dominant;
+            if (dominant >= 0)
+                return candidates[dominant];
 
             Candidate selected = candidates[0];
 
-            for (int i = 1; i < candidates.Count; i++)
+            for (int i = 1; i < candidates.Length; i++)
             {
                 if (CompareStableCoordinates(
-                        candidates[i].Target.CurrentCell,
-                        selected.Target.CurrentCell) < 0)
+                        candidates[i].SelectionCell,
+                        selected.SelectionCell) < 0)
                 {
                     selected = candidates[i];
                 }
@@ -339,64 +346,37 @@ namespace MonsterPouch.Gameplay.Board
             return selected;
         }
 
-        private static AttackPosition SelectAttackPositionByPriority(
-            List<AttackPosition> positions,
-            BoardSide actorSide)
+        private static BoardPriorityResult CompareTargetPriority(Candidate first, Candidate second)
         {
-            AttackPosition dominant = null;
+            var value = BoardPriorityResolver.CompareCellValue(first.SelectionCell, second.SelectionCell);
+            if (value != BoardPriorityResult.Unresolved) return value;
+            if (first.Target.IQSpeed != second.Target.IQSpeed)
+                return first.Target.IQSpeed > second.Target.IQSpeed ? BoardPriorityResult.First : BoardPriorityResult.Second;
+            return BoardPriorityResolver.ComparePositionalPriority(first.SelectionCell, first.Target.Side,
+                second.SelectionCell, second.Target.Side);
+        }
 
-            for (int i = 0; i < positions.Count; i++)
+        private static BoardCell SelectAttackPositionByPriority(BoardManager board,
+            ReadOnlySpan<int> positions, BoardSide side)
+        {
+            BoardCell dominant = null;
+            for (int i = 0; i < positions.Length; i++)
             {
-                AttackPosition possibleDominant = positions[i];
-                bool beatsEveryOther = true;
-
-                for (int j = 0; j < positions.Count; j++)
+                BoardCell cell = BoardPathfinder.Cell(board, positions[i]);
+                bool wins = true;
+                for (int j = 0; j < positions.Length; j++)
                 {
-                    if (i == j)
-                        continue;
-
-                    BoardPriorityResult result =
-                        BoardPriorityResolver.ComparePositionalPriority(
-                            possibleDominant.Cell,
-                            actorSide,
-                            positions[j].Cell,
-                            actorSide);
-
-                    if (result != BoardPriorityResult.First)
-                    {
-                        beatsEveryOther = false;
-                        break;
-                    }
-                }
-
-                if (!beatsEveryOther)
-                    continue;
-
-                if (dominant != null)
-                {
-                    dominant = null;
+                    if (i == j) continue;
+                    if (BoardPriorityResolver.ComparePositionalPriority(cell, side,
+                        BoardPathfinder.Cell(board, positions[j]), side) == BoardPriorityResult.First) continue;
+                    wins = false;
                     break;
                 }
-
-                dominant = possibleDominant;
+                if (!wins) continue;
+                if (dominant != null) return BoardPathfinder.Cell(board, positions[0]);
+                dominant = cell;
             }
-
-            if (dominant != null)
-                return dominant;
-
-            AttackPosition selected = positions[0];
-
-            for (int i = 1; i < positions.Count; i++)
-            {
-                if (CompareStableCoordinates(
-                        positions[i].Cell,
-                        selected.Cell) < 0)
-                {
-                    selected = positions[i];
-                }
-            }
-
-            return selected;
+            return dominant ?? BoardPathfinder.Cell(board, positions[0]);
         }
 
         private static int CompareStableCoordinates(
@@ -413,10 +393,10 @@ namespace MonsterPouch.Gameplay.Board
         }
 
         private static bool ContainsReference(
-            List<BattleUnit> units,
+            IReadOnlyList<BattleUnit> units, int end,
             BattleUnit candidate)
         {
-            for (int i = 0; i < units.Count; i++)
+            for (int i = 0; i < end; i++)
             {
                 if (ReferenceEquals(units[i], candidate))
                     return true;

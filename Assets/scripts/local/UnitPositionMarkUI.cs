@@ -22,8 +22,8 @@ namespace MonsterPouch.Local
             var root = (RectTransform)transform;
             root.anchorMin = root.anchorMax = new Vector2(1, 0);
             root.pivot = Vector2.one * .5f;
-            root.anchoredPosition = new Vector2(11, 20);
-            root.sizeDelta = new Vector2(17, 17);
+            root.anchoredPosition = new Vector2(13, 20);
+            root.sizeDelta = new Vector2(21, 21);
             var ring = gameObject.AddComponent<CombatBadgeRing>();
             ring.raycastTarget = false;
             ring.Set(new Color(.21f, .53f, .75f), 1, false, 0, false, false);
@@ -33,7 +33,7 @@ namespace MonsterPouch.Local
             icon.sprite = AbilityArtwork.Get("tauris-mark");
             icon.raycastTarget = false;
             icon.preserveAspect = true;
-            icon.rectTransform.sizeDelta = new Vector2(14, 14);
+            icon.rectTransform.sizeDelta = new Vector2(18, 18);
         }
     }
 }

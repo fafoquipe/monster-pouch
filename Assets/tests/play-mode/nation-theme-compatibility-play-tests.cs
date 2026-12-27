@@ -51,7 +51,7 @@ public sealed class NationThemeCompatibilityPlayTests
         Assert.IsNotNull(CardTableTheme.MiniWorld(style));
         {
             var art=CardTableTheme.NationArtwork(style);Assert.IsNotNull(art);Assert.AreEqual(id,art.NationId);
-            Assert.IsNotNull(art.LobbyBackground);Assert.AreSame(art.Miniature,CardTableTheme.MiniWorld(style));
+            Assert.IsNotNull(art.LobbyBackground);Assert.AreSame((id=="naturalis"?MonsterPouch.Local.Updates.ContentUpdateClient.Naturalis:null)??art.Miniature,CardTableTheme.MiniWorld(style));
             Assert.IsNotNull(art.CombatPanorama);Assert.Greater(art.PlayableArea.width,0);Assert.Greater(art.PlayableArea.height,0);
             Assert.IsNotNull(art.CombatPortrait);Assert.Greater(art.PortraitPlayableArea.width,0);Assert.Greater(art.PortraitPlayableArea.height,0);
             Assert.That(art.PortraitPlayableArea.xMin,Is.InRange(0,1));Assert.That(art.PortraitPlayableArea.xMax,Is.InRange(0,1));

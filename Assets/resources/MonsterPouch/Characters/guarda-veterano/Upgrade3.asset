@@ -13,23 +13,25 @@ MonoBehaviour:
   m_Name: Upgrade3
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: guarda-veterano-zarza-despierta
+    EffectId: veldor-broad-sowing
     Trigger: 0
     EveryAttacks: 0
     Id: guarda-veterano-zarza-despierta
-    Name: Zarza despierta
-    Description: "Liana: da\xF1o m\xE1gico {damage}. Veneno: {poisonDamage}/s, {poisonDuration}
-      s; reduce curaci\xF3n recibida."
+    Name: Siembra Amplia
+    NameEs: Siembra Amplia
+    NameEn: Broad Sowing
+    AutoNameEs: Siembra Amplia
+    AutoNameEn: Broad Sowing
+    Description: "Añade {extraColumns} carriles laterales: centro, derecha e izquierda. Siembra los huecos de la primera fila frontal disponible, sin límite de semillas activas."
     Parameters:
-    - Key: damage
-      Value: 20
-    - Key: poisonDamage
+    - Key: extraColumns
       Value: 2
-    - Key: poisonDuration
-      Value: 3
+    - Key: seedLimit
+      Value: 0
     Area:
       Shape: 0
       SquareSize: 0
+      DiamondRadius: 0
       IncludeCenter: 0
       UpWidth: 1
       UpDepth: 0

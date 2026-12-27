@@ -84,12 +84,71 @@ public sealed class CharacterPreviewPlayTests
         Assert.AreEqual(id,new LocalDeckStore(directory).LoadOrImport("",ui.Match.Config,Decks.Current.Monster,original).Current.Whelps[slot]);
     }
 
-    [UnityTest] public IEnumerator SelectingAnotherCardMovesOnlyTheInlineActionsAndKeepsTheGrid()
+    [UnityTest] public IEnumerator CompactBriefKeepsCrestSlotsAndFiveDeckPortraitsWhileSelectedFigureApproaches()
+    {
+        var shelf=PanelNamed("Brief cabinet");
+        var crest=PanelNamed("Cabinet crest");
+        Vector2 GetFeet(int i)=>PanelNamed(i<0?"deck-monster":"deck-slot-"+i).anchoredPosition;
+        var positions=Enumerable.Range(-1,8).Select(GetFeet).ToArray();
+        int initial=ui.ActiveDeck;
+        yield return SaveBriefView("estante-completo");
+        int selectedSlot=System.Array.FindIndex(Decks.Current.Whelps,id=>!string.IsNullOrEmpty(id));
+        Assert.GreaterOrEqual(selectedSlot,0);
+        yield return Tap("deck-slot-"+selectedSlot);
+        Assert.AreSame(shelf,PanelNamed("Brief cabinet"));
+        Assert.AreSame(crest,PanelNamed("Cabinet crest"));
+        Assert.IsTrue(crest.gameObject.activeInHierarchy);
+        Assert.AreSame(PanelNamed("Character selection"),shelf.parent);
+        CollectionAssert.AreEqual(positions,Enumerable.Range(-1,8).Select(GetFeet).ToArray());
+        Assert.AreEqual(5,PanelNamed("Brief deck portraits").GetComponentsInChildren<Button>().Length);
+        Assert.IsNull(shelf.Find("Cabinet controls"));
+        Assert.AreEqual(45,PanelNamed("Collection viewport").GetComponent<CollectionGridWindow>().ItemCount);
+        var selected=PanelNamed("deck-slot-"+selectedSlot).GetComponentInChildren<LobbyFrameGraphic>();
+        Assert.IsTrue(selected.GetComponent<BriefFigureFocus>().IsSelected);
+        Assert.AreEqual(1.12f,selected.rectTransform.localScale.x,.0001f);
+        Assert.IsFalse(shelf.GetComponentsInChildren<RectTransform>().Any(r=>r.name=="Selected position arrow"));
+        yield return SaveBriefView("seleccion-y-retratos");
+        yield return Tap("deck-monster");
+        var selectedHero=PanelNamed("deck-monster").GetComponentInChildren<BriefFigureFocus>();
+        if(!string.IsNullOrEmpty(Decks.Current.Monster))Assert.IsTrue(selectedHero!=null&&selectedHero.IsSelected);
+        int next=(initial+1)%DeckLibrary.DeckCount;
+        yield return Tap("Brief deck portrait "+(next+1));
+        Assert.AreEqual(next,ui.ActiveDeck);
+        selectedHero=PanelNamed("deck-monster").GetComponentInChildren<BriefFigureFocus>();
+        if(!string.IsNullOrEmpty(Decks.Current.Monster))Assert.IsTrue(selectedHero!=null&&selectedHero.IsSelected);
+        yield return Tap("Close brief selection");
+        yield return new WaitForSecondsRealtime(.15f);
+        shelf=PanelNamed("Brief cabinet");
+        Assert.AreEqual(Vector3.one,shelf.localScale);
+        Assert.IsNull(shelf.Find("Cabinet controls"));
+        Assert.IsTrue(PanelNamed("Cabinet crest").gameObject.activeInHierarchy);
+        ui.SelectDeck(initial);
+    }
+
+    IEnumerator SaveBriefView(string name)
+    {
+        yield return new WaitForEndOfFrame();
+        var dir=System.IO.Path.Combine(System.IO.Path.GetDirectoryName(Application.dataPath),"Logs","local-validation","brief-selection");
+        System.IO.Directory.CreateDirectory(dir);
+        var shot=ScreenCapture.CaptureScreenshotAsTexture();
+        try{System.IO.File.WriteAllBytes(System.IO.Path.Combine(dir,name+".png"),shot.EncodeToPNG());}
+        finally{Object.Destroy(shot);}
+    }
+
+    [UnityTest] public IEnumerator OutsideMiniPanelCardPressChoosesAnotherCardInOneTap()
     {
         var heroes=ui.Match.Config.Units.Where(d=>d.IsMonster).ToArray();
         string before=Decks.Serialize();ui.OpenCharacterPicker(-1);yield return null;
         yield return Tap("loadout-"+heroes[0].Id);AssertPreview(heroes[0].Id);
-        yield return Tap("loadout-"+heroes[1].Id);AssertPreview(heroes[1].Id);
+        var rect=(RectTransform)ButtonNamed("loadout-"+heroes[1].Id).transform;
+        var e=new PointerEventData(EventSystem.current){position=RectTransformUtility.WorldToScreenPoint(null,rect.TransformPoint(rect.rect.center)),
+            button=PointerEventData.InputButton.Left};
+        var hits=new System.Collections.Generic.List<RaycastResult>();
+        EventSystem.current.RaycastAll(e,hits);
+        var handler=ExecuteEvents.GetEventHandler<IPointerClickHandler>(hits[0].gameObject);
+        Assert.AreSame(ButtonNamed("loadout-"+heroes[1].Id).gameObject,handler);
+        ExecuteEvents.Execute(handler,e,ExecuteEvents.pointerClickHandler);
+        yield return null;AssertPreview(heroes[1].Id);AssertUnchanged(before);
         Assert.AreEqual(1,ui.CanvasRoot.GetComponentsInChildren<RectTransform>().Count(r=>r.name=="Character actions"));
         AssertStaticGrid(true);AssertUnchanged(before);
     }
@@ -162,6 +221,16 @@ public sealed class CharacterPreviewPlayTests
         string before=Decks.Serialize();string[] original=(string[])Decks.Current.Whelps.Clone();
         ui.OpenCollection();yield return null;yield return Tap("MONSTERS");AssertStaticGrid(true);
         yield return Tap("loadout-"+id);AssertUnchanged(before);
+        // The first press outside Detail/Use belongs to the dismiss surface.
+        var tab=(RectTransform)ButtonNamed("MONSTERS").transform;
+        var press=new PointerEventData(EventSystem.current){button=PointerEventData.InputButton.Left,
+            position=RectTransformUtility.WorldToScreenPoint(null,tab.TransformPoint(tab.rect.center))};
+        var hits=new System.Collections.Generic.List<RaycastResult>();EventSystem.current.RaycastAll(press,hits);
+        Assert.IsNotEmpty(hits);
+        Assert.IsNotNull(hits[0].gameObject.GetComponent<OutsidePanelDismissal>(),hits[0].gameObject.name);
+        ExecuteEvents.Execute(hits[0].gameObject,press,ExecuteEvents.pointerDownHandler);
+        yield return null;
+        Assert.IsFalse(ui.CanvasRoot.GetComponentsInChildren<RectTransform>().Any(r=>r.name=="Character actions"));
         yield return Tap("MONSTERS");AssertStaticGrid(true);AssertUnchanged(before);
         yield return Tap("loadout-"+id);yield return Tap("character-preview-use");
         Assert.AreEqual(id,Decks.Current.Monster);CollectionAssert.AreEqual(original,Decks.Current.Whelps);
@@ -185,16 +254,8 @@ public sealed class CharacterPreviewPlayTests
         {
             string id=drawings[i].UnitId;
             Assert.IsNotNull(drawings[i].transform.parent.GetComponentInChildren<LobbyContactShadow>(),id);
-            if(drawings[i].UsesCharacterIdle)
-                Assert.AreSame(CharacterUiArtwork.GetCharacter(id).Visuals.Idle(MonsterPouch.Gameplay.Presentation.UnitFacing.South),originals[i],id+": preserve the existing full-body idle fallback.");
-            else
-            {
-                Assert.AreEqual("gogos-minis-idle-"+id,originals[i].name,id);
-                // Preserve the approved idle for this surface, including Home.
-                string idlePath=drawings[i].SourceClip.idleTexture;
-                Assert.IsNotEmpty(idlePath,id);
-                Assert.AreSame(Resources.Load<Texture2D>(idlePath),originals[i].texture,id+": preserve the configured idle artwork.");
-            }
+            Assert.IsTrue(drawings[i].UsesIllustratedIdle,id);
+            Assert.AreSame(PlayableMenuIdle.Illustration(id),originals[i],id);
             var personality=personalities.FirstOrDefault(p=>p.UnitId==id);
             if(personality!=null)
             {
@@ -268,6 +329,35 @@ public sealed class CharacterPreviewPlayTests
         {
             hero.LobbySizePercent=heroLobby;hero.BriefSizePercent=heroBrief;piece.BriefSizePercent=pieceBrief;
         }
+    }
+    [UnityTest] public IEnumerator ShelfUsesItsOwnEditableScaleAndHeroTapLeavesTrophyRouteReachable()
+    {
+        ui.OpenHome();yield return new WaitForSecondsRealtime(.3f);
+        var art=CharacterUiArtwork.GetCharacter(Decks.Current.Monster).Visuals;
+        float shelf=art.ShelfSizePercent,brief=art.BriefSizePercent,lobby=art.LobbySizePercent;
+        try
+        {
+            var hero=PanelNamed("Choose featured Monster");
+            var pedestal=ui.CanvasRoot.GetComponentsInChildren<RectTransform>().Single(r=>r.name=="Home character pedestal");
+            Vector2 pedestalSize=pedestal.rect.size;
+            hero.GetComponent<Button>().onClick.Invoke();yield return new WaitForSecondsRealtime(.3f);
+            Assert.AreEqual(1,ui.MenuTab);Assert.IsNotNull(PanelNamed("deck-monster"));
+            art.ShelfSizePercent=100;art.BriefSizePercent=81;art.LobbySizePercent=100;
+            ui.RenderPage();yield return null;
+            var before=CaptureMenuGeometry(PanelNamed("deck-monster"));
+            art.ShelfSizePercent=150;ui.RenderPage();yield return null;
+            var after=CaptureMenuGeometry(PanelNamed("deck-monster"));
+            Assert.That(after.body.x,Is.EqualTo(before.body.x*1.5f).Within(.02f));
+            Assert.That(after.shadow.x,Is.EqualTo(before.shadow.x*1.5f).Within(.02f));
+            Assert.Less(Vector3.Distance(before.feet,after.feet),.02f);Assert.AreSame(before.sprite,after.sprite);
+            Assert.AreEqual(.81f,art.GetBriefScale());Assert.AreEqual(1,art.GetLobbyScale());
+            ui.OpenHome();yield return new WaitForSecondsRealtime(.3f);
+            Assert.AreEqual(pedestalSize,ui.CanvasRoot.GetComponentsInChildren<RectTransform>().Single(r=>r.name=="Home character pedestal").rect.size);
+            PanelNamed("Lobby trophies").GetComponent<Button>().onClick.Invoke();yield return null;
+            Assert.IsTrue(Object.FindFirstObjectByType<MonsterPouch.Local.Boards.ProgressionRoadScreen>()!=null||
+                ui.CanvasRoot.GetComponentsInChildren<Text>().Any(t=>t.text=="Could not load progression. Please try again."||t.text=="No se pudo cargar el progreso. Vuelve a intentarlo."),"The trophy button reaches the road or its explicit account-availability gate.");
+        }
+        finally{art.ShelfSizePercent=shelf;art.BriefSizePercent=brief;art.LobbySizePercent=lobby;ui.CloseModal();}
     }
     (Vector2 body,Vector2 shadow,Vector3 feet,Sprite sprite) CaptureMenuGeometry(Transform panel)
     {
@@ -366,15 +456,23 @@ public sealed class CharacterPreviewPlayTests
         var ids=grid.GetComponentsInChildren<Button>().Where(b=>b.name.StartsWith("loadout-")).Select(b=>b.name.Substring(8)).ToArray();
         var window=grid.parent.GetComponent<CollectionGridWindow>();Assert.IsNotNull(window);
         string faction=(string)typeof(LocalGameUI).GetField("collectionFaction",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(ui);
-        var all=BriefCollectionFilter.Select(ui.Match.Config.Units,monsters,faction).Select(d=>d.Id).ToArray();
+        var all=(window.HasCustomLayout?FactionCollectionLayout.Build(ui.Match.Config.Units,ui.CollectionShowsAll?(bool?)null:monsters,faction).Units:BriefCollectionFilter.Select(ui.Match.Config.Units,monsters,faction)).Select(d=>d.Id).ToArray();
         CollectionAssert.AreEqual(all,window.ItemIds,"The filtered model includes every matching character, even offscreen.");
         var scroll=grid.parent.GetComponent<ScrollRect>();
         int columns=Mathf.Max(1,Mathf.FloorToInt((scroll.viewport.rect.width+12)/124));
-        var visible=BriefCollectionFilter.VisibleIndices(all.Length,columns,scroll.content.anchoredPosition.y,scroll.viewport.rect.height).Select(i=>all[i]);
+        float offset=scroll.content.anchoredPosition.y;
+        var visible=(window.HasCustomLayout?Enumerable.Range(0,all.Length).Where(i=>window.ItemBounds(i).yMax>offset&&window.ItemBounds(i).yMin<offset+scroll.viewport.rect.height):BriefCollectionFilter.VisibleIndices(all.Length,columns,offset,scroll.viewport.rect.height)).Select(i=>all[i]);
         CollectionAssert.AreEquivalent(visible,ids,"Only viewport rows may instantiate full-body cards.");
         Assert.LessOrEqual(window.PooledCellCount,Mathf.Min(all.Length,columns*(Mathf.CeilToInt(scroll.viewport.rect.height/136)+1)));
+        foreach(var picture in grid.GetComponentsInChildren<Image>().Where(i=>i.name=="Illustrated roster figure"))
+        {
+            string id=picture.transform.parent.name.Substring(8);
+            Assert.AreSame(PlayableMenuIdle.Illustration(id),picture.sprite,id+": a recycled card must show the current character illustration");
+            Assert.Greater(picture.color.a,0,id+": the portrait is transparent");
+        }
         var bodies=grid.GetComponentsInChildren<LobbyFrameGraphic>();
-        CollectionAssert.AreEquivalent(ids,bodies.Select(d=>d.UnitId),"Every selection card must contain its full body.");
+        var illustrated=grid.GetComponentsInChildren<Image>().Where(i=>i.name=="Illustrated roster figure").Select(i=>i.transform.parent.name.Substring(8));
+        CollectionAssert.AreEquivalent(ids,bodies.Select(d=>d.UnitId).Concat(illustrated),"Every selection card must contain its full body.");
         foreach(var body in bodies) {
             Assert.IsNotNull(body.CurrentSprite,body.UnitId);
             if(body.UsesCharacterIdle)Assert.AreSame(CharacterUiArtwork.GetCharacter(body.UnitId).Visuals.Idle(MonsterPouch.Gameplay.Presentation.UnitFacing.South),body.CurrentSprite);
@@ -439,11 +537,10 @@ public sealed class CharacterPreviewPlayTests
         var viewport=PanelNamed("Collection viewport");var scroll=viewport.GetComponent<ScrollRect>();
         var window=viewport.GetComponent<CollectionGridWindow>();
         int index=System.Array.IndexOf(window.ItemIds.ToArray(),id);Assert.GreaterOrEqual(index,0,id+": absent from the selected filters.");
-        int columns=Mathf.Max(1,Mathf.FloorToInt((viewport.rect.width+12)/124));
         for(int attempt=0;attempt<64;attempt++)
         {
             if(ui.CanvasRoot.GetComponentsInChildren<Button>().Any(b=>b.name=="loadout-"+id))yield break;
-            float direction=index/columns*136<scroll.content.anchoredPosition.y?1:-1;
+            float direction=window.ItemBounds(index).y<scroll.content.anchoredPosition.y?1:-1;
             var pointer=new PointerEventData(EventSystem.current){position=RectTransformUtility.WorldToScreenPoint(null,viewport.TransformPoint(viewport.rect.center)),scrollDelta=new Vector2(0,direction*6)};
             var hits=new System.Collections.Generic.List<RaycastResult>();EventSystem.current.RaycastAll(pointer,hits);
             Assert.IsNotEmpty(hits);var handler=ExecuteEvents.GetEventHandler<IScrollHandler>(hits[0].gameObject);
@@ -451,6 +548,38 @@ public sealed class CharacterPreviewPlayTests
             ExecuteEvents.Execute(handler,pointer,ExecuteEvents.scrollHandler);yield return null;Canvas.ForceUpdateCanvases();
         }
         Assert.Fail("Virtualized card never became visible: "+id);
+    }
+
+    [UnityTest] public IEnumerator FixedSlotPickerKeepsLibraryCategoryAndFactionAndReturnsToTheSameSlotFromDetails()
+    {
+        ui.OpenCollection();yield return null;
+        yield return Tap("WHELPS");yield return Tap("Collection faction filter");yield return Tap("Collection faction aquarion");
+        string before=Decks.Serialize(),selection=ui.SelectedId;
+        ui.OpenCharacterPicker(-1);yield return null;
+        var window=PanelNamed("Collection viewport").GetComponent<CollectionGridWindow>();
+        Assert.IsTrue(window.HasCustomLayout);Assert.IsTrue(window.ItemIds.All(id=>ui.Match.Config.Get(id).IsMonster&&BriefCollectionFilter.FactionOf(id)=="aquarion"));
+        string hero=window.ItemIds.First();yield return Tap("loadout-"+hero);AssertPreview(hero);
+        yield return Tap("character-preview-details");yield return Tap("character-details-back");AssertPreview(hero);
+        Assert.AreEqual(-1,(int)typeof(LocalGameUI).GetField("collectionPickerSlot",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(ui));
+        AssertUnchanged(before);Assert.AreEqual(selection,ui.SelectedId);
+        ui.CloseModal();ui.OpenCollection();yield return null;
+        Assert.IsFalse(ui.CollectionShowsAll);AssertStaticGrid(false);
+        Assert.IsFalse((bool)typeof(LocalGameUI).GetField("collectionMonsters",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(ui),"Opening the fixed hero slot must not change the library's Whelps filter");
+        Assert.AreEqual("aquarion",(string)typeof(LocalGameUI).GetField("collectionFaction",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(ui));
+        const int slot=5;ui.OpenCharacterPicker(slot);yield return null;
+        yield return Tap("Collection faction filter");yield return Tap("Collection faction all");
+        window=PanelNamed("Collection viewport").GetComponent<CollectionGridWindow>();
+        Assert.IsTrue(window.ItemIds.All(id=>!ui.Match.Config.Get(id).IsMonster));
+        CollectionAssert.AreEqual(BriefCollectionFilter.FactionIds,window.ItemIds.Select(BriefCollectionFilter.FactionOf).Distinct());
+        string piece=window.ItemIds.Last(id=>!Decks.Current.Whelps.Contains(id));
+        yield return Tap("loadout-"+piece);AssertPreview(piece);
+        // The actual EventSystem tap below also checks the popover after scrolling
+        // has rebound pooled cards; invoking onClick directly would miss overlap.
+        yield return Tap("character-preview-details");yield return Tap("character-details-back");AssertPreview(piece);
+        Assert.AreEqual(slot,(int)typeof(LocalGameUI).GetField("collectionPickerSlot",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(ui));
+        AssertUnchanged(before);string[] original=(string[])Decks.Current.Whelps.Clone();string oldHero=Decks.Current.Monster;
+        yield return Tap("character-preview-use");Assert.AreEqual(piece,Decks.Current.Whelps[slot]);Assert.AreEqual(oldHero,Decks.Current.Monster);
+        for(int i=0;i<original.Length;i++)if(i!=slot)Assert.AreEqual(original[i],Decks.Current.Whelps[i]);
     }
 
     IEnumerator Tap(string name)

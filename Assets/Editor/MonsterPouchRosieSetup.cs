@@ -14,7 +14,6 @@ public static class MonsterPouchRosieSetup
 {
     const string Folder = "Assets/resources/MonsterPouch/Characters/rosie";
     const string Combat = "Assets/resources/MonsterPouch/Rosie/rosie-combat.png";
-    const string Icons = "Assets/resources/MonsterPouch/Rosie/rosie-atlas.png";
     const string Defeat = "Assets/resources/MonsterPouch/Rosie/rosie-defeat.png";
     const string Abilities = "Assets/resources/MonsterPouch/Rosie/rosie-abilities.png";
     const string Lobby = "Assets/resources/MonsterPouch/UI/LobbyFrames/clips.json";
@@ -24,9 +23,10 @@ public static class MonsterPouchRosieSetup
     public static void Apply()
     {
         if (EditorApplication.isPlayingOrWillChangePlaymode) throw new InvalidOperationException("Exit Play Mode first.");
-        Import(Combat, true); Import(Icons, false); Import(Defeat, true, true); Import(Abilities, false, false, true);
+        var rose = AssetDatabase.LoadAllAssetsAtPath(MonsterPouchFloralArt.RosePath).OfType<Sprite>().FirstOrDefault();
+        if (rose == null) throw new InvalidDataException("Missing current Rosie floral projectile: " + MonsterPouchFloralArt.RosePath);
+        Import(Combat, true); Import(Defeat, true, true); Import(Abilities, false, false, true);
         var sprites = AssetDatabase.LoadAllAssetsAtPath(Combat).OfType<Sprite>().ToDictionary(s => s.name);
-        var projectilesSprites = AssetDatabase.LoadAllAssetsAtPath(Icons).OfType<Sprite>().ToDictionary(s => s.name);
         var icons = AssetDatabase.LoadAllAssetsAtPath(Abilities).OfType<Sprite>().ToDictionary(s => s.name);
         var defeat = AssetDatabase.LoadAllAssetsAtPath(Defeat).OfType<Sprite>().ToDictionary(s => s.name);
         var definition = DocumentedRoster.CreateRosie();
@@ -94,7 +94,6 @@ public static class MonsterPouchRosieSetup
         var catalog = Resources.Load<UnitArtCatalog>("MonsterPouch/UnitArt");
         catalog.Units = catalog.Units.Where(a => a.Id != "rosie").Concat(new[] { art }).ToArray(); EditorUtility.SetDirty(catalog);
         var projectiles = Resources.Load<ProjectileArtCatalog>("MonsterPouch/ProjectileArt");
-        var rose = AssetDatabase.LoadAllAssetsAtPath(MonsterPouchFloralArt.RosePath).OfType<Sprite>().FirstOrDefault() ?? projectilesSprites["rose"];
         projectiles.Projectiles = projectiles.Projectiles.Where(a => a.UnitId != "rosie").Concat(new[] { new ProjectileArt
         { UnitId = "rosie", Flight = new[] { rose }, DisplaySize = 25, ReferencePixels = Mathf.Max(rose.rect.width, rose.rect.height), OrientToTarget = true } }).ToArray();
         EditorUtility.SetDirty(projectiles);

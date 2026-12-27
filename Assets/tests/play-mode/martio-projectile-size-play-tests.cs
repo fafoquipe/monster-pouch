@@ -86,10 +86,10 @@ public sealed class MartioProjectileSizePlayTests
         while (volley.Flight.Progress < 1.9) match.Advance(CombatSimulation.TickDuration);
         yield return null; yield return null;
         var effects = Object.FindFirstObjectByType<DocumentedBattleEffects>(); Assert.NotNull(effects);
-        // The controller is disabled by setup. Stop interpolation at the exact
-        // authoritative tick for reproducible rendering of both presentations.
+        // Freeze the shared presentation clock without overwriting simulation state.
         match.Pause(true);
-        typeof(DocumentedBattleEffects).GetField("martioBetweenTicks", Private).SetValue(effects, CombatSimulation.TickDuration);
+        var remaining=CombatSimulation.TickDuration-(match.Simulation.PresentationElapsed-match.Simulation.Elapsed);
+        double displayed=System.Math.Max(0,volley.Flight.Progress-volley.Speed*remaining);
         typeof(DocumentedBattleEffects).GetMethod("DrawMartioFlights", Private).Invoke(effects, null);
         var images = ui.CanvasRoot.GetComponentsInChildren<Image>().Where(i => i.name.StartsWith("Martio projectile ") && i.enabled)
             .OrderBy(i => i.name).ToArray(); Assert.AreEqual(3, images.Length);
@@ -102,14 +102,17 @@ public sealed class MartioProjectileSizePlayTests
         measured.AppendLine("Native Unity GameView 540x960; before=legacy rect sizes applied to the exact same rendered frame; after=current renderer.");
         measured.AppendLine("cellPixels=" + cellPixels + "; progress=" + volley.Flight.Progress + "; speed=" + volley.Speed + "; range=" + volley.Flight.Range);
         for (int i = 0; i < 3; i++) {
-            var p = volley.Flight.PositionAt((BraidedProjectile)i, volley.Flight.Progress);
+            var p = volley.Flight.PositionAt((BraidedProjectile)i, displayed);
             var world = match.Mapper.GetWorldPosition(match.Board.GetCell(0, 0)) +
                 new Vector3((float)p.X * match.Mapper.CellSize.x * flip, (float)p.Y * match.Mapper.CellSize.y * flip) + Vector3.up * .4f;
-            var expected = Point(world); expected = new Vector2(Mathf.Round(expected.x), Mathf.Round(expected.y));
+            var expected = Point(world);
             Assert.That(Vector2.Distance(images[i].rectTransform.anchoredPosition, expected), Is.LessThan(.01f), "Keep the exact simulation path and presentation anchor.");
             int frame = int.Parse(images[i].sprite.name.Substring(images[i].sprite.name.Length - 2));
             int bodyPixels = i == 0 ? new[] {92,95,96,95}[frame] : new[] {79,82,81,82}[frame];
-            float bodyCells = images[i].rectTransform.sizeDelta.x / cellPixels * bodyPixels / Mathf.Max(images[i].sprite.rect.width, images[i].sprite.rect.height);
+            // BoardVisualProjection changes apparent cell width along the board.
+            var localCellPixels=Vector2.Distance(expected,Point(world+Vector3.right*Mathf.Abs(match.Mapper.CellSize.x)));
+            Assert.Greater(localCellPixels,0);
+            float bodyCells = images[i].rectTransform.sizeDelta.x / localCellPixels * bodyPixels / Mathf.Max(images[i].sprite.rect.width, images[i].sprite.rect.height);
             var character = Resources.Load<MonsterPouch.Gameplay.Characters.CharacterDefinition>("MonsterPouch/Characters/martio/Character");
             Assert.NotNull(character);
             var visualSlot = character.Attack.ProjectileVisuals.Single(v => v.VariantId == (i == 0 ? "mars" : "moons"));
@@ -119,7 +122,8 @@ public sealed class MartioProjectileSizePlayTests
             // Body-only legacy constants predate the enabled editable visual tiers.
             float envelopePixels = i == 0 ? 154 : 151;
             float expectedBodyCells = 2f * Mathf.Clamp(visualSlot.SizePercent, 0, 100) / 100f * bodyPixels / envelopePixels;
-            Assert.That(bodyCells, Is.EqualTo(expectedBodyCells).Within(.001f));
+            Assert.That(bodyCells, Is.EqualTo(expectedBodyCells).Within(.001f),
+                $"lane {i} sprite {images[i].sprite.name}, cell {localCellPixels}, origin cell {cellPixels}, frame {frame}");
             Assert.IsFalse(images[i].raycastTarget);
             measured.AppendLine(images[i].name + "; sprite=" + images[i].sprite.name + "; bodyCells=" + bodyCells + "; rectPixels=" + images[i].rectTransform.sizeDelta.x + "; anchor=" + images[i].rectTransform.anchoredPosition);
         }

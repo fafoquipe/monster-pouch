@@ -17,29 +17,29 @@ MonoBehaviour:
     Trigger: 1
     EveryAttacks: 0
     Id: canonero-del-orvek-bomba-de-crater
-    Name: "Bomba de cr\xE1ter"
-    Description: "{damage} m\xE1gico al enemigo m\xE1s cercano y enemigos en radio
-      {radius}. Quemadura: {burnDamage}/s, {burnDuration} s. Alcance: {range}. Man\xE1:
-      {manaCost}."
+    Name: Cohete de Orvek
+    NameEs: Cohete de Orvek
+    NameEn: Orvek Rocket
+    AutoNameEs: Cohete de Orvek
+    AutoNameEn: Orvek Rocket
+    Description: "Lanza un cohete al enemigo m\xE1s cercano. Explota en {width}\xD7{width}:
+      {damage} de da\xF1o."
     Parameters:
     - Key: damage
-      Value: 17
-    - Key: radius
-      Value: 1
-    - Key: burnDamage
-      Value: 3
-    - Key: burnDuration
-      Value: 3
+      Value: 15
     - Key: range
       Value: 10
-    - Key: holdDuration
-      Value: 0.2
-    - Key: recoveryDuration
-      Value: 0.2
+    - Key: width
+      Value: 3
+    - Key: rechargePerTarget
+      Value: 1
+    - Key: projectileSpeed
+      Value: 4
     Area:
-      Shape: 1
+      Shape: 3
       SquareSize: 3
-      IncludeCenter: 0
+      DiamondRadius: 2
+      IncludeCenter: 1
       UpWidth: 1
       UpDepth: 0
       RightWidth: 1
@@ -63,7 +63,10 @@ MonoBehaviour:
     NameEnglish: Crater bomb
     NameSpanish: "Bomba de cr\xE1ter"
     OverrideSize: 1
-    SizePercent: 52
+    ArcHeightInCells: 1.15
+    OverridePlaybackSpeed: 0
+    PlaybackSpeed: 1
+    SizePercent: 68.5
     LegacyPercent: -1
     LegacyNoteEnglish: 
     LegacyNoteSpanish: 

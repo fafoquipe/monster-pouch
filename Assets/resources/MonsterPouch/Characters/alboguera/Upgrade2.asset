@@ -13,18 +13,23 @@ MonoBehaviour:
   m_Name: Upgrade2
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: alboguera-tempo-vivo
+    EffectId: alvora-reviving-notes
     Trigger: 0
     EveryAttacks: 0
     Id: alboguera-tempo-vivo
-    Name: Tempo vivo
-    Description: "El bono pasa a +30 % solo para el aliado con mayor DA\xD1O; los
-      adyacentes conservan +20 %."
+    Name: "Totem Musical"
+    NameEs: "Totem Musical"
+    AutoNameEs: "Totem Musical"
+    NameEn: "Musical Totem"
+    AutoNameEn: "Musical Totem"
+    Description: "Las notas otorgan Tótem durante {duration} s. Los aliados afectados reviven con el {healthPercent} % de su vida máxima."
     Parameters:
-    - Key: primaryAttackSpeed
-      Value: 0.5
-    - Key: secondaryAttackSpeed
+    - Key: duration
       Value: 0.2
+    - Key: healthPercent
+      Value: 10
+    - Key: reviveDelay
+      Value: 0.8
     Cost: 3
     HealthBonus: 0
     DamageBonus: 0

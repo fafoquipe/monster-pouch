@@ -14,13 +14,28 @@ namespace MonsterPouch.Gameplay.Units
         [SerializeField] private float energyPerAttack;
         [SerializeField] private float energyOnDamage;
         [SerializeField] private float energyPerSecond;
+        private readonly Dictionary<string,AbilityAreaDefinition> abilityRangeAreas = new Dictionary<string,AbilityAreaDefinition>(StringComparer.Ordinal);
+        public AbilityAreaDefinition RangeAreaFor(string effect) => effect != null && abilityRangeAreas.TryGetValue(effect, out var area) ? area.Copy() : null;
         private readonly Dictionary<string,AbilityAreaDefinition> abilityAreas = new Dictionary<string,AbilityAreaDefinition>(StringComparer.Ordinal);
         public AbilityAreaDefinition AreaFor(string effect) => effect != null && abilityAreas.TryGetValue(effect, out var area) ? area.Copy() : null;
         private readonly HashSet<string> effectIds = new HashSet<string>(StringComparer.Ordinal);
         private readonly Dictionary<string,float> abilityValues = new Dictionary<string,float>(StringComparer.Ordinal);
         public float ProjectileSpeed { get; private set; } = 10f;
+        public bool BasicEffectsAuthored {get;private set;}
+        public BasicEffectAssignment[] BasicEffects {get;private set;}=Array.Empty<BasicEffectAssignment>();
+        public bool BasicPiercing {get;private set;}
+        public float BasicAllyHeal {get;private set;}
+        public float BasicProjectileRange {get;private set;}
+        public float BasicProjectileWidth {get;private set;}
+        public float BasicEnergyDrain {get;private set;}
+        public float BasicDisarmDuration {get;private set;}
+        public AbilityAreaDefinition BasicRangeArea {get;private set;}
+        public AbilityAreaDefinition BasicImpactArea {get;private set;}
+        public bool BasicImpactAtCaster {get;private set;}
+        public string EnergyAbilityEffectId { get; private set; }
         public float AbilityValue(string effect, string key, float fallback) => abilityValues.TryGetValue(effect+":"+key,out var value)?value:fallback;
 
+        public OwnedUnit CombatOwner { get; private set; }
         public bool UsesDocumentedRules => usesDocumentedRules;
         public CombatRuleset Ruleset { get; private set; }
         public bool UsesEronyaRules => Ruleset == CombatRuleset.Eronya;
@@ -34,6 +49,11 @@ namespace MonsterPouch.Gameplay.Units
         public float EnergyPerAttack => energyPerAttack;
         public float EnergyOnDamage => energyOnDamage;
         public float EnergyPerSecond => energyPerSecond;
+        public float BasicStunDuration { get; private set; }
+        public float BasicBurnDamage { get; private set; }
+        public float BasicBurnDuration { get; private set; }
+        public float BasicSlowPercent {get;private set;}
+        public float BasicSlowDuration {get;private set;}
         public IReadOnlyCollection<string> EffectIds => new List<string>(effectIds).AsReadOnly();
         public bool HasEffect(string effectId) => effectId != null && effectIds.Contains(effectId);
         [SerializeField, Min(1)] private int maxHealth = 1;
@@ -142,13 +162,22 @@ namespace MonsterPouch.Gameplay.Units
                 summonInterval: definition.SummonInterval, maxLivingSummons: definition.MaxLivingSummons,
                 summonHealth: definition.SummonHealth, summonDamage: definition.SummonDamage,
                 summonAttackInterval: definition.SummonAttackInterval, summonMoveInterval: definition.SummonMoveInterval);
+            stats.CombatOwner=owned;
             stats.usesDocumentedRules = definition.UsesDocumentedRules;
             stats.Ruleset = definition.Ruleset;
             stats.BasicDamageType = definition.BasicDamageType;
             stats.Stars = definition.Ruleset == CombatRuleset.Eronya && owned != null ? Mathf.Clamp(owned.TrickCount, 0, 3) : 0;
             for(int i=0;owned!=null&&i<owned.Tricks.Length&&i<3;i++)
                 if(owned.Tricks[i])stats.purchasedTrickMask|=1<<i;
-            stats.definitionId = definition.Id;
+            stats.definitionId = definition.Id;stats.EnergyAbilityEffectId=definition.BaseAbility?.EffectId;
+            stats.BasicEffectsAuthored=definition.BasicEffectsAuthored;
+            stats.BasicEffects=BasicEffectAssignment.Copy(definition.BasicEffects);
+            if(stats.BasicEffectsAuthored)foreach(var assignment in stats.BasicEffects)BasicEffectAssignment.Validate(assignment);
+            stats.BasicImpactArea=definition.BasicImpactArea?.Copy();stats.BasicImpactAtCaster=definition.BasicImpactAtCaster;
+            stats.BasicPiercing=definition.BasicPiercing;stats.BasicAllyHeal=Mathf.Max(0,definition.BasicAllyHeal);stats.BasicProjectileRange=Mathf.Max(0,definition.BasicProjectileRange);stats.BasicProjectileWidth=Mathf.Max(0,definition.BasicProjectileWidth);
+            stats.BasicEnergyDrain=definition.BasicEnergyDrain;stats.BasicDisarmDuration=definition.BasicDisarmDuration;stats.BasicRangeArea=definition.BasicRangeArea?.Copy();
+            stats.BasicStunDuration=definition.BasicStunDuration;stats.BasicBurnDamage=definition.BasicBurnDamage;stats.BasicBurnDuration=definition.BasicBurnDuration;
+            stats.BasicSlowPercent=definition.BasicSlowPercent;stats.BasicSlowDuration=definition.BasicSlowDuration;
             var tail=BasicAttackTiming.DefaultTail(definition.Id);
             stats.AttackHold=BasicAttackTiming.Resolve(definition.AttackHold,tail.x);
             stats.AttackRecovery=BasicAttackTiming.Resolve(definition.AttackRecovery,tail.y);
@@ -159,11 +188,14 @@ namespace MonsterPouch.Gameplay.Units
             stats.energyPerSecond = Mathf.Max(0, definition.EnergyPerSecond);
             if (owned != null && !stats.UsesEronyaRules)
             {
-                stats.attack = Mathf.Max(0, stats.attack + owned.PersistentDamageBonus);
+                if(definition.Id!="sepora")stats.attack = Mathf.Max(0, stats.attack + owned.PersistentDamageBonus);
                 stats.AddMaxHealth(owned.PersistentHealthBonus);
             }
+            else if (owned != null && definition.IsMonster)
+                stats.AddMaxHealth(owned.ActiveTrickHealthBonus);
             stats.Apply(definition.BaseAbility);
-            if (stats.UsesEronyaRules) stats.Apply(definition.PassiveAbility);
+            if (stats.UsesEronyaRules||definition.Id=="anuik"||definition.Id=="atori") stats.Apply(definition.PassiveAbility);
+            if(definition.Id=="anuik"&&definition.PassiveAbility!=null)stats.reviveHealthFraction=Mathf.Clamp(AbilityBalance.Value(definition.PassiveAbility,"healthPercent",50)/100f,.01f,1);
             for (int i = 0; owned != null && i < 3; i++)
                 if (owned.Tricks[i] && definition.Tricks != null && i < definition.Tricks.Length)
                 { stats.Apply(definition.Tricks[i]); if(definition.IsMonster && !stats.UsesEronyaRules)break; }
@@ -175,15 +207,21 @@ namespace MonsterPouch.Gameplay.Units
         private void Apply(TrickDefinition effect)
         {
             if (effect == null) return;
+            if (!string.IsNullOrEmpty(effect.EffectId) && effect.RangeArea != null)
+                abilityRangeAreas[effect.EffectId] = effect.RangeArea.Copy();
             if (!string.IsNullOrEmpty(effect.EffectId) && AbilityAreaCatalog.Supports(effect.EffectId) && effect.Area != null)
                 abilityAreas[effect.EffectId] = effect.Area.Copy();
             foreach(var parameter in AbilityBalance.Resolve(effect))abilityValues[effect.EffectId+":"+parameter.Key]=parameter.Value;
             if (!string.IsNullOrWhiteSpace(effect.EffectId)) effectIds.Add(effect.EffectId);
+            if(effect.EffectId==GocharReworkDefinition.Expanded)
+            {BasicImpactArea=new AbilityAreaDefinition{Shape=AbilityAreaShape.Square,SquareSize=Mathf.Max(1,Mathf.RoundToInt(AbilityBalance.Value(effect,"basicWidth",3))),IncludeCenter=true};BasicImpactAtCaster=false;}
+            if(effect.EffectId==JazzyReworkDefinition.Expanded)
+                BasicImpactArea=JazzyReworkDefinition.BasicCross(Mathf.Max(1,Mathf.RoundToInt(AbilityBalance.Value(effect,"basicWidth",1))),Mathf.Max(0,Mathf.RoundToInt(AbilityBalance.Value(effect,"basicDepth",1))));
             // Eronya purchased effects own their parameterized modifiers; do not add legacy scalar deltas twice.
             if (UsesEronyaRules) return;
             maxHealth = Mathf.Max(1, maxHealth + effect.HealthBonus);
             attack = Mathf.Max(0, attack + (effect.EffectId == "kazuru-ring-throw" ? 0 : effect.DamageBonus));
-            attackRange = Mathf.Max(1, attackRange + effect.RangeBonus);
+            attackRange = Mathf.Max(1, attackRange + (effect.EffectId=="pinny-extended-reach"?Mathf.Max(0,Mathf.RoundToInt(AbilityBalance.Value(effect,"range",20))):effect.RangeBonus));
             attackSpeed /= Mathf.Max(0.1f, effect.AttackIntervalMultiplier);
             healOnHit += Mathf.Max(0, effect.HealOnHit);
             if (effect.BonusEveryHits > 0)

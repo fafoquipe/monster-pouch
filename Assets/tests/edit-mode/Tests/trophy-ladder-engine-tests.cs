@@ -56,7 +56,7 @@ public sealed class TrophyLadderEngineTests
     [TestCase("missing-stages")][TestCase("stage-gap-at-minimum")][TestCase("stage-order")]
     [TestCase("duplicate-stage")][TestCase("unknown-board")][TestCase("paid-board")]
     [TestCase("wrong-first-board")][TestCase("unknown-role")][TestCase("two-initial")]
-    [TestCase("zero-stage-loss")][TestCase("negative-stage-loss")]
+    [TestCase("negative-stage-loss")]
     public void MissingOrContradictoryExplicitConfigurationFails(string variation)
     {
         switch (variation)
@@ -83,11 +83,24 @@ public sealed class TrophyLadderEngineTests
             case "wrong-first-board": policy.Stages[0].BoardId = "qa-free"; break;
             case "unknown-role": catalogue.Boards[1].Role = TrophyBoardRole.Unspecified; break;
             case "two-initial": catalogue.Boards[1].Role = TrophyBoardRole.InitialProgression; break;
-            case "zero-stage-loss": policy.Stages[0].DefeatLossOverride = 0; break;
             case "negative-stage-loss": policy.Stages[1].DefeatLossOverride = -1; break;
         }
         Assert.IsFalse(TrophyLadderEngine.TryCreate(policy, catalogue, out var invalid, out var reason));
         Assert.IsNull(invalid); Assert.IsNotEmpty(reason);
+    }
+    [Test] public void ExplicitZeroStageLossRecordsDefeatWithoutReducingTrophiesAndReplaysOnce()
+    {
+        policy.Stages[0].DefeatLossOverride = 0; Prepare();
+        var receipt = Receipt("zero-loss", TrophyMatchOutcome.Defeat);
+        var result = engine.Record(state, receipt, state.Revision);
+        Assert.AreEqual(TrophyLadderStatus.Applied, result.Status);
+        Assert.AreEqual(0, result.RecordedMatch.AppliedDelta); Assert.AreEqual(100, result.State.CurrentTrophies);
+        Assert.AreEqual(100, result.State.HighestTrophies); Assert.AreEqual(1, result.State.Revision);
+        Assert.AreEqual(1, result.State.Matches.Length); Assert.AreEqual(TrophyMatchOutcome.Defeat, result.RecordedMatch.Receipt.Outcome);
+        Assert.AreEqual(TrophyLadderStatus.Ready, engine.PreviewStage(result.State).Status);
+        var retry = engine.Record(result.State, receipt, 0);
+        Assert.AreEqual(TrophyLadderStatus.AlreadyApplied, retry.Status); Assert.AreEqual(1, retry.State.Matches.Length);
+        Assert.AreEqual(1, retry.State.Revision); Assert.AreEqual(0, retry.RecordedMatch.AppliedDelta);
     }
     [TestCase(99L, 10L, -30L)][TestCase(100L, 20L, -20L)]
     [TestCase(109L, 20L, -20L)][TestCase(110L, 30L, -10L)]
@@ -283,7 +296,7 @@ public sealed class TrophyLadderEngineTests
         Apply("first"); policy.DifferenceBands[2].WinGain++;
         Assert.IsTrue(TrophyLadderEngine.TryCreate(policy, catalogue, out var changed, out _));
         Assert.AreEqual(TrophyLadderStatus.Conflict, changed.PreviewStage(state).Status); Assert.AreEqual(120, state.CurrentTrophies);
-        state.Version = 3; Assert.AreEqual(TrophyLadderStatus.UnsupportedVersion, engine.PreviewStage(state).Status);
+        state.Version = engine.CreateState(state.PlayerId).Version + 1; Assert.AreEqual(TrophyLadderStatus.UnsupportedVersion, engine.PreviewStage(state).Status);
         Assert.AreEqual(1, state.Matches.Length);
     }
     [Test] public void CatalogueOrderingDoesNotChangePolicyButAReclassifiedBoardDoes()

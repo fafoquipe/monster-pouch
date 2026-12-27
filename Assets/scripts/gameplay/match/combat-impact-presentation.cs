@@ -47,7 +47,14 @@ namespace MonsterPouch.Gameplay.Match
         void WithImpactPresentation(CombatImpactPresentationSnapshot snapshot, Action notify)
         {
             var previous=CurrentImpactPresentation; CurrentImpactPresentation=snapshot;
-            try { notify(); }
+            try {
+                if(snapshot.Applied&&!snapshot.IsPeriodic)
+                {
+                    if(snapshot.IsBasic)EmitCombatSound(snapshot.Source,"basicImpact");
+                    else if(snapshot.IsAbility)EmitCombatSound(snapshot.Source,"superImpact");
+                }
+                notify();
+            }
             finally { CurrentImpactPresentation=previous; }
         }
 

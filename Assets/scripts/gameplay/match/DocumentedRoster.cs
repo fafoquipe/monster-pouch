@@ -35,6 +35,9 @@ namespace MonsterPouch.Gameplay.Match
             CreatePokrak(),
             CreateKazuru(),
             MartioDefinition.Create(),
+#if !ERONYA_BOT_BETA
+            MikoDefinition.Create(),
+#endif
         };
 
         public static UnitDefinition CreateKazuru() => new UnitDefinition
@@ -48,28 +51,28 @@ namespace MonsterPouch.Gameplay.Match
             AttackWindup = .2f, AttackHold = .08f, AttackRecovery = .12f, ProjectileSpeed = 9,
             MoveInterval = .45f, IQSpeed = 5, BaseCost = 0, Formation = FormationPreference.Front,
             EnergyMax = 100, EnergyPerAttack = 1, EnergyOnDamage = 2, EnergyPerSecond = 0,
-            BaseAbility = Effect("kazuru-rising-rings", "Círculo Solar", "Otorga +15 de daño durante 5 s a los aliados en un área de 3×3, incluido Kazuru. Se suma antes de los críticos.", AbilityTrigger.Energy, 0),
+            BaseAbility = Effect("kazuru-rising-rings", "Círculo Solar", "Otorga +6 de daño durante 3.5 s a los aliados en un área de 3×3, incluido Kazuru. Se suma antes de los críticos.", AbilityTrigger.Energy, 0),
             Tricks = new[]
             {
                 new TrickDefinition { Id = "kazuru-ring-throw", EffectId = "kazuru-ring-throw",
-                    Name = "Anillos Voladores", Description = "+1 de alcance. Lanza 2 aros por ataque; el segundo causa el 70% del daño del primero.",
-                    Cost = 4, Trigger = AbilityTrigger.Passive, RangeBonus = 1 },
-                Upgrade("kazuru-last-halo", "Último Halo", "Una vez por combate, sobrevive a un golpe mortal con 1 de vida y bloquea todo el daño durante 2 s.", 4),
-                Upgrade("kazuru-renewal", "Renovación Solar", "Cada súper recupera 10 de vida por segundo durante 3 s.", 4),
+                    Name = "Anillos Voladores", Description = "+2 de alcance. Lanza 2 aros por ataque; el segundo causa el 50% del daño del primero.",
+                    Cost = 4, Trigger = AbilityTrigger.Passive, RangeBonus = 2 },
+                Upgrade("kazuru-last-halo", "Último Halo", "Una vez por combate, sobrevive a un golpe mortal con 1 de vida y bloquea todo el daño durante 2.5 s.", 4),
+                Upgrade("kazuru-renewal", "Renovación Solar", "Cada súper recupera 20 de vida por segundo durante 3 s.", 4),
             }
         };
 
-        public static UnitDefinition CreatePokrak() => new UnitDefinition
+        public static UnitDefinition CreatePokrak() => PulsosCharacterRework.Apply(new UnitDefinition
         {
             Id = "pokrak", DisplayName = "Pokrak", IsMonster = false,
-            UsesDocumentedRules = true, HasProvisionalBalance = true,
+            UsesDocumentedRules = true, HasProvisionalBalance = false,
             SourceDocument = "User design 2026-10-17", SourcePages = "Pokrak",
-            AttackKind = AttackKind.Melee, BasicAttackName = "Pinzazo",
+            AttackKind = AttackKind.Melee, BasicAttackName = "Golpe de Pokrak", BasicAttackNameEs = "Golpe de Pokrak", BasicAttackNameEn = "Pokrak’s Strike",
             BasicAttackDescription = "Golpea cuerpo a cuerpo con sus pinzas.",
-            MaxHealth = 55, Damage = 3, AttackRange = 1, AttackInterval = 1.5f,
-            AttackWindup = .35f, AttackHold = .12f, AttackRecovery = .22f,
-            MoveInterval = .65f, IQSpeed = 4, BaseCost = 3, Formation = FormationPreference.Middle,
-            EnergyMax = 25, EnergyPerAttack = 1, EnergyOnDamage = 2, EnergyPerSecond = 0,
+            MaxHealth = 75, Damage = 2, AttackRange = 1, AttackInterval = .7f,
+            AttackWindup = 1f, AttackHold = .12f, AttackRecovery = .22f,
+            MoveInterval = .9f, IQSpeed = 4, BaseCost = 2, Formation = FormationPreference.FrontMiddle,
+            EnergyMax = 30, EnergyPerAttack = 1, EnergyOnDamage = 2, EnergyPerSecond = 0,
             BaseAbility = Effect("pokrak-bubbles", "Burbujas Protectoras", "Protege a los aliados en un área de 3×3, incluido Pokrak: reciben un 20% menos de daño durante 2 s.", AbilityTrigger.Energy, 0),
             Tricks = new[]
             {
@@ -77,9 +80,9 @@ namespace MonsterPouch.Gameplay.Match
                 Upgrade("pokrak-wide-bubbles", "Marea Protectora", "Añade 1 casilla en el centro de cada lado del área.", 3),
                 Upgrade("pokrak-strong-bubbles", "Burbujas Reforzadas", "Las burbujas reducen el 25% del daño recibido.", 4),
             }
-        };
+        });
 
-        public static UnitDefinition CreateSuki() => new UnitDefinition
+        public static UnitDefinition CreateSuki() => WhelpReworkDefinitions.Apply(new UnitDefinition
         {
             Id = "suki", DisplayName = "Suki", IsMonster = false,
             UsesDocumentedRules = true, HasProvisionalBalance = true,
@@ -97,9 +100,9 @@ namespace MonsterPouch.Gameplay.Match
                 Upgrade("suki-opening-shield", "Primera Pesca", "Lanza su habilidad gratis al iniciar la ronda.", 3),
                 Upgrade("suki-extra-shield", "Pesca Abundante", "+10 de escudo a su habilidad, también para Suki.", 4),
             }
-        };
+        });
 
-        public static UnitDefinition CreateRosie() => new UnitDefinition
+        public static UnitDefinition CreateRosie() => WhelpReworkDefinitions.Apply(new UnitDefinition
         {
             Id = "rosie", DisplayName = "Rosie", IsMonster = false,
             UsesDocumentedRules = true, HasProvisionalBalance = true,
@@ -117,9 +120,9 @@ namespace MonsterPouch.Gameplay.Match
                 Upgrade("rosie-shield", "Abrazo de Espinas", "Los aliados alcanzados y Rosie reciben un escudo del 10% de su vida máxima.", 3),
                 Upgrade("rosie-control-immunity", "Pétalos Libres", "Elimina y bloquea stun, ralentización y demás controles durante 3 s, también en Rosie.", 4),
             }
-        };
+        });
 
-        public static UnitDefinition CreateAnuik() => new UnitDefinition
+        public static UnitDefinition CreateAnuik() => AnikuReworkDefinitions.Apply(new UnitDefinition
         {
             Id = "anuik", DisplayName = "Anuik", IsMonster = true,
             UsesDocumentedRules = true, HasProvisionalBalance = true, SourceDocument = "Monsters.pdf", SourcePages = "1",
@@ -137,7 +140,7 @@ namespace MonsterPouch.Gameplay.Match
                 Upgrade("anuik-revive-impact", "Impacto de Retorno", "Al revivir, daña, empuja y aturde durante 3 segundos a los enemigos cercanos.", 4),
                 Upgrade("anuik-bounce", "Ricochet Hearts", "Sus corazones rebotan una vez desde la víctima hacia otro enemigo a 3 casillas o menos, con la mitad del daño.", 4),
             }
-        };
+        });
 
         public static UnitDefinition CreateBugaloo() => new UnitDefinition
         {
@@ -158,16 +161,16 @@ namespace MonsterPouch.Gameplay.Match
             }
         };
 
-        public static UnitDefinition CreatePopow() => new UnitDefinition
+        public static UnitDefinition CreatePopow() => PombuSheetDefinition.Apply(new UnitDefinition
         {
-            Id = "popow", DisplayName = "Popow", IsMonster = true,
+            Id = "popow", DisplayName = "Pombú", IsMonster = true,
             UsesDocumentedRules = true, HasProvisionalBalance = true, SourceDocument = "Monsters.pdf", SourcePages = "3",
             AttackKind = AttackKind.Melee, BasicAttackName = "Puñetazo",
             BasicAttackDescription = "Golpea directamente con sus puños.",
-            MaxHealth = 90, Damage = 8, AttackRange = 1, AttackInterval = 0.85f,
-            AttackWindup = .3f, MoveInterval = 0.4f, IQSpeed = 6, BaseCost = 0,
+            MaxHealth = 135, Damage = 4, AttackRange = 1, AttackInterval = 0.8f,
+            AttackWindup = .8f, MoveInterval = 0.7f, IQSpeed = 5, BaseCost = 0,
             Formation = FormationPreference.Front,
-            EnergyMax = 100, EnergyPerAttack = 1, EnergyOnDamage = 2, EnergyPerSecond = 0,
+            EnergyMax = 30, EnergyPerAttack = 1, EnergyOnDamage = 2, EnergyPerSecond = 0,
             BaseAbility = Effect("popow-dash", "Embestida Imparable", "Popow se lanza hacia el enemigo más alejado de su posición. Durante el recorrido, todos los enemigos que atraviesa quedan aturdidos durante 1 segundo.", AbilityTrigger.Energy, 0),
             Tricks = new[]
             {
@@ -175,9 +178,9 @@ namespace MonsterPouch.Gameplay.Match
                 Upgrade("popow-sweep", "Gancho Barrido", "Cada 3 ataques lanza un gancho que golpea +2 casillas laterales y aturde 2 segundos.", 4),
                 Upgrade("popow-dash-charge", "Carga de Impacto", "Por cada enemigo que Popow impacta durante Embestida Imparable, acumula +3 de daño. Al finalizar la embestida, todo el daño acumulado se añade a su siguiente ataque básico. Después de realizar ese ataque, la bonificación desaparece.", 4),
             }
-        };
+        });
 
-        public static UnitDefinition CreateSepora() => new UnitDefinition
+        public static UnitDefinition CreateSepora() => SeloraSheetDefinition.Apply(new UnitDefinition
         {
             Id = "sepora", DisplayName = "Sepora", IsMonster = true,
             UsesDocumentedRules = true, HasProvisionalBalance = true, SourceDocument = "Monsters.pdf", SourcePages = "4",
@@ -194,18 +197,18 @@ namespace MonsterPouch.Gameplay.Match
                 Upgrade("sepora-multishot", "Descarga Múltiple", "Sepora pasa a atacar 2 objetivos simultáneamente con sus ataques básicos. Al usar Tormenta Eléctrica, pasa a atacar 5 objetivos.", 4),
                 Upgrade("sepora-kill-power", "Poder Acumulado", "Por cada enemigo que Sepora derrota, obtiene +1 de daño permanente entre rondas durante esa partida.", 4),
             }
-        };
+        });
 
-        public static UnitDefinition CreateTauris() => new UnitDefinition
+        public static UnitDefinition CreateTauris() => TaurukSheetDefinition.Apply(new UnitDefinition
         {
-            Id = "tauris", DisplayName = "Tauris", IsMonster = true,
+            Id = "tauris", DisplayName = "Tauruk", IsMonster = true,
             UsesDocumentedRules = true, HasProvisionalBalance = true, SourceDocument = "Monsters.pdf", SourcePages = "5",
             AttackKind = AttackKind.Melee, BasicAttackName = "Mordisco",
             BasicAttackDescription = "Ataca cuerpo a cuerpo mordiendo.",
-            MaxHealth = 100, Damage = 6, AttackRange = 1, AttackInterval = 1.4f,
-            AttackWindup = .3f, MoveInterval = 0.6f, IQSpeed = 4, BaseCost = 0,
-            Formation = FormationPreference.Front,
-            EnergyMax = 100, EnergyPerAttack = 1, EnergyOnDamage = 2, EnergyPerSecond = 0,
+            MaxHealth = 90, Damage = 4, AttackRange = 1, AttackInterval = 0.7f,
+            AttackWindup = .8f, MoveInterval = 0.9f, IQSpeed = 4, BaseCost = 0,
+            Formation = FormationPreference.FrontMiddle,
+            EnergyMax = 25, EnergyPerAttack = 2, EnergyOnDamage = 1, EnergyPerSecond = 0,
             BaseAbility = Effect("tauris-execute", "Mordisco Letal", "Tauris ejecuta un mordisco letal que elimina instantáneamente al enemigo objetivo.", AbilityTrigger.Energy, 0),
             Tricks = new[]
             {
@@ -213,9 +216,9 @@ namespace MonsterPouch.Gameplay.Match
                 Upgrade("tauris-sweep", "Mandíbula Barrida", "Mordisco Letal pasa a afectar 3 casillas: la casilla del objetivo y las 2 casillas adyacentes a ella dentro del área 3×3 que rodea a Tauris, siguiendo la misma geometría que el gancho de Popow. Los enemigos alcanzados por esa zona reciben el efecto del Super.", 4),
                 Upgrade("tauris-hunger", "Hambre Insaciable", "Mordisco Letal deja de ejecutar instantáneamente al objetivo y, en su lugar, le quita 50% de su vida. A cambio, cada vez que Tauris elimina a un enemigo, gana 20 de vida máxima acumulable entre rondas, recupera 20 de vida y su ataque principal hace un 50% más de daño.", 4),
             }
-        };
+        });
 
-        public static UnitDefinition CreateAtori() => new UnitDefinition
+        public static UnitDefinition CreateAtori() => WhelpFieldCoreDefinitions.Apply(new UnitDefinition
         {
             Id = "atori", DisplayName = "Atori", IsMonster = false,
             UsesDocumentedRules = true, HasProvisionalBalance = true, SourceDocument = "whelps.pdf", SourcePages = "1",
@@ -233,9 +236,9 @@ namespace MonsterPouch.Gameplay.Match
                 Upgrade("atori-hunt-speed", "Impulso de Caza", "Cada vez que Atori elimina a un enemigo, obtiene un 50% de velocidad adicional.", 3),
                 Upgrade("atori-kill-heal", "Instinto Voraz", "Cada vez que Atori elimina a un enemigo, recupera 20 puntos de vida.", 3),
             }
-        };
+        });
 
-        public static UnitDefinition CreateBlotan() => new UnitDefinition
+        public static UnitDefinition CreateBlotan() => WhelpFieldCoreDefinitions.Apply(new UnitDefinition
         {
             Id = "blotan", DisplayName = "Blotan", IsMonster = false,
             UsesDocumentedRules = true, HasProvisionalBalance = true, SourceDocument = "whelps.pdf", SourcePages = "2",
@@ -252,9 +255,9 @@ namespace MonsterPouch.Gameplay.Match
                 Upgrade("blotan-health", "Truco de Fuga", "Al generar Moonkens, es invisible para las tropas durante 0.5 s y salta a una casilla libre hasta 2 casillas en cada eje.", 3),
                 Upgrade("blotan-steal", "Botín de Guerra", "Si Blotan permanece con vida al terminar la ronda, roba 2 Moonkens al rival.", 3),
             }
-        };
+        });
 
-        public static UnitDefinition CreateBugui() => new UnitDefinition
+        public static UnitDefinition CreateBugui() => WhelpCriticalRhythmDefinitions.Apply(new UnitDefinition
         {
             Id = "bugui", DisplayName = "Bugui", IsMonster = false,
             UsesDocumentedRules = true, HasProvisionalBalance = true, SourceDocument = "whelps.pdf", SourcePages = "3",
@@ -271,9 +274,9 @@ namespace MonsterPouch.Gameplay.Match
                 Upgrade("bugui-unlimited-stacks", "Aceleración Infinita", "Cada ataque da +5% de velocidad de ataque, sin límite de acumulaciones.", 3),
                 Upgrade("bugui-kill-power", "Hambre de Poder", "Cada vez que Bugui elimina a un enemigo, obtiene +1 de daño permanentemente durante esa ronda, acumulable.", 3),
             }
-        };
+        });
 
-        public static UnitDefinition CreateFlo() => new UnitDefinition
+        public static UnitDefinition CreateFlo() => FloruReworkDefinition.Apply(new UnitDefinition
         {
             Id = "flo", DisplayName = "Flo", IsMonster = false,
             UsesDocumentedRules = true, HasProvisionalBalance = true, SourceDocument = "whelps.pdf", SourcePages = "4",
@@ -290,9 +293,9 @@ namespace MonsterPouch.Gameplay.Match
                 Upgrade("flo-full-energy", "Brote Preparado", "La barra de energía de Flo comienza completamente cargada al inicio de la ronda.", 3),
                 Upgrade("flo-flower-invulnerability", "Flor Eterna", "La flor tiene solo 1 punto de vida, pero es invulnerable durante 1 segundo después de aparecer. Durante ese tiempo no puede ser derrotada.", 3),
             }
-        };
+        });
 
-        public static UnitDefinition CreateGochan() => new UnitDefinition
+        public static UnitDefinition CreateGochan() => GocharReworkDefinition.Apply(new UnitDefinition
         {
             Id = "gochan", DisplayName = "Gochan", IsMonster = false,
             UsesDocumentedRules = true, HasProvisionalBalance = true, SourceDocument = "whelps.pdf", SourcePages = "5",
@@ -309,9 +312,9 @@ namespace MonsterPouch.Gameplay.Match
                 Upgrade("gochan-burn", "Marca Ardiente", "La habilidad de energía deja una marca sobre los enemigos afectados. Cada marca inflige 2 de daño por segundo durante 4 segundos y puede acumularse.", 3),
                 Upgrade("gochan-expanded-seal", "Sello Expandido", "El ataque básico de Gochan deja de golpear en forma de cruz y pasa a afectar un área completa de 3×3 alrededor del objetivo.", 3),
             }
-        };
+        });
 
-        public static UnitDefinition CreateJazar() => new UnitDefinition
+        public static UnitDefinition CreateJazar() => JazzyReworkDefinition.Apply(new UnitDefinition
         {
             Id = "jazar", DisplayName = "Jazzar", IsMonster = false,
             UsesDocumentedRules = true, HasProvisionalBalance = true, SourceDocument = "whelps.pdf", SourcePages = "6",
@@ -328,9 +331,9 @@ namespace MonsterPouch.Gameplay.Match
                 Upgrade("jazar-intense-radiation", "Radiación Intensa", "La reducción de velocidad de ataque provocada por Contaminación aumenta de 25% a 50%.", 3),
                 Upgrade("jazar-front-row", "Zona Contaminada", "Al inicio de la ronda, Jazzar contamina las casillas de la primera fila enemiga durante 3 segundos. Cada rival afectado queda ralentizado hasta que termine la ronda.", 3),
             }
-        };
+        });
 
-        public static UnitDefinition CreateKayon() => new UnitDefinition
+        public static UnitDefinition CreateKayon() => WudoReworkDefinition.Apply(new UnitDefinition
         {
             Id = "kayon", DisplayName = "Kayon", IsMonster = false,
             UsesDocumentedRules = true, HasProvisionalBalance = true, SourceDocument = "whelps.pdf", SourcePages = "7",
@@ -348,9 +351,9 @@ namespace MonsterPouch.Gameplay.Match
                 Upgrade("kayon-dummy-legacy", "Legado del Dummy", "Cuando un Dummy es derrotado, los aliados a su alrededor obtienen +1 de daño.", 3),
                 Upgrade("kayon-dummy-health", "Dummy Reforzado", "Los Dummys invocados por Kayon tienen +4 de vida máxima.", 3),
             }
-        };
+        });
 
-        public static UnitDefinition CreateStein() => new UnitDefinition
+        public static UnitDefinition CreateStein() => WhelpReworkDefinitions.Apply(new UnitDefinition
         {
             Id = "stein", DisplayName = "Stein", IsMonster = false,
             UsesDocumentedRules = true, HasProvisionalBalance = true, SourceDocument = "whelps.pdf", SourcePages = "8",
@@ -367,47 +370,47 @@ namespace MonsterPouch.Gameplay.Match
                 Upgrade("stein-triple", "Cuarta descarga", "El súper alcanza a 4 enemigos distintos.", 3),
                 Upgrade("stein-energy-gift", "Transferencia de energía", "Al inicio, otorga 25 de energía a Stein y a los aliados situados inmediatamente a su derecha y a su izquierda.", 3),
             }
-        };
+        });
 
         public static UnitDefinition CreateTrimol() => new UnitDefinition
         {
-            Id = "trimol", DisplayName = "Trimol", IsMonster = false,
+            Id = "trimol", DisplayName = "Trimar", IsMonster = false,
             UsesDocumentedRules = true, HasProvisionalBalance = true, SourceDocument = "whelps.pdf", SourcePages = "9",
             AttackKind = AttackKind.Ranged, BasicAttackName = "Ataque básico",
             BasicAttackDescription = "Ataca a distancia.",
-            MaxHealth = 46, Damage = 5, AttackRange = 3, AttackInterval = 1.4f,
-            AttackWindup = .3f, MoveInterval = 0.65f, IQSpeed = 3, BaseCost = 3,
-            Formation = FormationPreference.Back,
+            MaxHealth = 80, Damage = 7, AttackRange = 3, AttackInterval = 1.9f,
+            AttackWindup = 1f, MoveInterval = 1.4f, IQSpeed = 2, BaseCost = 3,
+            Formation = FormationPreference.Middle,
             EnergyMax = 0, EnergyPerAttack = 0, EnergyOnDamage = 0, EnergyPerSecond = 0,
-            BaseAbility = Effect("trimol-boulder", "Pedrada Salvaje", "Cada 4 ataques, Trimol lanza una roca gigante en línea recta. La roca atraviesa a los enemigos que encuentra en su recorrido y los aturde durante 1 segundo.", AbilityTrigger.EveryAttacks, 4),
+            BaseAbility = Effect("trimol-boulder", "Roca Sísmica", "Cada {every} ataques lanza una roca que atraviesa enemigos.\nDaño: {damageOverride}.\nAturdimiento: {duration} s.\nAlcance: {range} casillas.\nRecorrido: {travelRange} casillas.", AbilityTrigger.EveryAttacks, 3),
             Tricks = new[]
             {
-                Upgrade("trimol-opening-boulder", "Lanzamiento Inicial", "Al comenzar la ronda, Trimol lanza inmediatamente una roca gigante en línea recta, aunque no tenga ningún enemigo frente a él.", 3),
-                Upgrade("trimol-infinite-boulder", "Roca Imparable", "Las rocas lanzadas por Trimol pasan a tener recorrido infinito, continuando en línea recta hasta salir del tablero.", 3),
-                Upgrade("trimol-brutal-boulder", "Pedrada Brutal", "Las rocas de Trimol infligen más daño y el aturdimiento aumenta de 1 a 2 segundos.", 3),
+                Upgrade("trimol-opening-boulder", "Roca Demoledora", "Daño de la roca: +{bonusDamage}.", 3, effectId: "trimol-heavy-boulder"),
+                Upgrade("trimol-infinite-boulder", "Aturdimiento Sísmico", "Aturdimiento de la roca: +{extraDuration} s.", 3, effectId: "trimol-stunning-boulder"),
+                Upgrade("trimol-brutal-boulder", "Carga de Apertura", "Flash: empieza la ronda con la roca lista para lanzar.", 3, effectId: "trimol-opening-boulder"),
             }
         };
 
         public static UnitDefinition CreateTsu() => new UnitDefinition
         {
-            Id = "tsu", DisplayName = "Tsu", IsMonster = false,
+            Id = "tsu", DisplayName = "Tsumi", IsMonster = false,
             UsesDocumentedRules = true, HasProvisionalBalance = true, SourceDocument = "whelps.pdf", SourcePages = "10, 11",
             AttackKind = AttackKind.Ranged, BasicAttackName = "Bola de chicle",
             BasicAttackDescription = "Lanza una bola de chicle contra su objetivo.",
-            MaxHealth = 34, Damage = 3, AttackRange = 3, AttackInterval = 1.1f,
-            AttackWindup = .3f, MoveInterval = 0.55f, IQSpeed = 4, BaseCost = 3,
-            Formation = FormationPreference.Back,
+            MaxHealth = 40, Damage = 3, AttackRange = 6, AttackInterval = 0.7f,
+            AttackWindup = 1f, MoveInterval = 0.5f, IQSpeed = 7, BaseCost = 3,
+            Formation = FormationPreference.Front,
             EnergyMax = 0, EnergyPerAttack = 0, EnergyOnDamage = 0, EnergyPerSecond = 0,
-            BaseAbility = Effect("tsu-root", "Chicle Pegajoso", "Cada 4 ataques, Tsu arranca una bola de chicle de su propio cabello y la lanza contra su objetivo. El enemigo alcanzado queda inmovilizado durante 2 segundos: puede continuar atacando normalmente, pero no puede cambiar de casilla.", AbilityTrigger.EveryAttacks, 4),
+            BaseAbility = Effect("tsu-root", "Chicle Inmovilizador", "Cada {every} ataques inmoviliza con chicle.\nDuración: {duration} s.", AbilityTrigger.EveryAttacks, 3),
             Tricks = new[]
             {
-                Upgrade("tsu-death-trap", "Chicle Prolongado", "El Chicle Pegajoso inmoviliza a sus objetivos 3 segundos más.", 3),
-                Upgrade("tsu-chocolate", "Chocolates Explosivos", "Los enemigos inmovilizados por el Chicle Pegajoso reciben chocolates explosivos. Mientras permanezcan inmovilizados, los chocolates explotan cada segundo e infligen daño progresivo.", 3),
-                Upgrade("tsu-colored-gum", "Chicles de Colores", "Cada vez que Tsu activa Chicle Pegajoso, además lanza un chicle especial al aliado vivo más cercano. Si no queda ningún aliado vivo, Tsu se lo aplica a sí mismo. Los chicles siguen este ciclo: 1. Primer chicle — Rosa veloz: +50% de velocidad de ataque y movimiento. 2. Segundo chicle — Chicle protector: reduce un 30% el daño recibido. 3. Tercer chicle — Chicle potente: aumenta el daño en 50%. Después del tercer efecto, el ciclo puede volver a comenzar desde el primero.", 3),
+                Upgrade("tsu-death-trap", "Chicle Persistente", "Inmovilización: +{extraDuration} s.", 3, effectId: "tsu-death-trap"),
+                Upgrade("tsu-chocolate", "Chicle en Área", "El chicle inmoviliza a los enemigos en una cruz alrededor del objetivo.", 3, effectId: "tsu-gum-cross"),
+                Upgrade("tsu-colored-gum", "Chicle Abrasivo", "Mientras dure el chicle:\nDaño por segundo: {damage}.", 3, effectId: "tsu-chocolate"),
             }
         };
 
-        public static UnitDefinition CreateAtong() => new UnitDefinition
+        public static UnitDefinition CreateAtong() => WhelpCriticalRhythmDefinitions.Apply(new UnitDefinition
         {
             Id = "atong", DisplayName = "Atong", IsMonster = false,
             UsesDocumentedRules = true, HasProvisionalBalance = true, SourceDocument = "whelps.pdf", SourcePages = "11",
@@ -424,28 +427,28 @@ namespace MonsterPouch.Gameplay.Match
                 Upgrade("atong-always-critical", "Golpe Perfecto", "Todos los ataques de Atong pasan a ser golpes críticos.", 3),
                 Upgrade("atong-control-immunity", "Voluntad Inquebrantable", "Durante los primeros 5 segundos de la ronda, Atong obtiene Inamovible: los efectos de control no tienen efecto sobre él.", 3),
             }
-        };
+        });
 
         public static UnitDefinition CreateTokoro() => new UnitDefinition
         {
-            Id = "tokoro", DisplayName = "Tokoro", IsMonster = false,
+            Id = "tokoro", DisplayName = "Toronko", IsMonster = false,
             UsesDocumentedRules = true, HasProvisionalBalance = true, SourceDocument = "whelps.pdf", SourcePages = "12",
             AttackKind = AttackKind.Melee, BasicAttackName = "Ataque básico",
             BasicAttackDescription = "Ataca cuerpo a cuerpo.",
-            MaxHealth = 75, Damage = 5, AttackRange = 1, AttackInterval = 1.5f,
-            AttackWindup = .3f, MoveInterval = 0.75f, IQSpeed = 2, BaseCost = 3,
-            Formation = FormationPreference.Front,
-            EnergyMax = 100, EnergyPerAttack = 1, EnergyOnDamage = 2, EnergyPerSecond = 0,
-            BaseAbility = Effect("tokoro-headbutt", "Cabezazo Somnoliento", "Tokoro lanza un poderoso cabezazo contra su objetivo. Después del impacto, Tokoro y el enemigo quedan aturdidos durante 3 segundos.", AbilityTrigger.Energy, 0),
+            MaxHealth = 110, Damage = 5, AttackRange = 1, AttackInterval = 1.5f,
+            AttackWindup = 1f, MoveInterval = 1.4f, IQSpeed = 2, BaseCost = 3,
+            Formation = FormationPreference.FrontMiddle,
+            EnergyMax = 25, EnergyPerAttack = 1, EnergyOnDamage = 2, EnergyPerSecond = 0,
+            BaseAbility = Effect("tokoro-headbutt", "Cabezazo Aturdidor", "Da un cabezazo que aturde al rival y a Toronko.\nAturdimiento: {duration} s.\nAutorrecarga: {energyRefund}.", AbilityTrigger.Energy, 0),
             Tricks = new[]
             {
-                Upgrade("tokoro-stun-heal", "Siesta Reparadora", "Mientras Tokoro esté aturdido, recupera 8 de vida por segundo, comenzando desde el segundo 0 del aturdimiento. Así, un aturdimiento de 3 segundos puede activar la curación desde el instante en que comienza.", 3),
-                Upgrade("tokoro-ice-cream", "Heladería Improvisada", "Cada nuevo aturdimiento recibido genera una tanda de conitos en las casillas alrededor de Tokoro, incluso si ya estaba aturdido. No se repite por permanecer aturdido. ● Si un aliado entra en una casilla con un cono, lo consume y recupera 10 de vida. ● Si un enemigo lo consume, recibe Debilidad, haciendo que reciba 20% más de daño por 3 segundos. ● Solo puede existir 1 cono por casilla. ● Si se intenta generar otro cono en una casilla que ya contiene uno, el nuevo reemplaza al anterior, evitando acumulaciones en la misma casilla.", 3),
-                Upgrade("tokoro-sleep", "Hora de Dormir", "Durante los primeros 3 segundos de la ronda recupera 60 de vida por segundo, sin atacar ni obtener energía.", 3),
+                Upgrade("tokoro-stun-heal", "Regeneración Helada", "Mientras está aturdido:\nCuración por segundo: {heal}.", 3, effectId: "tokoro-stun-heal"),
+                Upgrade("tokoro-ice-cream", "Carga de Aturdimiento", "Mientras está aturdido:\nEnergía por segundo: {stunEnergy}.", 3, effectId: "tokoro-stun-recharge"),
+                Upgrade("tokoro-sleep", "Helados Curativos", "Al recibir un aturdimiento, deja helados en el suelo.\nCuración a aliados: {heal}.\nReducción del daño que causa el rival: {weaknessPercent} %.\nDuración: {duration} s.", 3, effectId: "tokoro-ice-cream"),
             }
         };
 
-        public static UnitDefinition CreateAky() => new UnitDefinition
+        public static UnitDefinition CreateAky() => WhelpFieldCoreDefinitions.Apply(new UnitDefinition
         {
             Id = "aky", DisplayName = "Aky", IsMonster = false,
             UsesDocumentedRules = true, HasProvisionalBalance = true, SourceDocument = "whelps.pdf", SourcePages = "13",
@@ -462,9 +465,9 @@ namespace MonsterPouch.Gameplay.Match
                 Upgrade("aky-drain-heal", "Absorción Vital", "Cada vez que Aky drena energía, recupera vida equivalente al 50% de la energía drenada.", 3),
                 Upgrade("aky-sweep", "Golpe Amplio", "El ataque básico de Aky pasa a afectar 3 casillas, con la misma geometría del gancho de Popow: la casilla objetivo y las 2 casillas adyacentes dentro del área 3×3 que lo rodea.", 3),
             }
-        };
+        });
 
-        public static UnitDefinition CreateHymay() => new UnitDefinition
+        public static UnitDefinition CreateHymay() => HymalReworkDefinition.Apply(new UnitDefinition
         {
             Id = "hymay", DisplayName = "Hymay", IsMonster = false,
             UsesDocumentedRules = true, HasProvisionalBalance = true, SourceDocument = "whelps.pdf", SourcePages = "14",
@@ -481,7 +484,7 @@ namespace MonsterPouch.Gameplay.Match
                 Upgrade("hymay-weakness", "Presa Vulnerable", "El enemigo atraído por Tirón de Látigo recibe Debilidad, haciendo que reciba 25% más de daño.", 3),
                 Upgrade("hymay-backstep", "Tirón Acrobático", "Cuando termina el tirón, salta hacia atrás y es invulnerable durante el salto.", 3),
             }
-        };
+        });
 
         private static TrickDefinition Effect(string id, string name, string combatText,
             AbilityTrigger trigger = AbilityTrigger.Passive, int everyAttacks = 0) => new TrickDefinition
@@ -491,9 +494,9 @@ namespace MonsterPouch.Gameplay.Match
         };
 
         private static TrickDefinition Upgrade(string id, string name, string combatText, int cost,
-            int healthBonus = 0) => new TrickDefinition
+            int healthBonus = 0, string effectId = null) => new TrickDefinition
         {
-            Id = id, EffectId = id, Name = name, Description = combatText, Cost = cost,
+            Id = id, EffectId = effectId ?? id, Name = name, Description = combatText, Cost = cost,
             Trigger=id=="popow-sweep"?AbilityTrigger.EveryAttacks:AbilityTrigger.Passive,EveryAttacks=id=="popow-sweep"?3:0,
             HealthBonus = healthBonus
         };

@@ -56,10 +56,11 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             simulation.Step(.1f);
             Assert.AreEqual(1, attackSignals, "The charging action must remain a normal attack.");
             Assert.AreEqual(0, superSignals);
-            Assert.AreEqual(definition.EnergyMax, tauris.Energy);
+            Assert.AreEqual(0, tauris.Energy, "The basic is still preparing.");
             Assert.AreEqual(1000, target.CurrentHealth);
 
             simulation.Step(.1f);
+            Assert.AreEqual(definition.EnergyMax, tauris.Energy, "The melee release fills the bar.");
             Assert.AreEqual(990, target.CurrentHealth, "The normal hit must resolve normally after filling energy.");
             Assert.AreEqual(0, superSignals);
 
@@ -129,7 +130,7 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
         }
 
         [Test]
-        public void BlockedNormalSpaceExpandsRetreatUntilAFreeCellExists()
+        public void BlockedConfiguredRetreatNeverExceedsItsMaximumDistance()
         {
             BattleUnit hymay = Hymay(2);
             BattleUnit target = Target(2, 2, BoardSide.Red);
@@ -140,7 +141,7 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
 
             simulation.Step(1.2f);
 
-            Assert.AreEqual(new Vector2Int(2, 8), hymay.CurrentCell.Coordinates);
+            Assert.AreEqual(new Vector2Int(2, 5), hymay.CurrentCell.Coordinates);
         }
 
         [Test]

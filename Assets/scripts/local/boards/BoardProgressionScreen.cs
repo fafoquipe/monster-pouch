@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using MonsterPouch.Gameplay.Presentation;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
@@ -27,6 +28,7 @@ namespace MonsterPouch.Local.Boards
         Vector2Int lastScreen;
         Rect lastSafe;
         string view="road", draft;
+        float roadFocus;
         public string CurrentView => view;
         public Action RoadNavigation { private get; set; }
 
@@ -56,7 +58,7 @@ namespace MonsterPouch.Local.Boards
             if(options.Any(o=>o==null||!Known(o.BoardId)||!Enum.IsDefined(typeof(BoardOptionStatus),o.Status))||
                 options.Select(o=>o.BoardId).Distinct(StringComparer.Ordinal).Count()!=options.Length)
                 throw new ArgumentException("Board options must have unique existing identities and explicit statuses.",nameof(input));
-            state=new BoardScreenState { Spanish=input.Spanish,Trophies=input.Trophies,CurrentBoardId=input.CurrentBoardId,
+            state=new BoardScreenState { Spanish=input.Spanish,Trophies=input.Trophies,HighestTrophies=input.HighestTrophies,CurrentBoardId=input.CurrentBoardId,
                 StageMinimum=input.StageMinimum,NextStageAt=input.NextStageAt,AdjacentBoardId=input.AdjacentBoardId,AdjacentStageMinimum=input.AdjacentStageMinimum,
                 AdjacentIsNext=input.AdjacentIsNext,VictoryGain=input.VictoryGain,DefeatLoss=input.DefeatLoss,
                 SelectedBoardId=input.SelectedBoardId,SelectionDefined=input.SelectionDefined,
@@ -86,6 +88,7 @@ namespace MonsterPouch.Local.Boards
         void Build(bool resetScroll)
         {
             if(state==null)return;
+            bool focusRoad=scroll==null||resetScroll;
             float previous=scroll!=null?scroll.verticalNormalizedPosition:1;
             trophySlots.Clear();
             if(layout!=null){layout.gameObject.SetActive(false);layout.SetParent(null);Destroy(layout.gameObject);}
@@ -120,7 +123,9 @@ namespace MonsterPouch.Local.Boards
             float contentHeight=view=="road"?BuildRoad(content,width,height):BuildBoards(content,width);
             content.sizeDelta=new Vector2(width,contentHeight);
             BuildFooter(portrait,width,height-footerHeight,footerHeight);
-            Canvas.ForceUpdateCanvases();scroll.verticalNormalizedPosition=resetScroll?1:Mathf.Clamp01(previous);
+            Canvas.ForceUpdateCanvases();
+            if(view=="road"&&focusRoad)scroll.content.anchoredPosition=new Vector2(0,ProgressionRoadLayout.FocusOffset(roadFocus,scroll.viewport.rect.height,scroll.content.rect.height));
+            else scroll.verticalNormalizedPosition=resetScroll?1:Mathf.Clamp01(previous);
         }
 
         static Rect SafePixels(Rect safe,Vector2 screen)
@@ -152,7 +157,7 @@ namespace MonsterPouch.Local.Boards
         bool StackedScore(float width)
         {
             float scoreWidth=Mathf.Max(82,Measure(Number(state.Trophies),28,false)+24);
-            return width-scoreWidth-42<Measure(T("TABLEROS","BOARDS"),width<350?26:29,true)+2;
+            return width-scoreWidth-42<Measure(T("TROFEOS","TROPHIES"),width<350?26:29,true)+2;
         }
         string ScoreLines(float width)
         {
@@ -184,61 +189,46 @@ namespace MonsterPouch.Local.Boards
             float titleWidth=stacked?width-36:width-scoreWidth-42;
             Label(header,"BoardScreen.Brand",SuppliedBranding.DisplayName,new Rect(18,12,titleWidth,16),12,false,Shine);
             int titleSize=width<350?26:29;
-            Label(header,"BoardScreen.Title",T("TABLEROS","BOARDS"),new Rect(18,30,titleWidth,34),titleSize,true,Paper);
+            Label(header,"BoardScreen.Title",T("TROFEOS","TROPHIES"),new Rect(18,30,titleWidth,34),titleSize,true,Paper);
         }
 
         float BuildRoad(RectTransform content,float width,float height)
         {
-            float cardWidth=width-32,y=16;
-            bool compact=height<=700;
-            float featureHeight=compact?190:332;
-            var feature=Frame(content,"BoardScreen.Current",new Rect(16,y,cardWidth,featureHeight),BoardColor(state.CurrentBoardId),Gold,2);
-            Label(feature,"BoardScreen.CurrentLabel",T("TABLERO ACTUAL","CURRENT BOARD"),new Rect(10,10,cardWidth-20,18),12,false,Shine,TextAnchor.MiddleCenter);
-            if(compact)
+            float y=16,cardWidth=width-32;
+            var summary=Frame(content,"BoardScreen.Current",new Rect(16,y,cardWidth,180),BoardColor(state.CurrentBoardId),Gold,2);
+            Label(summary,"BoardScreen.CurrentLabel",T("TRAMO ACTUAL","CURRENT STAGE"),new Rect(12,8,cardWidth-24,18),12,false,Shine);
+            TrophySlot(summary,"BoardScreen.CurrentFactionIcon",new Rect(12,34,36,36),state.CurrentBoardId);
+            Label(summary,"BoardScreen.CurrentName",Name(state.CurrentBoardId),new Rect(58,31,cardWidth-70,32),25,true,Paper);
+            string next=state.NextStageAt.HasValue?T("Faltan ","Need ")+Number(Math.Max(0,state.NextStageAt.Value-state.Trophies))+
+                T(" copas para "," trophies for ")+Name(state.AdjacentBoardId):T("Todas las facciones alcanzadas","All factions reached");
+            Label(summary,"BoardScreen.NextUnlock",next,new Rect(12,73,cardWidth-24,33),15,false,Shine);
+            Rules(summary,new Rect(12,112,cardWidth-24,56));y+=196;
+            var stages=state.Options.Where(o=>!Cosmetic(o)&&o.UnlockAt.HasValue).OrderByDescending(o=>o.UnlockAt.Value).ToArray();
+            foreach(var stage in stages)
             {
-                float artWidth=cardWidth<300?104:120;
-                Art(feature,state.CurrentBoardId,new Rect(10,38,artWidth,132));
-                float x=artWidth+18,textWidth=cardWidth-x-10;
-                Label(feature,"BoardScreen.CurrentName",Name(state.CurrentBoardId),new Rect(x,37,textWidth,54),23,true,Paper);
-                Range(feature,state.CurrentBoardId=="royal"?"BoardScreen.Threshold":"BoardScreen.CurrentRange",
-                    state.StageMinimum,state.NextStageAt,new Rect(x,91,textWidth,24),state.CurrentBoardId);
-                Rules(feature,new Rect(x,120,textWidth,56));
+                bool reached=Math.Max(state.Trophies,state.HighestTrophies)>=stage.UnlockAt.Value,current=stage.BoardId==state.CurrentBoardId;
+                var section=Frame(content,"BoardScreen.Faction."+stage.BoardId,new Rect(16,y,cardWidth,184),BoardColor(stage.BoardId),current?Shine:Hex(0x526573),current?3:1);
+                var backdrop=LobbyArtwork.Find(stage.BoardId);
+                if(backdrop?.Background!=null)
+                {
+                    var image=Box(section,"Faction map backdrop",new Rect(3,3,cardWidth-6,178),new Color(1,1,1,.24f),false).GetComponent<Image>();
+                    image.sprite=backdrop.ProgressionBackdrop!=null?backdrop.ProgressionBackdrop:backdrop.Background;image.preserveAspect=false;
+                }
+                Art(section,stage.BoardId,new Rect(8,10,126,100));
+                TrophyPlatformArtwork.Draw(section,stage.BoardId,reached,new Rect(7,86,128,48));
+                TrophySlot(section,"BoardScreen.FactionTrophy."+stage.BoardId,new Rect(144,12,26,28),stage.BoardId);
+                Label(section,"BoardScreen.FactionState."+stage.BoardId,current?T("ESTÁS AQUÍ","YOU ARE HERE"):reached?T("ALCANZADA","REACHED"):T("POR ALCANZAR","AHEAD"),new Rect(178,12,cardWidth-190,28),11,false,current?Shine:Muted);
+                Label(section,"BoardScreen.FactionName."+stage.BoardId,Name(stage.BoardId),new Rect(146,48,cardWidth-158,42),22,true,Paper);
+                Label(section,"BoardScreen.FactionThreshold."+stage.BoardId,Number(stage.UnlockAt.Value)+T(" COPAS"," TROPHIES"),new Rect(146,93,cardWidth-158,26),15,false,Shine);
+                string status=current?T("Tramo actual del recorrido","Current road stage"):reached?T("Ya has pasado por esta facción","You have reached this faction"):
+                    T("Faltan ","Need ")+Number(Math.Max(0,stage.UnlockAt.Value-state.Trophies))+T(" copas"," trophies");
+                Label(section,"BoardScreen.FactionProgress."+stage.BoardId,status,new Rect(12,143,cardWidth-24,28),14,false,Paper);
+                if(current)roadFocus=y+92;
+                var button=section.gameObject.AddComponent<Button>();button.targetGraphic=section.GetComponent<Image>();button.transition=Selectable.Transition.None;
+                button.onClick.AddListener(()=>{draft=stage.BoardId;view="boards";Build(true);});
+                y+=200;
             }
-            else
-            {
-                Art(feature,state.CurrentBoardId,new Rect(18,36,cardWidth-36,170));
-                Label(feature,"BoardScreen.CurrentName",Name(state.CurrentBoardId),new Rect(12,210,cardWidth-24,34),28,true,Paper,TextAnchor.MiddleCenter);
-                Range(feature,state.CurrentBoardId=="royal"?"BoardScreen.Threshold":"BoardScreen.CurrentRange",
-                    state.StageMinimum,state.NextStageAt,new Rect(18,247,cardWidth-36,24),state.CurrentBoardId);
-                Rules(feature,new Rect(18,276,cardWidth-36,48));
-            }
-            y+=featureHeight+16;
-            float lowerHeight=state.NextStageAt.HasValue?172:184;
-            var lower=Frame(content,"BoardScreen.Adjacent",new Rect(16,y,cardWidth,lowerHeight),BoardColor(state.AdjacentBoardId),Hex(0x97733c),2);
-            Art(lower,state.AdjacentBoardId,new Rect(12,10,82,82));
-            Label(lower,"BoardScreen.AdjacentLabel",state.AdjacentIsNext?T("SIGUIENTE TABLERO","NEXT BOARD"):T("TABLERO ANTERIOR","PREVIOUS BOARD"),new Rect(104,15,cardWidth-116,18),12,false,Shine);
-            Label(lower,"BoardScreen.AdjacentName",Name(state.AdjacentBoardId),new Rect(104,35,cardWidth-116,30),23,true,Paper);
-            if(state.AdjacentIsNext&&state.NextStageAt.HasValue)
-                Threshold(lower,"BoardScreen.AdjacentThreshold",state.NextStageAt.Value,new Rect(104,66,cardWidth-116,24),state.AdjacentBoardId);
-            else Range(lower,"BoardScreen.AdjacentRange",state.AdjacentStageMinimum,state.StageMinimum,new Rect(104,66,cardWidth-116,24),state.AdjacentBoardId);
-            Box(lower,"Divider",new Rect(12,102,cardWidth-24,1),Hex(0x625958),false);
-            if(state.NextStageAt.HasValue)
-            {
-                long next=state.NextStageAt.Value;
-                string value=Number(state.Trophies)+" / "+Number(next);
-                float numberWidth=Measure(value,18,false)+2;
-                Label(lower,"BoardScreen.ProgressLabel",T("Próximo tablero","Next board"),new Rect(12,112,cardWidth-28-numberWidth,26),14,false,Paper);
-                Label(lower,"BoardScreen.ProgressValue",value,new Rect(cardWidth-12-numberWidth,112,numberWidth,26),18,false,Shine,TextAnchor.MiddleRight);
-                var track=Frame(lower,"BoardScreen.ProgressTrack",new Rect(12,144,cardWidth-24,12),Hex(0x0f161c),Hex(0x73828c),2);
-                float fraction=next>state.StageMinimum?Mathf.Clamp01((float)((decimal)(state.Trophies-state.StageMinimum)/(next-state.StageMinimum))):0;
-                Box(track,"BoardScreen.ProgressFill",new Rect(3,3,Mathf.Floor((track.rect.width-6)*fraction),6),Shine,false);
-            }
-            else
-            {
-                Label(lower,"BoardScreen.UnlimitedTitle",T("Sigue subiendo","Keep climbing"),new Rect(12,113,cardWidth-24,28),22,true,Shine);
-                Label(lower,"BoardScreen.UnlimitedText",T("No hay límite de copas.","There is no trophy limit."),new Rect(12,145,cardWidth-24,26),14,false,Paper);
-            }
-            return y+lowerHeight+16;
+            return y+16;
         }
 
         void Rules(RectTransform parent,Rect rect)
@@ -341,11 +331,12 @@ namespace MonsterPouch.Local.Boards
         {
             if(!state.SelectionDefined)return T("Selección pendiente","Selection pending");
             if(option.BoardId=="lounge"||option.BoardId=="casino-night")
-                return option.CanSelect?T("Disponible","Available"):T("Requisitos por definir","Requirements to be defined");
+                return option.CanSelect?T("Disponible","Available"):T("EXCLUSIVO","EXCLUSIVE");
             switch(option.Status)
             {
                 case BoardOptionStatus.Available:return T("Disponible","Available");
                 case BoardOptionStatus.OwnedCosmetic:return T("En tu colección","Owned");
+                case BoardOptionStatus.FirstWeekReward:return T("Primera semana · Día 7","First week · Day 7");
                 case BoardOptionStatus.PaidCosmetic:return T("Cosmético de pago","Paid cosmetic");
                 case BoardOptionStatus.LockedByTrophies:return option.UnlockAt.HasValue?"+"+Number(option.UnlockAt.Value):T("No disponible","Unavailable");
                 default:return T("Selección pendiente","Selection pending");
@@ -353,7 +344,7 @@ namespace MonsterPouch.Local.Boards
         }
         string T(string spanish,string english)=>state.Spanish?spanish:english;
         string Number(long value)=>value.ToString("N0",CultureInfo.GetCultureInfo(state.Spanish?"es-ES":"en-US"));
-        string Name(string id)=>id=="classic"?T("Parque de Juegos","Playground"):id=="royal"?T("Campo Real","Royal Court"):id=="aireola"?"Aireola":id=="lounge"?"Grand Cas Hotel":id=="casino-night"?T("Casino Noche","Night Casino"):id=="naturalis"?"Naturalis":id=="aquarion"?"Aquarion":id=="geothar"?"Geothar":id=="volkanar"?"Volkanar":T("Sin selección","No selection");
+        string Name(string id)=>id=="classic"?T("Parque de Juegos","Playground"):id=="royal"?T("Campo Real","Royal Court"):id=="aireola"?"Aireola":id=="lounge"?"Casino":id=="casino-night"?T("Templo Infinito","Infinite Temple"):id=="naturalis"?"Naturalis":id=="aquarion"?"Aquarion":id=="geothar"?"Geothar":id=="volkanar"?"Volkanar":T("Sin selección","No selection");
         static bool Known(string id)=>CardTableTheme.KnownMap(id);
         static Color BoardColor(string id)=>id=="royal"?Hex(0x452e2b):id=="lounge"?Hex(0x243d3d):id=="casino-night"?Hex(0x192238):id=="aireola"?Hex(0x28465e):Panel;
         static Color Hex(int value)=>new Color(((value>>16)&255)/255f,((value>>8)&255)/255f,(value&255)/255f,1);
@@ -405,9 +396,9 @@ namespace MonsterPouch.Local.Boards
         }
         Button ActionButton(Transform parent,string name,Rect rect,string text,bool primary,bool enabled,Action action,int size)
         {
-            var panel=Frame(parent,name,rect,enabled?(primary?Yellow:Panel):Hex(0x4c5a64),enabled?(primary?Shine:Hex(0x8795a0)):Hex(0x89979b),2);
+            var panel=Box(parent,name,rect,Color.clear);
             var button=panel.gameObject.AddComponent<Button>();button.targetGraphic=panel.GetComponent<Image>();button.interactable=enabled;
-            button.transition=Selectable.Transition.ColorTint;button.onClick.AddListener(()=>action());
+            RetroButtonMotion.Attach(panel,button,primary?Yellow:Panel,true);button.onClick.AddListener(()=>action());
             Label(panel,name+".Label",text,new Rect(6,4,rect.width-12,rect.height-8),size,true,enabled&&primary?Hex(0x302923):Paper,TextAnchor.MiddleCenter);
             return button;
         }

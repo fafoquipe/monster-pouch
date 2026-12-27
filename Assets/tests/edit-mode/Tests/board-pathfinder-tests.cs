@@ -57,6 +57,26 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
         }
 
         [Test]
+        public void TryFindPath_ReusingAListKeepsAllocationsBelowOneSmallObjectPerSearch()
+        {
+            var actor = CreateAndOccupy("runner", BoardSide.Blue, 1, 0, 9);
+            var destination = boardManager.GetCell(5, 0);
+            var path = new List<BoardCell>(BoardManager.Width * BoardManager.Height);
+            for (int i = 0; i < 8; i++)
+                Assert.IsTrue(BoardPathfinder.TryFindPath(boardManager, actor, actor.CurrentCell, destination, path));
+
+            const int count = 100;
+            bool found = true;
+            long before = System.GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < count; i++)
+                found &= BoardPathfinder.TryFindPath(boardManager, actor, actor.CurrentCell, destination, path);
+            long bytes = System.GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.IsTrue(found);
+            Assert.AreEqual(14, path.Count);
+            Assert.Less(bytes, count * 24L, "The pathfinder should use caller storage and stack scratch space.");
+        }
+
+        [Test]
         public void TryFindPath_StraightVerticalPath_ReturnsExpectedCells()
         {
             FakeBoardUnit unit = CreateAndOccupy("unit", BoardSide.Red, 1, 2, 2);

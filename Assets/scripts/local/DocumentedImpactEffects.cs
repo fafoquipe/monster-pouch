@@ -38,6 +38,7 @@ namespace MonsterPouch.Local
         }
         private void ClearImpactVisuals()
         {
+            ClearMineraDust();
             ClearBoardWeaponStrikes();
             ClearAreaVisuals();
             foreach (var root in impactVisuals) if (root != null) Destroy(root.gameObject);
@@ -55,7 +56,7 @@ namespace MonsterPouch.Local
         private Vector3 Hand(BattleUnit actor)
         {
             var view = actor != null ? actor.GetComponent<UnitPresentation>() : null;
-            return (view != null && view.VisualRoot != null ? view.VisualRoot.position : actor.transform.position) + Vector3.up * .42f;
+            return new ProjectileVisualTarget(actor,Vector3.up*.42f).Sample();
         }
         private float CellPixels(BoardCell cell)
         {
@@ -80,8 +81,8 @@ namespace MonsterPouch.Local
             foreach (var cast in whipCasts)
                 if (cast.Actor == actor && cast.Target == target && !cast.Contact)
                 {
-                    cast.Contact = true; cast.ContactPoint = ContactPosition(target) + Vector3.up * .35f;
-                    StartCoroutine(PunchImpact(cast.ContactPoint, actor.transform.position, ContactCellPixels(cast.ContactPoint)*ContactCells(actor,cast.Super)/70f));
+                    cast.Contact = true; cast.ContactPoint = ContactPosition(target);
+                    StartCoroutine(PunchImpact(cast.ContactPoint, actor.transform.position, ContactCellPixels(cast.ContactPoint)*ContactCells(actor,cast.Super)/70f,"hymay",ProjectileVisualTarget.Center(target)));
                     return true;
                 }
             return false;
@@ -99,17 +100,19 @@ namespace MonsterPouch.Local
             if (!Current(simulation) || cast.Actor == null || !cast.Actor.IsAlive || cast.Actor.AttackResetVersion != cast.ResetVersion)
             { whipCasts.Remove(cast); yield break; }
             var root = EffectRoot(cast.Super ? "hymay-super-whip" : "hymay-whip");
-            const int count = 16;
+            const int count = CharacterVfxGeometry.WhipSegments;
+            float width = projectileVisuals?.Get(cast.Actor.BaseStats.DefinitionId)?.Visuals?.BasicWhipWidth ?? .1f;
             var outline = new Image[count]; var rope = new Image[count];
             for (int i = 0; i < count; i++) outline[i] = Box("whip-outline", root, Vector2.zero, new Color(.28f, .09f, .045f));
             for (int i = 0; i < count; i++) rope[i] = Box("whip-strand", root, Vector2.zero, new Color(1f, .69f, .23f));
             var tip = Box("whip-tip", root, new Vector2(7, 7), new Color(1, .9f, .5f));
             float recoil = 0, extension = 0;
-            Vector3 lastTarget = cast.Target != null ? cast.Target.transform.position + Vector3.up * .45f : Hand(cast.Actor);
+            var endpoint=ProjectileVisualTarget.Center(cast.Target);
+            Vector3 lastTarget=endpoint.Sample();
             while (root != null && Current(simulation) && cast.Actor != null)
             {
                 elapsed += EffectDelta;
-                if (cast.Target != null) lastTarget = cast.Target.transform.position + Vector3.up * .45f;
+                lastTarget=endpoint.Sample();
                 // After release the strand remains attached even if its owner is reset, just like an in-flight attack.
                 bool pulling=cast.Super&&cast.Target!=null&&cast.Target.IsBeingPulled;
                 bool retract = !pulling&&(cast.Contact || elapsed >= contactTime + .2f);
@@ -120,28 +123,31 @@ namespace MonsterPouch.Local
                 float reach = pulling ? 1 : retract ? 1 - Mathf.Pow(recoil / recovery, 1.8f) : extension;
                 Vector2 source = Point(Hand(cast.Actor));
                 Vector2 target = Point(cast.Contact && !cast.Super ? cast.ContactPoint : lastTarget);
-                Vector2 delta = target - source;
-                Vector2 normal = delta.sqrMagnitude > .01f ? new Vector2(-delta.y, delta.x).normalized : Vector2.up;
-                float amplitude = Mathf.Min(30, delta.magnitude * .2f) * (retract ? .7f : 1 - extension * .88f);
+                float cellPixels = cast.Actor.CurrentCell != null ? CellPixels(cast.Actor.CurrentCell) : 50;
+                float outer = cast.Super ? 7 : CharacterVfxGeometry.WhipThickness(0,width,cellPixels);
+                float inner = cast.Super ? 3 : CharacterVfxGeometry.WhipThickness(1,width,cellPixels);
+                tip.rectTransform.sizeDelta = Vector2.one * (cast.Super ? 7 : outer * 1.4f);
                 Vector2 previous = source;
                 for (int i = 0; i < count; i++)
                 {
-                    float t = (i + 1f) / count;
-                    Vector2 point = source + delta * (t * reach) + normal * Mathf.Sin(t * Mathf.PI * 2 - extension * 2) * Mathf.Sin(t * Mathf.PI) * amplitude;
+                    Vector2 point = CharacterVfxGeometry.WhipPoint(source,target,i+1,reach,extension,retract);
                     point = Round(point);
-                    DrawSegment(outline[i], previous, point, cast.Super ? 7 : 5);
-                    DrawSegment(rope[i], previous, point, cast.Super ? 3 : 2);
+                    DrawSegment(outline[i], previous, point, outer);
+                    DrawSegment(rope[i], previous, point, inner);
+                    outline[i].enabled=false;
+                    SmoothAttackFxRuntime.Segment(rope[i],"hymay","strand");
                     rope[i].color = cast.Super ? new Color(1f, .49f + .28f * (i % 2), .13f) : new Color(1f, .74f, .37f);
                     previous = point;
                 }
                 tip.rectTransform.anchoredPosition = Round(previous);
                 tip.rectTransform.localRotation = Quaternion.Euler(0, 0, 45);
+                tip.sprite=SmoothAttackFxRuntime.Sprite("hymay","tip");tip.color=Color.white;
                 yield return null;
             }
             ReleaseEffect(root); whipCasts.Remove(cast);
         }
 
-        private IEnumerator PunchImpact(Vector3 position, Vector3 source, float scale = 1)
+        private IEnumerator PunchImpact(Vector3 position, Vector3 source, float scale = 1,string unitId="popow",ProjectileVisualTarget follow=null)
         {
             var simulation = match.Simulation;
             var root = EffectRoot("punch-contact"); root.anchoredPosition = Round(Point(position));
@@ -149,14 +155,18 @@ namespace MonsterPouch.Local
             float angle = Mathf.Atan2(direction.y, direction.x);
             var rays = new Image[7];
             for (int i = 0; i < rays.Length; i++) rays[i] = Box("impact-spike", root, Vector2.zero, i % 2 == 0 ? new Color(1, .95f, .68f) : Flame);
-            var flash = Box("impact-core", root, Vector2.one * (10 * scale), Color.white);
+            var flash = Box("impact-core", root, Vector2.zero, Color.white);
+            flash.sprite=SmoothAttackFxRuntime.Sprite(unitId,"impact");
+            foreach(var ray in rays)ray.enabled=false;
             float elapsed = 0;
             while (root != null && elapsed < .23f && Current(simulation))
             {
+                if(follow!=null){position=follow.Sample();root.anchoredPosition=Round(Point(position));}
                 elapsed += EffectDelta; float t = Mathf.Clamp01(elapsed / .23f);
-                flash.rectTransform.sizeDelta = Vector2.one * Mathf.Round((1 - t) * 13 * scale);
+                flash.rectTransform.sizeDelta = SmoothAttackFxRuntime.SizeWithinRadius(unitId,"impact",(17+5*t)*scale);
                 flash.rectTransform.localRotation = Quaternion.Euler(0, 0, 45);
                 flash.color = Alpha(Color.white, 1 - t);
+                OwnAttackFxRuntime.ApplyBound(flash,unitId,"attack","impact",position-source,t);
                 for (int i = 0; i < rays.Length; i++)
                 {
                     float theta = angle + i * Mathf.PI * 2 / rays.Length;
@@ -170,7 +180,7 @@ namespace MonsterPouch.Local
             ReleaseEffect(root);
         }
 
-        private IEnumerator HammerGroundImpact(Vector3 position)
+        private IEnumerator HammerGroundImpact(Vector3 position,ProjectileVisualTarget follow=null)
         {
             var simulation = match.Simulation;
             var root = EffectRoot("atong-hammer-ground-impact"); root.anchoredPosition = Round(Point(position));
@@ -179,13 +189,19 @@ namespace MonsterPouch.Local
             for (int i = 0; i < cracks.Length; i++) cracks[i] = Box("ground-fracture", root, Vector2.zero, new Color(.11f, .08f, .025f, .9f));
             for (int i = 0; i < wave.Length; i++) wave[i] = Box("hammer-shockwave", root, new Vector2(6, 3), new Color(1, .86f, .38f));
             for (int i = 0; i < debris.Length; i++) debris[i] = Box("ground-chip", root, Vector2.one * (i % 2 == 0 ? 5 : 3), new Color(.88f, .64f, .26f));
-            var flash = Box("hammer-contact", root, new Vector2(24, 12), Color.white);
+            var flash = Box("hammer-contact", root, Vector2.zero, Color.white);
+            flash.sprite=SmoothAttackFxRuntime.Sprite("atong","impact");
+            foreach(var image in cracks)image.enabled=false;
+            foreach(var image in wave)image.enabled=false;
+            foreach(var image in debris)image.enabled=false;
             float elapsed = 0;
             while (root != null && elapsed < .65f && Current(simulation))
             {
+                if(follow!=null){position=follow.Sample();root.anchoredPosition=Round(Point(position));}
                 elapsed += EffectDelta; float t = Mathf.Clamp01(elapsed / .65f);
-                flash.color = Alpha(new Color(1, .93f, .66f), Mathf.Clamp01(1 - t * 5));
-                flash.rectTransform.sizeDelta = new Vector2(24, 12) * (1 + t * 2);
+                flash.color = Alpha(Color.white,1-t);
+                flash.rectTransform.sizeDelta = SmoothAttackFxRuntime.SizeWithinRadius("atong","impact",SmoothAttackFxRuntime.LegacyHammerRadius(t));
+                OwnAttackFxRuntime.ApplyBound(flash,"atong","attack","impact",Vector3.up,t);
                 for (int i = 0; i < cracks.Length; i++)
                 {
                     float angle = (i / 2) * Mathf.PI / 3;
@@ -222,9 +238,12 @@ namespace MonsterPouch.Local
             var simulation = match.Simulation; int version = actor.AttackResetVersion;
             var root = EffectRoot("flo-flower-planting");
             var bloom = Box("flower-in-hands", root, new Vector2(26, 26), Color.white);
-            bloom.sprite = FlowerSprite(); bloom.preserveAspect = true;
+            var skin=actor.GetComponent<CharacterSkinBinding>()?.Skin;
+            bloom.sprite = CharacterSkinEffects.Prop(skin,0)??FlowerSprite(); bloom.preserveAspect = true;
             var leaves = new Image[4];
             for (int i = 0; i < leaves.Length; i++) leaves[i] = Box("plant-spark", root, new Vector2(3, 3), new Color(.65f, 1, .4f));
+            var slot=ProjectileVisualSizing.Resolve(projectileVisuals,actor,ProjectileVisualSource.Ability);
+            var heading=new ProjectileFlightHeading();
             float elapsed = 0;
             while (root != null && elapsed < duration && Current(simulation) && actor != null && actor.IsAlive && actor.AttackResetVersion == version)
             {
@@ -235,13 +254,20 @@ namespace MonsterPouch.Local
                 Vector2 point = t < .5f ? from + Vector2.up * Mathf.SmoothStep(0, 12, t * 2) :
                     Vector2.Lerp(from + Vector2.up * 12, to, throwT) + Vector2.up * Mathf.Sin(throwT * Mathf.PI) * 16;
                 bloom.rectTransform.anchoredPosition = Round(point);
-                bloom.rectTransform.localScale = Vector3.one * Mathf.SmoothStep(.15f, 1, Mathf.Clamp01(t * 4));
-                bloom.rectTransform.localRotation = Quaternion.Euler(0, 0, Mathf.Sin(throwT * Mathf.PI) * -20);
+                var pose=ProjectileFlightRendering.PlantingFlower(bloom.sprite,t);
+                // The flower stays upright in hand. Its authored forward axis is up.
+                if(t>=.5f)pose.Rotation=heading.Sample(point,to-(from+Vector2.up*12)+Vector2.up*(Mathf.PI*16*Mathf.Cos(throwT*Mathf.PI)),90);
+                else pose.Rotation=0;
+                pose.Apply(bloom);
+                float sizeRatio=SizeProjectile(bloom,slot,pose.Size,match.Mapper.GetWorldPosition(cell));
+                bloom.rectTransform.anchoredPosition+=ProjectileVisualSizing.CenterOffset(bloom,slot);
                 for (int i = 0; i < leaves.Length; i++)
                 {
                     float angle = i * Mathf.PI * .5f + t * 2;
                     leaves[i].rectTransform.anchoredPosition = Round(point + new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * (7 + 4 * t));
-                    leaves[i].color = Alpha(new Color(.65f, 1, .4f), Mathf.Sin(t * Mathf.PI) * .75f);
+                    leaves[i].rectTransform.sizeDelta=Vector2.one*3*sizeRatio;
+                    leaves[i].color = Alpha(Color.white, Mathf.Sin(t * Mathf.PI) * .75f);
+                    leaves[i].sprite=SmoothAttackFxRuntime.Sprite("flo","impact");
                 }
                 yield return null;
             }
@@ -251,8 +277,70 @@ namespace MonsterPouch.Local
         private void DashStarted(BattleUnit actor, BoardCell origin, BoardCell through, BoardCell destination, float widthCells, float duration)
         {
             if (isActiveAndEnabled && actor != null && origin != null && through != null && destination != null)
-                StartCoroutine(FlamingDash(actor, origin, through, destination, widthCells, duration));
+            {
+                var skin = actor.GetComponent<CharacterSkinBinding>()?.Skin;
+                bool dragon = actor.BaseStats.DefinitionId == "popow" && skin?.Id == "pombu-dragon" && skin.CharacterId == "popow";
+                StartCoroutine(dragon ? DragonDash(actor, origin, through, destination, widthCells, duration)
+                    : FlamingDash(actor, origin, through, destination, widthCells, duration));
+            }
         }
+        private IEnumerator DragonDash(BattleUnit actor, BoardCell origin, BoardCell through,
+            BoardCell destination, float widthCells, float duration)
+        {
+            var simulation = match.Simulation;
+            var view = actor.GetComponent<UnitPresentation>();
+            if (view == null || simulation == null) yield break;
+            int life = actor.CombatResetVersion;
+            float startTime = simulation.PrecisionElapsed;
+            var start = match.Mapper.GetWorldPosition(origin);
+            var bend = match.Mapper.GetWorldPosition(through);
+            var end = match.Mapper.GetWorldPosition(destination);
+            float cell = Mathf.Max(.01f, CellPixels(origin));
+            // Overlay siblings always cover SpriteRenderers. Sort the entire wake on
+            // the board, above the terrain effects (23) and below the figures.
+            var root = Rect("pombu-dragon-wake", transform, Vector2.zero);
+            impactVisuals.Add(root);
+            var surface = root.gameObject.AddComponent<Canvas>();
+            surface.renderMode = RenderMode.WorldSpace;
+            surface.worldCamera = worldCamera;
+            surface.sortingLayerID = view.Renderer.sortingLayerID;
+            surface.sortingOrder = 24;
+            root.position = (start + end) * .5f;
+            root.sizeDelta = new Vector2(Mathf.Abs(end.x - start.x), Mathf.Abs(end.y - start.y))
+                + Vector2.one * (4 * Mathf.Abs(match.Mapper.CellSize.x));
+            var wake = root.gameObject.AddComponent<PombuDragonWakeGraphic>();
+            bool attached = false;
+            // The same event starts the unit's pose. Wait for all its listeners,
+            // then follow the actual interpolated feet, even on the rival's side.
+            yield return null;
+            while (wake != null && Current(simulation) && actor != null && actor.IsAlive &&
+                actor.isActiveAndEnabled && actor.CombatResetVersion == life && view != null)
+            {
+                if (match.Paused) { yield return null; continue; }
+                float elapsed = Mathf.Max(0, simulation.PresentationElapsed - startTime);
+                float fade = 1 - Mathf.Clamp01((elapsed - duration) / .16f);
+                if (fade <= 0) break;
+                float progress = 1;
+                Vector3 tip = end;
+                if (view.IsDashing)
+                {
+                    if (!attached) { start = view.DashVisualOrigin; attached = true; }
+                    progress = view.DashVisualProgress;
+                    tip = view.VisibleGroundWorldPosition;
+                }
+                else if (elapsed + CombatSimulation.TickDuration < duration) break;
+                float first = (bend - start).magnitude, last = (end - bend).magnitude;
+                bool after = last > .0001f && progress * (first + last) > first;
+                Vector2 a = Point(start), b = Point(bend);
+                Vector2 direction = after ? Point(end) - b : b - a;
+                // Keep the beam on the ground. The wing roots belong to the flying body.
+                Vector2 torso = Point(view.Renderer.bounds.center);
+                wake.Sample(layer, a, b, Point(tip), torso, direction, cell, cell * widthCells, progress, after, fade);
+                yield return null;
+            }
+            ReleaseEffect(root);
+        }
+
         private IEnumerator FlamingDash(BattleUnit actor, BoardCell origin, BoardCell through, BoardCell destination, float widthCells, float duration)
         {
             var simulation = match.Simulation;
@@ -273,7 +361,7 @@ namespace MonsterPouch.Local
             DrawSegment(borders[2], middle + nB, to + nB, 2); DrawSegment(borders[3], middle - nB, to - nB, 2);
             var flameRoot = EffectRoot("popow-dash-flames");
             var aura=Box("dash-contact-aura",flameRoot,Vector2.one*width,Flame);
-            aura.sprite=PixelSprite("dash-aura");
+            aura.sprite=ProjectileProceduralArt.SmoothDashAura(pixels);
             var hookOutline=new Image[14];var hookTrail=new Image[14];
             for(int i=0;i<hookTrail.Length;i++)
             {
@@ -283,8 +371,8 @@ namespace MonsterPouch.Local
             var flames = new Image[9]; var cores = new Image[9];
             for (int i = 0; i < flames.Length; i++)
             {
-                flames[i] = Box("dash-flame", flameRoot, new Vector2(12, 22), Ember); flames[i].sprite = PixelSprite("dash-flame");
-                cores[i] = Box("flame-core", flameRoot, new Vector2(6, 13), Flame); cores[i].sprite = PixelSprite("dash-flame");
+                flames[i] = Box("dash-flame", flameRoot, new Vector2(12, 22), Ember); flames[i].sprite = SmoothAttackFxRuntime.Sprite("popow","dashFlame");
+                cores[i] = Box("flame-core", flameRoot, new Vector2(6, 13), Flame); cores[i].sprite = SmoothAttackFxRuntime.Sprite("popow","dashCore");
             }
             var embers = new Image[12];
             for (int i = 0; i < embers.Length; i++) embers[i] = Box("dash-ember", flameRoot, Vector2.one * (i % 2 == 0 ? 4 : 3), Flame);
@@ -314,6 +402,7 @@ namespace MonsterPouch.Local
                 foreach (var edge in borders) edge.color = Alpha(Flame, .65f * fade);
                 Vector2 ahead=Path(Mathf.Min(1,t+.02f))-Path(Mathf.Max(0,t-.02f));
                 float heading=Mathf.Atan2(ahead.y,ahead.x);
+                aura.rectTransform.localRotation=Quaternion.Euler(0,0,heading*Mathf.Rad2Deg);
                 Vector2 fist=Path(t)+Vector2.up*24;
                 // A broad hooked punch arc leads the rush. The curved white core and orange
                 // rim describe the fist's sweep instead of hiding it in a cloud of particles.
@@ -327,6 +416,7 @@ namespace MonsterPouch.Local
                     DrawSegment(hookTrail[i],a,b,5-u*3);
                     hookOutline[i].color=Alpha(Ember,fade*(1-u*.65f));
                     hookTrail[i].color=Alpha(new Color(1,.96f,.75f),fade*(1-u*.7f));
+                    hookOutline[i].enabled=false;hookTrail[i].enabled=false;
                 }
                 for (int i = 0; i < flames.Length; i++)
                 {
@@ -346,7 +436,8 @@ namespace MonsterPouch.Local
                     float age = Mathf.Repeat(elapsed * 2.5f + i / 12f, 1);
                     Vector2 p = Path(Mathf.Max(0, t - age * .24f));
                     embers[i].rectTransform.anchoredPosition = Round(p + new Vector2((i % 3 - 1) * age * width * .4f, 12 + age * 24));
-                    embers[i].color = Alpha(Flame, (1 - age) * fade);
+                    embers[i].color = Alpha(Color.white, (1 - age) * fade);
+                    embers[i].sprite=SmoothAttackFxRuntime.Sprite("popow","dashCore");
                 }
                 yield return null;
             }

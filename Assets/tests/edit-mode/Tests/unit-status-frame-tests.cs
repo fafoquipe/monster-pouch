@@ -71,6 +71,14 @@ public sealed class UnitStatusFrameTests
         Assert.AreEqual(1, Ring("empowered").RemainingFraction);
         Assert.AreEqual(.25f, Ring("shield").RemainingFraction, .0001f);
     }
+    [Test] public void SnapshotOwnershipIsStableAcrossMonoAndHostedRuntime()
+    {
+        var emptyA=Frame(1);var emptyB=Frame(1);
+        Assert.AreNotSame(emptyA.Statuses,emptyB.Statuses,"Each public snapshot owns its immutable wrapper, including empty snapshots.");
+        var source=new[]{State("root",0,20,5)};var frame=Frame(5,source);source[0]=State("burn",0,30,5);
+        Assert.AreEqual("root",frame.Statuses[0].Id,"Public construction retains its defensive copy.");
+        Assert.AreEqual(0,emptyA.Statuses.Count);
+    }
     [Test] public void UnknownSymbolsNeverDisplayGuardArtwork()
     { Assert.IsNull(CombatHudSymbols.Get("unknown-new-state")); }
 }

@@ -1,6 +1,8 @@
 # Monsters of Eronya
 
-Juego de combate automático en pixel art para Android, desarrollado con **Unity 6000.3.9f1**. Prepara tu equipo, compra figuras y Tricks con Moonkens y consigue tres victorias de ronda.
+Juego de combate automático para Android, desarrollado con **Unity 6000.3.9f1**. Prepara tu equipo, compra figuras y Tricks con Moonkens y consigue tres victorias de ronda.
+
+[Mapa del proyecto, auditoría de recursos y pruebas locales](docs/Organizacion-y-mantenimiento.md)
 
 ## Abrir el proyecto
 
@@ -15,13 +17,15 @@ El repositorio conserva temporalmente su URL anterior. Algunos identificadores i
 
 ## Contenido y organización
 
-El catálogo contiene 44 personajes: 20 de Eronya, 6 Monsters y 18 Whelps. La selección distingue Héroes y Piezas. Las cinco facciones de Eronya son Naturalis, Aquarion, Geothar, Volkanar y Aireola.
+Las fichas de los 45 personajes están en `Assets/resources/MonsterPouch/Characters/<id>/Character.asset`. Conserva los identificadores internos incluso cuando cambie el nombre visible. Las cinco facciones de Eronya son Naturalis, Aquarion, Geothar, Volkanar y Aireola.
 
-Los recursos de personajes están agrupados en `Assets/resources/MonsterPouch/Characters/`:
-
-- `Eronya/<facción>/<id>`
-- `Monsters/<id>`
-- `Whelps/<id>`
+| Área | Ubicación |
+|---|---|
+| Reglas, tablero y simulación | [Assets/scripts/gameplay](Assets/scripts/gameplay) |
+| Interfaz, presentación local y conexión | [Assets/scripts/local](Assets/scripts/local) |
+| Servicios de partidas, identidad y economía | [backend/beta](backend/beta) |
+| Pruebas de Unity | [Assets/tests](Assets/tests) |
+| Comprobaciones de recursos y compilaciones | [tools](tools) y [BuildTools](BuildTools) |
 
 Los recursos compartidos se agrupan en `UI`, `Effects`, `Materials`, `Shaders` y `Config`. Los archivos `.meta` forman parte del proyecto y deben acompañar a sus recursos. Las imágenes se versionan directamente en Git, sin Git LFS.
 
@@ -37,6 +41,6 @@ Las pruebas EditMode y PlayMode están en `Assets/tests/` y se ejecutan desde el
 
 ## Multijugador y seguridad
 
-El modo online actual usa sesiones casuales entre clientes y comprobaciones de sincronización. No equivale a un servidor autoritativo: la propiedad de contenido y el progreso local no constituyen una economía protegida contra clientes modificados. Un lanzamiento competitivo o con compras reales necesita validación y almacenamiento en un backend de confianza.
+El proyecto incluye el [coordinador de partidas](backend/beta/rooms), los servicios de [progreso y economía](backend/beta/online-hosting) y sus pruebas. Para las pruebas locales de Node usa la versión 24 o posterior. Los despliegues remotos y la distribución Android son independientes del repositorio.
 
-Los resultados online deben verificarse antes de entregar recompensas. Las búsquedas automáticas de las versiones de desarrollo y QA usan grupos separados de la versión normal. No incluyas credenciales, claves de firma, archivos `.env` ni datos de cuentas en los commits; configura las credenciales fuera del repositorio.
+Los resultados online deben verificarse antes de entregar recompensas. Las búsquedas automáticas de las versiones de desarrollo y QA usan grupos separados de la versión normal. Configura las credenciales fuera del repositorio. Mantén locales los comandos del propietario que dependen de pruebas privadas de despliegue, las claves de firma, los archivos `.env` y los datos de cuentas.

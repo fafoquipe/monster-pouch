@@ -62,42 +62,43 @@ namespace MonsterPouch.Local
                 return false;
             }
             var timing = CaptureFactionFlight(emission);
-            Vector3 origin = actor.transform.position + Vector3.up * .5f;
             // Capture the queued basic schedule now; create the flight only after its release.
-            StartCoroutine(NaturalisFlight(emission, style, slot, origin, timing));
+            StartCoroutine(NaturalisFlight(emission, style, slot, timing));
             return true;
         }
 
         IEnumerator NaturalisFlight(CombatAttackPresentationSnapshot emission, ProjectileArt style,
-            ProjectileVisualSlot slot, Vector3 origin, FactionFlightTiming timing)
+            ProjectileVisualSlot slot, FactionFlightTiming timing)
         {
             while(timing.Waiting&&Current(timing.Simulation)&&timing.CanLaunch)yield return null;
             if(!Current(timing.Simulation)||!timing.CanLaunch||timing.Elapsed>=timing.Duration)yield break;
             var simulation = timing.Simulation;
             var root = EffectRoot("naturalis-flight-" + emission.EmissionId);
             var image = Box("finite-flight", root, Vector2.zero, Color.white);
-            Vector2 from = Point(emission.Source.transform.position+Vector3.up*.5f);
-            float visualElapsed=timing.Elapsed,visualDelta=0;
+            Vector3 origin = new ProjectileVisualTarget(emission.Source,Vector3.up*.5f).Sample();
+            var endpoint=ProjectileVisualTarget.Center(emission.Target);
+            var heading=new ProjectileFlightHeading();
+
             try
             {
                 while (Current(simulation) && root != null && image != null && timing.Elapsed < timing.Duration
-                    && emission.Source != null && emission.Target != null
-                    && emission.Source.CombatResetVersion == emission.SourceResetVersion
-                    && emission.Target.CombatResetVersion == emission.TargetResetVersion)
+                    && emission.Source != null && endpoint.IsCurrent
+                    && emission.Source.CombatResetVersion == emission.SourceResetVersion)
                 {
-                    visualElapsed=ProjectileFlightRendering.VisualElapsed(visualElapsed,timing.Elapsed,visualDelta,timing.Duration,CombatSimulation.TickDuration);
-                    float elapsed = visualElapsed;
-                    Vector2 to = Point(emission.Target.transform.position + Vector3.up * .5f);
-                    var pose = ProjectileFlightRendering.Catalog(style, elapsed);
-                    if (style.OrientToTarget)
-                        pose.Rotation = Mathf.Atan2(to.y - from.y, to.x - from.x) * Mathf.Rad2Deg;
+                    float elapsed = timing.VisualElapsed;
+                    Vector3 end = endpoint.Sample();
+                    Vector3 position = Vector3.Lerp(origin, end, elapsed / timing.Duration);
+                    var pose = ProjectileFlightRendering.Catalog(style, slot?.AnimationTime(elapsed)??elapsed);
+                    var projected=Point(position);
+                    pose.Rotation=heading.Sample(projected,heading.HasSample ? Vector2.zero : Point(end)-Point(origin));
                     pose.Apply(image);
-                    image.rectTransform.anchoredPosition = Vector2.Lerp(from, to, Mathf.Clamp01(elapsed / timing.Duration));
+                    image.rectTransform.anchoredPosition = projected;
                     // Same sampler and alpha-envelope geometry as the existing editor preview.
-                    SizeProjectile(image, slot, pose.Size);
+                    SizeProjectile(image, slot, pose.Size, position);
                     image.rectTransform.anchoredPosition+=ProjectileVisualSizing.CenterOffset(image,slot);
+                    OwnAttackFxRuntime.ApplyBound(image,emission.Source.BaseStats.DefinitionId,"attack","flight",heading.Direction,elapsed/timing.Duration,slot,source:emission.Source);
                     yield return null;
-                    visualDelta=EffectDelta;
+
                 }
             }
             finally { ReleaseEffect(root); }
@@ -105,6 +106,12 @@ namespace MonsterPouch.Local
 
         bool TryNaturalisContact(BattleUnit source, string kind, MonsterPouch.Gameplay.Board.BoardCell[] cells)
         {
+            if(kind==BrolReworkDefinition.Burst&&source!=null)
+            {
+                var leaves=NaturalisClip("arboreo","active");
+                if(leaves!=null)StartCoroutine(NaturalisBurst(source,source.CombatResetVersion,leaves,source.transform.position,ContactCellPixels(source.transform.position)*3));
+                return true;
+            }
             if (kind != "naturalis-basic-contact" || source == null || !NaturalisOwns(source.BaseStats.DefinitionId)) return false;
             var contact=match.Simulation?.CurrentImpactPresentation;
             if(contact!=null&&!contact.Applied)return true;
@@ -114,8 +121,8 @@ namespace MonsterPouch.Local
             int reset = source.CombatResetVersion;
             foreach (var cell in cells)
                 if (cell != null) StartCoroutine(NaturalisBurst(source, reset, frames,
-                    (contact?.Position??match.Mapper.GetWorldPosition(cell))+Vector3.up*(heavy?0:.35f),
-                    ContactCellPixels(match.Mapper.GetWorldPosition(cell))*ContactCells(source,false)));
+                    (contact?.Target!=null?ProjectileVisualTarget.Center(contact.Target).Sample():match.Mapper.GetWorldPosition(cell)+Vector3.up*(heavy?0:.35f)),
+                    ContactCellPixels(match.Mapper.GetWorldPosition(cell))*ContactCells(source,false),follow:contact?.Target!=null?ProjectileVisualTarget.Center(contact.Target):null));
             return true;
         }
 
@@ -128,11 +135,11 @@ namespace MonsterPouch.Local
             int reset = source.CombatResetVersion;
             // Exactly one release burst; authoritative AreaEffect must not replay it per cell.
             StartCoroutine(NaturalisBurst(source, reset, frames,
-                source.transform.position + Vector3.up * .5f, 0));
+                new ProjectileVisualTarget(source,Vector3.up*.5f).Sample(), 0, true,new ProjectileVisualTarget(source,Vector3.up*.5f)));
             return true;
         }
 
-        IEnumerator NaturalisBurst(BattleUnit source, int sourceReset, Sprite[] frames, Vector3 position, float size)
+        IEnumerator NaturalisBurst(BattleUnit source, int sourceReset, Sprite[] frames, Vector3 position, float size, bool ownSpecial=false, ProjectileVisualTarget follow=null)
         {
             var simulation = match.Simulation;
             var root = EffectRoot("naturalis-contact-burst");
@@ -147,7 +154,10 @@ namespace MonsterPouch.Local
                 while (root != null && image != null && Current(simulation) && elapsed < .32f
                     && source != null && source.CombatResetVersion == sourceReset)
                 {
+                    if(follow!=null){position=follow.Sample();root.anchoredPosition=Round(Point(position));}
                     image.sprite = frames[Mathf.Min(3, Mathf.FloorToInt(elapsed / .32f * 4))];
+                    image.rectTransform.sizeDelta=Vector2.one*size;
+                    OwnAttackFxRuntime.ApplyBound(image,source.BaseStats.DefinitionId,ownSpecial?"special":"attack",ownSpecial?"activation":"impact",position-source.transform.position,elapsed/.32f);
                     // Stationary impacts/abilities stay visible when flight size is zero.
                     elapsed += EffectDelta;
                     yield return null;

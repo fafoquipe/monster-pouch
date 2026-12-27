@@ -56,9 +56,11 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
         [Test]
         public void PassiveReferencesAndIndependentEffectsDoNotBecomeFalseDeltas()
         {
-            var u=Unit("jabalinero");Set(u.PassiveAbility,"damagePerSecond",5);Set(u.Tricks[0],"damagePerSecond",3);
-            Assert.That(AbilitySummaryDescriptions.Describe(u.Tricks[0],u,true),Does.Contain("−2/s"));
-            var dagata=Unit("dagata");Set(dagata.BaseAbility,"damagePerHit",40);Set(dagata.Tricks[2],"bonusDamage",9);
+            var u=Unit("jabalinero");Assert.IsNull(u.PassiveAbility);Assert.IsNull(u.BaseAbility);
+            Set(u.Tricks[0],"projectiles",3);Set(u.Tricks[1],"attackSpeed",25);
+            Assert.That(AbilitySummaryDescriptions.Describe(u.Tricks[0],u,true),Does.Contain("+3").And.Not.Contain("veneno"));
+            Assert.That(AbilitySummaryDescriptions.Describe(u.Tricks[1],u,true),Does.Contain("25 %").And.Not.Contain("−"));
+            var dagata=Unit("dagata");Set(dagata.PassiveAbility,"landingBonusDamage",40);Set(dagata.Tricks[2],"bonusDamage",9);
             Assert.That(AbilitySummaryDescriptions.Describe(dagata.Tricks[2],dagata,true),Does.Contain("9").And.Not.Contain("−31"));
             var golem=Unit("golem-tectonico");golem.MaxHealth=50;
             Set(golem.BaseAbility,"shield",22);Set(golem.Tricks[0],"shield",30);

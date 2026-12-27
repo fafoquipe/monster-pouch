@@ -17,22 +17,49 @@ MonoBehaviour:
     Trigger: 1
     EveryAttacks: 0
     Id: alveyr-escudo-de-los-vientos
-    Name: Escudo de los vientos
-    Description: "Provoca a todos los enemigos alcanzables. Durante 5 s reduce un
-      40 % el da\xF1o f\xEDsico y m\xE1gico recibido y devuelve esa misma cantidad
-      al atacante. Cada 100 de da\xF1o recibido recarga 10 E de man\xE1, con m\xE1ximo
-      30 E por uso. Alveyr no ataca durante la activa."
+    Name: "Juicio del Guardi\xE1n"
+    NameEs: "Juicio del Guardi\xE1n"
+    NameEn: "Guardian\u2019s Judgment"
+    AutoNameEs: "Juicio del Guardi\xE1n"
+    AutoNameEn: "Guardian\u2019s Judgment"
+    Description: "Provoca a los enemigos del \xE1rea. Recibe {reduction:percent}
+      % menos de da\xF1o y refleja {reflectPercent} % del da\xF1o recibido al enemigo
+      m\xE1s cercano.\nDuraci\xF3n: {duration} s."
     Parameters:
     - Key: duration
       Value: 5
     - Key: reduction
       Value: 0.4
-    - Key: receivedDamageThreshold
-      Value: 50
-    - Key: manaPerThreshold
-      Value: 10
-    - Key: manaPerCastCap
-      Value: 10
+    - Key: reflectPercent
+      Value: 100
+    - Key: radius
+      Value: 2
+    RangeArea:
+      Shape: 0
+      SquareSize: 0
+      DiamondRadius: 0
+      IncludeCenter: 0
+      UpWidth: 1
+      UpDepth: 0
+      RightWidth: 1
+      RightDepth: 0
+      DownWidth: 1
+      DownDepth: 0
+      LeftWidth: 1
+      LeftDepth: 0
+    Area:
+      Shape: 1
+      SquareSize: 9
+      DiamondRadius: 2
+      IncludeCenter: 1
+      UpWidth: 1
+      UpDepth: 0
+      RightWidth: 1
+      RightDepth: 0
+      DownWidth: 1
+      DownDepth: 0
+      LeftWidth: 1
+      LeftDepth: 0
     Cost: 0
     HealthBonus: 0
     DamageBonus: 0

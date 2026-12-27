@@ -36,7 +36,23 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             sim = new CombatSimulation(board); sim.Begin(units);
             foreach (var unit in units) { var a = Actor(unit); a.GetType().GetField("NextMove").SetValue(a, 99999); a.GetType().GetField("NextAttack").SetValue(a, 99999); }
         }
-        void Cast(BattleUnit unit) { unit.AddEnergy(unit.BaseStats.EnergyMax); sim.Step(.4f); }
+        void Cast(BattleUnit unit)
+        {
+            unit.AddEnergy(unit.BaseStats.EnergyMax);
+            bool released=false;
+            Action<BattleUnit,string,BoardCell[]> onArea=(source,effect,cells)=>{if(source==unit&&effect=="pokrak-bubbles")released=true;};
+            sim.AreaEffect+=onArea;
+            try {for(int i=0;i<30;i++) {
+                sim.Step(.1f);
+                if(released) {
+                    foreach(var other in objects.Select(o=>o.GetComponent<BattleUnit>()).Where(u=>u!=null)) {
+                        var a=Actor(other);a.GetType().GetField("NextMove").SetValue(a,99999);a.GetType().GetField("NextAttack").SetValue(a,99999);
+                    }
+                    return;
+                }
+            } Assert.Fail("Pokrak never released its charged Super.");}
+            finally {sim.AreaEffect-=onArea;}
+        }
         void Damage(BattleUnit source, BattleUnit target, int amount) => typeof(CombatSimulation).GetMethod("DirectDamage", Private).Invoke(sim, new[] { Actor(source), Actor(target), (object)amount });
         static AbilityParameter P(string key, float value) => new AbilityParameter { Key = key, Value = value };
 
@@ -44,21 +60,24 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
         {
             var d = DocumentedRoster.CreatePokrak(); var s = UnitStats.FromDefinition(d);
             Assert.AreEqual(AttackKind.Melee, d.AttackKind); Assert.AreEqual(1, d.AttackRange);
-            Assert.AreEqual(25, s.EnergyMax); Assert.AreEqual(1, s.EnergyPerAttack); Assert.AreEqual(2, s.EnergyOnDamage); Assert.AreEqual(0, s.EnergyPerSecond);
-            Assert.That(AbilityBalance.Description(d.BaseAbility, d), Does.Contain("20%").And.Contain("2 s").And.Contain("3×3"));
-            Assert.That(AbilityBalance.Description(d.Tricks[2], d), Does.Contain("25%").And.Not.Contain("+5"));
-            d.Tricks[2].Parameters = new[] { P("reduction", 31) };
-            Assert.That(AbilityBalance.Description(d.Tricks[2], d), Does.Contain("31%"));
+            Assert.AreEqual(30, s.EnergyMax); Assert.AreEqual(1, s.EnergyPerAttack); Assert.AreEqual(2, s.EnergyOnDamage); Assert.AreEqual(0, s.EnergyPerSecond);
+            Assert.That(AbilityBalance.Description(d.BaseAbility, d), Does.Contain("25%").And.Contain("3 s").And.Contain("3×3"));
+            Assert.That(AbilityBalance.Description(d.Tricks[1], d), Does.Contain("30 %").And.Not.Contain("+5"));
+            d.Tricks[1].Parameters = new[] { P("reduction", 31) };
+            Assert.That(AbilityBalance.Description(d.Tricks[1], d), Does.Contain("31 %"));
         }
 
         [TestCase(false, 9)] [TestCase(true, 13)]
-        public void AreaAddsOnlyMidpointsNotAnOuterRing(bool expanded, int count)
+        public void BaseSquareAndFirstTrickDiamondUseTheirAuthoredGeometry(bool expanded, int count)
         {
-            var center = new Vector2Int(2, 5); var cells = CombatSimulation.PokrakBubbleCells(center, 3, expanded ? 1 : 0);
+            var center = new Vector2Int(2, 5);
+            string effect=expanded?"pokrak-expanded-bubbles":"pokrak-bubbles";
+            var cells=AbilityAreaCatalog.OriginalPreview(effect,(_,key,fallback)=>key=="radius"?2:key=="width"?3:fallback,_=>false,center.x,center.y)
+                .Select(c=>new Vector2Int(c.X,c.Y)).ToList();
             Assert.AreEqual(count, cells.Count); Assert.AreEqual(count, cells.Distinct().Count());
             for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++)
             {
-                bool expected = Math.Abs(x) <= 1 && Math.Abs(y) <= 1 || expanded && (x == 0 && Math.Abs(y) == 2 || y == 0 && Math.Abs(x) == 2);
+                bool expected = expanded?Math.Abs(x)+Math.Abs(y)<=2:Math.Abs(x)<=1&&Math.Abs(y)<=1;
                 Assert.AreEqual(expected, cells.Contains(center + new Vector2Int(x, y)), x + "," + y);
             }
         }
@@ -67,7 +86,7 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
         [TestCase(BoardSide.Blue, true)] [TestCase(BoardSide.Red, true)]
         public void ProtectsEveryAlliedCellIncludingSelfButNotEnemiesOrOutside(BoardSide side, bool expanded)
         {
-            var caster = Unit(DocumentedRoster.CreatePokrak(), 2, 5, side, expanded ? new[] { 1 } : Array.Empty<int>());
+            var caster = Unit(DocumentedRoster.CreatePokrak(), 2, 5, side, expanded ? new[] { 0 } : Array.Empty<int>());
             var units = new List<BattleUnit> { caster };
             foreach (var cell in CombatSimulation.PokrakBubbleCells(new Vector2Int(2, 5), 3, 1))
                 if (cell != new Vector2Int(2, 5)) units.Add(Ally(cell.x, cell.y,
@@ -79,31 +98,33 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             foreach (var unit in units)
             {
                 bool expected = unit.Side == side && affected.Contains(unit.CurrentCell);
-                Assert.AreEqual(expected ? .2f : 0, sim.PokrakBubbleReduction(unit), .0001f, unit.UnitId);
+                Assert.AreEqual(expected ? .25f : 0, sim.PokrakBubbleReduction(unit), .0001f, unit.UnitId);
                 Assert.AreEqual(0, unit.Shield, "Bubbles never add HP shields.");
             }
         }
 
-        [TestCase(false, 2f)] [TestCase(true, 3f)]
-        public void ExactDurationAndStatusTimerExpireTogether(bool upgraded, float duration)
+        [TestCase(1f)] [TestCase(3f)]
+        public void ExactEditedDurationAndStatusTimerExpireTogether(float duration)
         {
-            var caster = Unit(DocumentedRoster.CreatePokrak(), 2, 7, BoardSide.Blue, upgraded ? new[] { 0 } : Array.Empty<int>());
+            var definition=DocumentedRoster.CreatePokrak();
+            definition.BaseAbility.Parameters=AbilityBalance.Resolve(definition.BaseAbility).Select(v=>P(v.Key,v.Key=="duration"?duration:v.Value)).ToArray();
+            var caster = Unit(definition, 2, 7);
             var ally = Ally(2, 6); var enemy = Ally(5, 0, BoardSide.Red); Begin(caster, ally, enemy); Cast(caster);
             var states = new List<ActiveStatus>(); sim.CollectStatuses(ally, states);
             Assert.AreEqual(duration, states.Single(s => s.Id == "pokrak-guard").Remaining, .001f);
-            sim.Step(duration - .1f); Assert.AreEqual(.2f, sim.PokrakBubbleReduction(ally), .001f);
+            sim.Step(duration - .1f); Assert.AreEqual(.25f, sim.PokrakBubbleReduction(ally), .001f);
             sim.Step(.1f); Assert.AreEqual(0, sim.PokrakBubbleReduction(ally));
             sim.CollectStatuses(ally, states); Assert.IsFalse(states.Any(s => s.Id == "pokrak-guard"));
         }
 
-        [TestCase(false, 80)] [TestCase(true, 75)]
-        public void ReducesDamageByTwentyOrTwentyFivePercentBeforeHpShields(bool upgraded, int reduced)
+        [TestCase(false, 75)] [TestCase(true, 70)]
+        public void ReducesDamageByTwentyFiveOrThirtyPercentBeforeHpShields(bool upgraded, int reduced)
         {
-            var caster = Unit(DocumentedRoster.CreatePokrak(), 2, 7, BoardSide.Blue, upgraded ? new[] { 2 } : Array.Empty<int>());
+            var caster = Unit(DocumentedRoster.CreatePokrak(), 2, 7, BoardSide.Blue, upgraded ? new[] { 1 } : Array.Empty<int>());
             var ally = Ally(2, 6); var enemy = Ally(5, 0, BoardSide.Red); Begin(caster, ally, enemy); Cast(caster);
             ally.AddShield(10); Damage(enemy, ally, 100);
             Assert.AreEqual(1000 - reduced + 10, ally.CurrentHealth); Assert.AreEqual(0, ally.Shield);
-            Assert.AreEqual(.2f + (upgraded ? .05f : 0), sim.PokrakBubbleReduction(ally), .001f, "A hit does not consume the bubble.");
+            Assert.AreEqual(.25f + (upgraded ? .05f : 0), sim.PokrakBubbleReduction(ally), .001f, "A hit does not consume the bubble.");
             int reflected = (int)typeof(CombatSimulation).GetMethod("ReflectedIncoming", Private).Invoke(sim, new[] { Actor(ally), (object)100 });
             Assert.AreEqual(reduced, reflected, "Bubbles also reduce reflected damage.");
         }
@@ -114,17 +135,19 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             Begin(caster, ally, outsider, enemy); Cast(caster);
             Assert.IsTrue(board.TryRepositionUnit(ally, board.GetCell(0, 3)));
             Assert.IsTrue(board.TryRepositionUnit(outsider, board.GetCell(2, 6)));
-            Assert.AreEqual(.2f, sim.PokrakBubbleReduction(ally), .001f); Assert.AreEqual(0, sim.PokrakBubbleReduction(outsider));
-            caster.ApplyDamage(1000); sim.Step(.1f); Assert.AreEqual(.2f, sim.PokrakBubbleReduction(ally), .001f);
+            Assert.AreEqual(.25f, sim.PokrakBubbleReduction(ally), .001f); Assert.AreEqual(0, sim.PokrakBubbleReduction(outsider));
+            caster.ApplyDamage(1000); sim.Step(.1f); Assert.AreEqual(.25f, sim.PokrakBubbleReduction(ally), .001f);
         }
 
         [Test] public void StrongestBubbleWinsWithoutExtendingItsLifeWithWeakerCasts()
         {
-            var strong = Unit(DocumentedRoster.CreatePokrak(), 2, 7, BoardSide.Blue, 2);
+            var strongDefinition=DocumentedRoster.CreatePokrak();
+            strongDefinition.BaseAbility.Parameters=AbilityBalance.Resolve(strongDefinition.BaseAbility).Select(v=>P(v.Key,v.Key=="duration"?2:v.Value)).ToArray();
+            var strong = Unit(strongDefinition, 2, 7, BoardSide.Blue, 1);
             var weak = Unit(DocumentedRoster.CreatePokrak(), 3, 7); var ally = Ally(2, 6); var enemy = Ally(5, 0, BoardSide.Red);
             Begin(strong, weak, ally, enemy); Cast(strong); sim.Step(.6f); Cast(weak);
-            Assert.AreEqual(.25f, sim.PokrakBubbleReduction(ally), .001f);
-            Damage(enemy, ally, 100); Assert.AreEqual(925, ally.CurrentHealth, "Protection does not add to 45%.");
+            Assert.AreEqual(.30f, sim.PokrakBubbleReduction(ally), .001f);
+            Damage(enemy, ally, 100); Assert.AreEqual(930, ally.CurrentHealth, "Protection does not add to 55%.");
             sim.Step(1); Assert.AreEqual(0, sim.PokrakBubbleReduction(ally), "The losing bubble is discarded, not suspended.");
             sim.Step(1); Assert.AreEqual(0, sim.PokrakBubbleReduction(ally));
         }
@@ -133,9 +156,9 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
         {
             var caster = Unit(DocumentedRoster.CreatePokrak(), 2, 7); var ally = Ally(2, 6); var enemy = Ally(5, 0, BoardSide.Red);
             Begin(caster, ally, enemy); Cast(caster); sim.Step(.6f); Cast(caster); sim.Step(1);
-            Assert.AreEqual(.2f, sim.PokrakBubbleReduction(ally), .001f);
+            Assert.AreEqual(.25f, sim.PokrakBubbleReduction(ally), .001f);
             ally.ResetForCombat(); Assert.AreEqual(0, sim.PokrakBubbleReduction(ally));
-            Assert.AreEqual(.2f, sim.PokrakBubbleReduction(caster), .001f);
+            Assert.AreEqual(.25f, sim.PokrakBubbleReduction(caster), .001f);
             sim.Stop(); Assert.AreEqual(0, sim.PokrakBubbleReduction(caster));
             sim.Begin(new[] { caster, ally, enemy }); Assert.AreEqual(0, sim.PokrakBubbleReduction(caster));
         }
@@ -150,16 +173,17 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
 
         [Test] public void EdgeAreaIsClippedToBoard()
         {
-            var caster = Unit(DocumentedRoster.CreatePokrak(), 0, 9, BoardSide.Blue, 1); var enemy = Ally(5, 0, BoardSide.Red);
+            var caster = Unit(DocumentedRoster.CreatePokrak(), 0, 9, BoardSide.Blue, 0); var enemy = Ally(5, 0, BoardSide.Red);
             Begin(caster, enemy); BoardCell[] cells = null; sim.AreaEffect += (u,k,c) => cells = c; Cast(caster);
             Assert.AreEqual(6, cells.Length); Assert.IsTrue(cells.All(c => c != null));
         }
 
         [Test] public void AttackEnergyArrivesOnClawContactAndDamageGrantsTwoPerHit()
         {
-            var caster = Unit(DocumentedRoster.CreatePokrak(), 2, 7); var enemy = Ally(2, 6, BoardSide.Red); Begin(caster, enemy);
+            var definition=DocumentedRoster.CreatePokrak();definition.Damage=2;definition.AttackWindup=.3f;definition.AttackInterval=100;
+            var caster = Unit(definition, 2, 7); var enemy = Ally(2, 6, BoardSide.Red); Begin(caster, enemy);
             Actor(caster).GetType().GetField("NextAttack").SetValue(Actor(caster), 1);
-            sim.Step(.1f); Assert.AreEqual(0, caster.Energy); sim.Step(.5f); Assert.AreEqual(1, caster.Energy); Assert.AreEqual(997, enemy.CurrentHealth);
+            sim.Step(.1f); Assert.AreEqual(0, caster.Energy); sim.Step(.5f); Assert.AreEqual(1, caster.Energy); Assert.AreEqual(998, enemy.CurrentHealth);
             Damage(enemy, caster, 1); Damage(enemy, caster, 1); Assert.AreEqual(5, caster.Energy);
             caster.AddShield(10); Damage(enemy, caster, 2); Assert.AreEqual(7, caster.Energy);
         }
@@ -173,11 +197,11 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             sim.Step(.3f); Assert.AreEqual(4, caster.Energy); Damage(first, caster, 0); Assert.AreEqual(4, caster.Energy);
         }
 
-        [Test] public void DoesNotCastBelowTwentyFiveAndCanCastWithoutNearbyEnemies()
+        [Test] public void DoesNotCastBelowThirtyAndRefundsEachProtectedAllyWithoutNearbyEnemies()
         {
             var caster = Unit(DocumentedRoster.CreatePokrak(), 2, 7); var enemy = Ally(5, 0, BoardSide.Red); Begin(caster, enemy);
-            caster.AddEnergy(24); sim.Step(1); Assert.AreEqual(0, sim.PokrakBubbleReduction(caster)); Assert.AreEqual(24, caster.Energy);
-            caster.AddEnergy(1); sim.Step(.4f); Assert.AreEqual(.2f, sim.PokrakBubbleReduction(caster), .001f); Assert.AreEqual(0, caster.Energy);
+            caster.AddEnergy(29); sim.Step(1); Assert.AreEqual(0, sim.PokrakBubbleReduction(caster)); Assert.AreEqual(29, caster.Energy);
+            caster.AddEnergy(1); sim.Step(.4f); Assert.AreEqual(.25f, sim.PokrakBubbleReduction(caster), .001f); Assert.AreEqual(2, caster.Energy, "The successful Super refunds 2 energy for its protected caster.");
         }
     }
 }

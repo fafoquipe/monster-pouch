@@ -13,31 +13,23 @@ MonoBehaviour:
   m_Name: Ability
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: blotan-income
+    EffectId: blotun-moonken-generation
     Trigger: 0
     EveryAttacks: 0
     Id: blotan-income
-    Name: Buscatesoros
-    Description: Consigue 1 munken cada 20 s.
+    Name: "Generación de Moonkens"
+    NameEs: "Generación de Moonkens"
+    AutoNameEs: "Generación de Moonkens"
+    NameEn: "Moonken Generation"
+    AutoNameEn: "Moonken Generation"
+    Description: "Genera {coins} Moonken cada {interval} s."
     Parameters:
+    - Key: interval
+      Value: 15
     - Key: coins
       Value: 1
-    - Key: interval
-      Value: 20
     - Key: animationDuration
       Value: 0
-    Area:
-      Shape: 0
-      SquareSize: 0
-      IncludeCenter: 0
-      UpWidth: 1
-      UpDepth: 0
-      RightWidth: 1
-      RightDepth: 0
-      DownWidth: 1
-      DownDepth: 0
-      LeftWidth: 1
-      LeftDepth: 0
     Cost: 0
     HealthBonus: 0
     DamageBonus: 0

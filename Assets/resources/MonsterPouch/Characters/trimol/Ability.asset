@@ -17,36 +17,29 @@ MonoBehaviour:
     Trigger: 2
     EveryAttacks: 3
     Id: trimol-boulder
-    Name: Pedrada Salvaje
-    Description: "Cada 4 ataques, lanza una roca: da\xF1o \xD72 y 1 s de aturdimiento
-      en su recorrido."
+    Name: "Roca Sísmica"
+    NameEs: "Roca Sísmica"
+    AutoNameEs: "Roca Sísmica"
+    NameEn: "Seismic Boulder"
+    AutoNameEn: "Seismic Boulder"
+    Description: "Cada {every} ataques lanza una roca que atraviesa enemigos.\nDaño: {damageOverride}.\nAturdimiento: {duration} s.\nAlcance: {range} casillas.\nRecorrido: {travelRange} casillas."
     Parameters:
     - Key: every
-      Value: 4
-    - Key: multiplier
-      Value: 2
+      Value: 3
+    - Key: damageOverride
+      Value: 10
     - Key: duration
-      Value: 1
+      Value: 2
+    - Key: range
+      Value: 10
+    - Key: travelRange
+      Value: 10
     - Key: castDuration
       Value: 0.25
     - Key: holdDuration
       Value: 0
     - Key: recoveryDuration
       Value: 0.15
-    - Key: damageOverride
-      Value: -1
-    Area:
-      Shape: 0
-      SquareSize: 0
-      IncludeCenter: 0
-      UpWidth: 1
-      UpDepth: 0
-      RightWidth: 1
-      RightDepth: 0
-      DownWidth: 1
-      DownDepth: 0
-      LeftWidth: 1
-      LeftDepth: 0
     Cost: 0
     HealthBonus: 0
     DamageBonus: 0

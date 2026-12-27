@@ -31,11 +31,13 @@ public sealed class MonsterPouchMenuIdlePreview:IDisposable
         return child.AddComponent<T>();
     }
     public void Draw(CharacterDefinition character,Rect canvas,bool lobby)
+        =>Draw(character,canvas,lobby?LobbyArtworkContext.BattleHome:LobbyArtworkContext.Standard);
+    public void Draw(CharacterDefinition character,Rect canvas,LobbyArtworkContext context)
     {
         if(Event.current.type!=EventType.Repaint||character==null)return;
         Ensure();
         bool hero=character.General.IsMonster;
-        var context=lobby?LobbyArtworkContext.BattleHome:LobbyArtworkContext.Standard;
+        bool lobby=context==LobbyArtworkContext.BattleHome;
         string surface=lobby?"Choose featured Monster":hero?"deck-monster":"deck-slot";
         var baseline=lobby?new Rect(0,0,200,230):hero?new Rect(0,0,134,105):new Rect(0,0,90,104);
         var frame=CharacterMenuFigureLayout.Frame(baseline,character.Id,character.Visuals,true,surface);

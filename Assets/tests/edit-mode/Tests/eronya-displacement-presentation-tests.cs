@@ -143,6 +143,89 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             }
         }
 
+        [TestCase("none")][TestCase("root")][TestCase("stun")]
+        public void TimedPushFollowsTheCombatClockAndContinuesThroughAppliedControl(string control)
+        {
+            double now=0;view.BindDisplacementClock(()=>(float)now);
+            view.Attack(mapper.GetWorldPosition(to)+Vector3.right,false,.5f);
+            actor.BeginPush(.6f);
+            var motion=Commit(CombatDisplacementKind.ForcedPush,instant:false);
+            if(control=="root")typeof(BattleUnit).GetProperty("IsRooted").SetValue(actor,true);
+            if(control=="stun")typeof(BattleUnit).GetProperty("IsStunned").SetValue(actor,true);
+            view.PresentDisplacement(motion);
+            Assert.IsTrue(view.IsPresentingDisplacement);
+            Assert.IsFalse(actor.IsFlying);Assert.IsFalse(view.IsMoving);
+            var start=view.VisualRoot.position;
+            view.AdvancePresentation(10);
+            Assert.That(Vector3.Distance(start,view.VisualRoot.position),Is.LessThan(.0001f),"Rendering cannot advance a paused push.");
+            actor.AdvancePush(.3f);now=.3;view.AdvancePresentation(0);
+            Assert.IsTrue(view.IsPresentingDisplacement);
+            Assert.IsTrue(view.TryGetPresentationAnchors(out var anchors));
+            var middle=Vector3.Lerp(mapper.GetWorldPosition(from),mapper.GetWorldPosition(to),.5f);
+            Assert.That(Vector3.Distance(middle,anchors.GroundWorldPosition),Is.LessThan(.0001f));
+            // Figure depth has a deliberate Z tie-breaker; the board-plane route must stay straight.
+            Assert.That(Vector2.Distance(anchors.FootPivotWorldPosition,middle),Is.LessThan(.0001f),"Forced push is a straight ground segment, not a hop.");
+            Assert.AreSame(actor,to.OccupiedBy);Assert.IsNull(from.OccupiedBy);
+            actor.ApplyDamage(1);Assert.AreEqual(99,actor.CurrentHealth,"Push does not grant flight invulnerability.");
+            actor.AdvancePush(.3f);now=.6;view.AdvancePresentation(0);
+            Assert.IsFalse(view.IsPresentingDisplacement);Assert.IsFalse(actor.IsBeingPushed);
+            Assert.AreEqual(Vector3.zero,view.VisualRoot.localPosition);
+        }
+
+        [Test] public void SecondTimedPushStartsFromTheCurrentlyVisiblePosition()
+        {
+            float now=0;view.BindDisplacementClock(()=>now);
+            actor.BeginPush(.6f);view.PresentDisplacement(Commit(CombatDisplacementKind.ForcedPush,instant:false));
+            actor.AdvancePush(.3f);now=.3f;view.AdvancePresentation(0);
+            var middle=view.VisualRoot.position;
+            var next=board.GetCell(4,2);Assert.IsTrue(board.TryRepositionUnit(actor,next));actor.BeginPush(.6f);
+            var second=new CombatDisplacementSnapshot(actor,to,next,CombatDisplacementKind.ForcedPush,2,3,9,false);
+            view.PresentDisplacement(second);
+            Assert.That(Vector2.Distance(middle,view.VisualRoot.position),Is.LessThan(.0001f));
+            view.PresentDisplacement(second);
+            Assert.That(Vector2.Distance(middle,view.VisualRoot.position),Is.LessThan(.0001f),"Duplicate packets cannot restart the impulse.");
+            actor.AdvancePush(.3f);now=.6f;view.AdvancePresentation(0);
+            var expected=Vector3.Lerp(middle,mapper.GetWorldPosition(next),.5f);
+            Assert.That(Vector2.Distance(expected,view.VisualRoot.position),Is.LessThan(.0001f));
+        }
+
+        [TestCase(false)][TestCase(true)]
+        public void TimedPushFinishesVisualDeathButRetiresOnRoundReset(bool reset)
+        {
+            actor.BeginPush(.6f);view.PresentDisplacement(Commit(CombatDisplacementKind.ForcedPush,instant:false));
+            actor.AdvancePush(.2f);view.AdvancePresentation(0);Assert.IsTrue(view.IsPresentingDisplacement);
+            if(reset)actor.ResetForCombat();else actor.ApplyDamage(1000);
+            view.AdvancePresentation(0);Assert.AreEqual(!reset,view.IsPresentingDisplacement);
+            Assert.IsFalse(actor.IsBeingPushed);
+            if(!reset){view.AdvancePresentation(1.1f);Assert.True(view.DeathFinished);}
+        }
+
+        [Test] public void PullUsesTheSamePausedCombatClockAndKeepsItsDraggedPose()
+        {
+            float now=0;view.BindDisplacementClock(()=>now,()=>0);
+            Assert.IsTrue(board.TryRepositionUnit(actor,to));actor.BeginPull(.6f);
+            view.Move(mapper.GetWorldPosition(from),mapper.GetWorldPosition(to),.01f);
+            Assert.IsTrue(view.IsBeingPulled);Assert.IsFalse(actor.IsFlying);
+            var start=view.transform.position;view.AdvancePresentation(9);
+            Assert.That(Vector3.Distance(start,view.transform.position),Is.LessThan(.0001f));
+            actor.AdvancePull(.3f);now=.3f;view.AdvancePresentation(0);
+            Assert.That(Vector3.Distance(Vector3.Lerp(start,mapper.GetWorldPosition(to),.5f),view.transform.position),Is.LessThan(.0001f));
+            actor.AdvancePull(.3f);now=.6f;view.AdvancePresentation(0);
+            Assert.IsFalse(view.IsBeingPulled);Assert.IsFalse(view.IsMoving);
+            Assert.That(Vector3.Distance(mapper.GetWorldPosition(to),view.transform.position),Is.LessThan(.0001f));
+        }
+
+        [Test] public void PushReplacesAnOngoingPullWithoutJumpingToItsOldDestination()
+        {
+            float now=0;view.BindDisplacementClock(()=>now,()=>0);
+            Assert.IsTrue(board.TryRepositionUnit(actor,to));actor.BeginPull(.6f);
+            view.Move(mapper.GetWorldPosition(from),mapper.GetWorldPosition(to),.6f);
+            actor.AdvancePull(.3f);now=.3f;view.AdvancePresentation(0);var middle=view.transform.position;
+            actor.EndPull();var next=board.GetCell(4,2);Assert.IsTrue(board.TryRepositionUnit(actor,next));actor.BeginPush(.6f);
+            view.PresentDisplacement(new CombatDisplacementSnapshot(actor,to,next,CombatDisplacementKind.ForcedPush,2,3,9,false));
+            Assert.That(Vector2.Distance(middle,view.VisualRoot.position),Is.LessThan(.0001f));
+        }
+
         [Test] public void DuplicateAndStaleEventsCannotRestartAnOpeningMotion()
         {
             var motion = Commit(CombatDisplacementKind.OpeningJump);
@@ -167,6 +250,7 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             if (reason == "disable") view.runInEditMode = true;
             var motion = Commit(CombatDisplacementKind.OpeningJump);
             view.PresentDisplacement(motion, 1); view.AdvancePresentation(.61f);
+            var interruptedGround=view.VisibleGroundWorldPosition;
             if (reason == "root") typeof(BattleUnit).GetProperty("IsRooted").SetValue(actor, true);
             if (reason == "stun") typeof(BattleUnit).GetProperty("IsStunned").SetValue(actor, true);
             if (reason == "attack") view.Attack(mapper.GetWorldPosition(to) + Vector3.right, false, .3f);
@@ -183,7 +267,9 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             Assert.IsFalse(view.IsPresentingDisplacement, reason);
             Assert.AreSame(to, actor.CurrentCell, reason);
             Assert.AreSame(actor, to.OccupiedBy, reason);
-            Assert.AreEqual(mapper.GetWorldPosition(to), unitObject.transform.position, reason);
+            if(reason=="root" || reason=="stun" || reason=="death")
+                Assert.That(Vector3.Distance(interruptedGround,view.VisibleGroundWorldPosition),Is.LessThan(.0001f),reason);
+            else Assert.AreEqual(mapper.GetWorldPosition(to), unitObject.transform.position, reason);
             if (reason == "root")
             {
                 view.Attack(mapper.GetWorldPosition(to) + Vector3.right, false, .3f);
@@ -195,12 +281,13 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
         [Test] public void PauseKeepsPhaseAndTimedPushHasNoArc()
         {
             var motion = Commit(CombatDisplacementKind.ForcedPush, instant: false);
-            view.PresentDisplacement(motion); view.AdvancePresentation(.3f);
+            actor.BeginPush(.6f);
+            view.PresentDisplacement(motion); actor.AdvancePush(.3f); view.AdvancePresentation(0);
             Vector3 middle = Vector3.Lerp(mapper.GetWorldPosition(from), mapper.GetWorldPosition(to), .5f);
-            Assert.That(Vector3.Distance(middle, view.VisualRoot.position), Is.LessThan(.0001f));
-            view.AdvancePresentation(0);
-            Assert.That(Vector3.Distance(middle, view.VisualRoot.position), Is.LessThan(.0001f));
-            view.AdvancePresentation(.3f);
+            Assert.That(Vector2.Distance(middle, view.VisualRoot.position), Is.LessThan(.0001f));
+            view.AdvancePresentation(9);
+            Assert.That(Vector2.Distance(middle, view.VisualRoot.position), Is.LessThan(.0001f));
+            actor.AdvancePush(.3f); view.AdvancePresentation(0);
             Assert.IsFalse(view.IsPresentingDisplacement);
         }
 

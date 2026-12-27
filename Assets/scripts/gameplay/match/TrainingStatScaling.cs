@@ -53,6 +53,8 @@ namespace MonsterPouch.Gameplay.Match
             foreach(var parameter in effect.Parameters??Array.Empty<AbilityParameter>())
             {
                 if(parameter==null||parameter.Value<=0)continue;
+                if (RoundEffectDuration.IsDurationParameter(parameter.Key) && RoundEffectDuration.IsRoundLong(parameter.Value))
+                    continue;
                 switch(parameter.Key)
                 {
                     case "animationDuration": case "blockActions": case "blockEnergy": break;

@@ -34,6 +34,8 @@ parser = argparse.ArgumentParser()
 parser.add_argument('--apk', type=Path)
 parser.add_argument('--baseline', type=Path)
 parser.add_argument('--all-scenery-atlases', action='store_true')
+parser.add_argument('--expected-architectures', choices=('ARM64', 'Universal'), default='ARM64',
+                    help='Expected native ABIs; current build recipes use ARM64 (default).')
 parser.add_argument('--output', type=Path, required=True)
 args = parser.parse_args()
 folder = ROOT / 'Library/Bee/Android/Prj/IL2CPP/Gradle/unityLibrary/src/main/assets/bin/Data'
@@ -53,7 +55,8 @@ if args.apk:
             assert packed['sha256'] == atlas['sha256'], sheet
             apk_atlases[sheet] = packed
         abis = sorted({name.split('/')[1] for name in archive.namelist() if name.startswith('lib/') and name.endswith('.so')})
-        assert abis == ['arm64-v8a', 'armeabi-v7a'], abis
+        expected_abis = ['arm64-v8a'] if args.expected_architectures == 'ARM64' else ['arm64-v8a', 'armeabi-v7a']
+        assert abis == expected_abis, {'expected': expected_abis, 'actual': abis}
     with args.apk.open('rb') as file:
         digest = hashlib.file_digest(file, 'sha256').hexdigest()
     result['apk'] = dict(path=str(args.apk), bytes=args.apk.stat().st_size,

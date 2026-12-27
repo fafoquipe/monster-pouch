@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using MonsterPouch.Gameplay.Match;
 
 namespace MonsterPouch.Local
 {
@@ -12,7 +13,7 @@ namespace MonsterPouch.Local
             if (StatusHudSymbolAssets.ResourcePath(id) != null) return StatusHudSymbolAssets.Tint(id);
             switch (id)
             {
-                case "attack-up": case "empowered": case "atong-critical": case "bonus-hit": case "lethal-hit": return new Color(.94f, .23f, .32f);
+                case "attack-up": case "empowered": case "atong-critical": case "robtron-alternating-critical": case "bonus-hit": case "lethal-hit": return new Color(.94f, .23f, .32f);
                 case "haste": case "rose-haste": case "rhythm": case "storm": return new Color(.13f, .67f, 1);
                 case "stealth": return new Color(.22f, .66f, .95f);
                 case "burn": case "chocolate": return new Color(1, .43f, .15f);
@@ -33,7 +34,7 @@ namespace MonsterPouch.Local
         {
             switch (id)
             {
-                case "attack-up": case "empowered": case "atong-critical": case "bonus-hit": case "lethal-hit": return 0;
+                case "attack-up": case "empowered": case "atong-critical": case "robtron-alternating-critical": case "bonus-hit": case "lethal-hit": return 0;
                 case "haste": case "rose-haste": case "rhythm": case "storm": return 1;
                 case "stealth": return 2;
                 case "damage-reduction": case "guard": case "opening-guard": case "protection": case "pokrak-guard": return 3;
@@ -56,6 +57,8 @@ namespace MonsterPouch.Local
                 default: return -1;
             }
         }
+        public static Sprite Get(RuleEffectId id)=>RuleEffectHudIcons.Get(id);
+        public static Color Tint(RuleEffectId id)=>RuleEffectHudIcons.Tint(id);
         public static Sprite Get(string id)
         {
             if (string.IsNullOrEmpty(id)) return null;
@@ -65,7 +68,7 @@ namespace MonsterPouch.Local
             if (atlas == null) atlas = Resources.Load<Texture2D>("MonsterPouch/UI/CombatIcons/combat-status-atlas");
             if (atlas == null) return null;
             int index = Index(id);
-            if (index < 0) return null; // Missing art must not claim this is a guard.
+            if (index < 0) return RuleEffectSymbolCatalog.TryFromStatus(id,out var effect)?RuleEffectHudIcons.Get(effect):null;
             float width = atlas.width / 5f, height = atlas.height / 4f;
             var rect = new Rect(index % 5 * width, (3 - index / 5) * height, width, height);
             var sprite = Sprite.Create(atlas, rect, Vector2.one * .5f, width);

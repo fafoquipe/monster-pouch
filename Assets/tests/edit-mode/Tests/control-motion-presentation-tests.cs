@@ -124,6 +124,59 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             Assert.IsFalse(view.IsMoving);
         }
 
+        [TestCase(BoardSide.Blue, false, UnitFacing.North)]
+        [TestCase(BoardSide.Red, false, UnitFacing.South)]
+        [TestCase(BoardSide.Blue, true, UnitFacing.South)]
+        [TestCase(BoardSide.Red, true, UnitFacing.North)]
+        public void InitialPoseFollowsTheDisplayedBoardSeat(BoardSide side, bool flipped, UnitFacing expected)
+        {
+            actor.Initialize(actor.name, side, new UnitStats(100, 10));
+            mapper.Flipped = flipped;
+            Configure("flo");
+            Assert.AreEqual(expected, view.Facing);
+            view.AdvancePresentation(0);
+            Assert.AreEqual(expected, view.Facing, "Idle must retain the displayed seat after binding.");
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void CellTargetHintsRotateExactlyOnceButExplicitPreviewPosesDoNot(bool flipped)
+        {
+            mapper.Flipped = flipped;
+            Configure("flo");
+            for (int direction = 0; direction < 8; direction++)
+            {
+                float angle = direction * Mathf.PI / 4;
+                int x = Mathf.RoundToInt(Mathf.Sin(angle)), y = -Mathf.RoundToInt(Mathf.Cos(angle));
+                view.FaceBoard(x, y);
+                Assert.AreEqual((UnitFacing)((direction + (flipped ? 4 : 0)) % 8), view.Facing);
+            }
+            var idleFacing = view.Facing;
+            view.FaceBoard(0, 0);
+            Assert.AreEqual(idleFacing, view.Facing);
+            var art = new UnitArt { Id = "flo", Portrait = sprite };
+            view.ConfigurePreparationFigure(mapper, art);
+            Assert.AreEqual(UnitFacing.South, view.Facing, "Unbound previews retain their original default.");
+            view.Face(0, -1);
+            Assert.AreEqual(UnitFacing.North, view.Facing, "Placement previews explicitly select a displayed pose.");
+            view.Face(0, 1);
+            Assert.AreEqual(UnitFacing.South, view.Facing, "Rival previews explicitly select a displayed pose.");
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void WorldAttackAndTravelAreNotRotatedTwice(bool flipped)
+        {
+            mapper.Flipped = flipped;
+            Configure("flo");
+            view.Attack(actor.transform.position + Vector3.up, false, .2f);
+            Assert.AreEqual(UnitFacing.North, view.Facing, "A legitimate world target supplies the facing.");
+            Configure("flo");
+            view.Move(actor.transform.position, actor.transform.position + Vector3.right, .4f);
+            Assert.AreEqual(UnitFacing.East, view.Facing, "World travel keeps its actual direction.");
+        }
+
+
         private Vector3 BeginFlight(float duration, int x, int y)
         {
             Vector3 from = mapper.GetWorldPosition(actor.CurrentCell);

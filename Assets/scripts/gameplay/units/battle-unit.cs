@@ -4,10 +4,14 @@ using UnityEngine;
 namespace MonsterPouch.Gameplay.Units
 {
     [DisallowMultipleComponent]
-    public abstract class BattleUnit : MonoBehaviour, IBoardUnit
+    public abstract partial class BattleUnit : MonoBehaviour, IBoardUnit
     {
         [SerializeField] private string unitId;
         [SerializeField] private BoardSide side;
+        private BoardSide roundSide;
+        public BoardSide RoundSide => roundSide;
+        internal void SetTemporaryCombatSide(BoardSide value){side=value;}
+        internal void RestoreCombatSide(){side=roundSide;}
         [SerializeField] private UnitStats baseStats = new UnitStats();
         private BoardManager owningBoard;
 
@@ -24,16 +28,19 @@ namespace MonsterPouch.Gameplay.Units
         public UnitState State { get; private set; } = UnitState.Idle;
         public int CurrentHealth { get; private set; } = 1;
         private decimal preciseHealth = 1m;
-        public decimal PreciseHealth => baseStats.UsesEronyaRules ? preciseHealth : CurrentHealth;
+        public decimal PreciseHealth => preciseHealth;
         internal int CombatTeamSlot { get; set; } = int.MaxValue;
         public bool IsAlive => PreciseHealth > 0m && State != UnitState.Dead;
+        public event System.Action<BattleUnit,decimal> PreciseHealthLost;
         internal void SetPreciseCombatHealth(decimal value)
         {
-            if (!baseStats.UsesEronyaRules) throw new System.InvalidOperationException("Precise health requires Eronya rules.");
             if (IsRoundFrozen || !IsAlive) return;
+            decimal before=preciseHealth;
+            if (!MonsterPouch.Gameplay.Match.SummonCombatRules.CanReceiveHealing(Category,IsCombatSummon) && value > before) return;
             preciseHealth = System.Math.Max(0m,System.Math.Min(baseStats.MaxHealth,value));
             CurrentHealth = MonsterPouch.Gameplay.Match.EronyaMechanics.Display(preciseHealth);
-            if (preciseHealth == 0m) { State=UnitState.Dead;ClearFishShield();EndPull();IsTaunted=false;ClearTimedSuperState(); }
+            if (preciseHealth == 0m) { State=UnitState.Dead;ClearFishShield();EndPull();EndPush();IsTaunted=false;ClearTimedSuperState(); }
+            if(preciseHealth<before)PreciseHealthLost?.Invoke(this,before-preciseHealth);
         }
         public bool IsReviving { get; private set; }
         public bool IsCombatSummon { get; private set; }
@@ -57,6 +64,19 @@ namespace MonsterPouch.Gameplay.Units
         readonly System.Collections.Generic.List<ShieldLayer> shields = new System.Collections.Generic.List<ShieldLayer>();
         public int FishShield => ShieldAmount(true);
         public int FishShieldCapacity { get { int total=0; foreach(var layer in shields)if(layer.Fish)total+=layer.Capacity; return total; } }
+        // Read the actual winning absorption layer. An ally can cast a stronger
+        // shield onto Miko, and a weaker refresh is ignored by RefreshFishShield.
+        public bool HasMikoBananaShield
+        {
+            get
+            {
+                if(BaseStats.DefinitionId!="miko")return false;
+                foreach(var layer in shields)
+                    if(layer.Fish&&layer.Amount>0m&&ReferenceEquals(layer.Source,this)&&
+                        layer.SourceVersion==CombatResetVersion)return true;
+                return false;
+            }
+        }
         internal int EronyaShieldDisplay;
         internal int LegacyShield => ShieldAmount(false);
         internal bool HasLegacyShield => shields.Exists(layer=>layer.Amount>0m);
@@ -74,11 +94,27 @@ namespace MonsterPouch.Gameplay.Units
         public bool IsSlowed { get; internal set; }
         public bool IsTaunted { get; internal set; }
         public bool IsFlying => FlightRemaining > 0;
+        public bool IsUnderground { get; internal set; }
+        // Remaining time of the current movement step, never a maximum underground lifetime.
+        public float UndergroundRemaining { get; internal set; }
+        public float BurrowEntryRemaining { get; internal set; }
+        public float BurrowExitRemaining { get; internal set; }
+        // Bound to Dagata's actual jump state; this never changes visual invisibility.
+        private System.Func<bool> jumpProtection;
+        public bool IsProtectedDuringJump => isActiveAndEnabled && !IsRoundFrozen && IsAlive && jumpProtection != null && jumpProtection();
+        internal void BindJumpProtection(System.Func<bool> protection) => jumpProtection = protection;
         public float FlightDuration { get; private set; }
         public float FlightRemaining { get; private set; }
         internal void BeginFlight(float duration) { FlightDuration=FlightRemaining=Mathf.Max(.1f,duration); }
         internal void AdvanceFlight(float delta) { FlightRemaining=Mathf.Max(0,FlightRemaining-delta); if(FlightRemaining<.0001f)EndFlight(); }
         internal void EndFlight() { FlightRemaining=0; }
+        // Forced push is targetable travel, independent from flying and voluntary movement.
+        public bool IsBeingPushed => PushRemaining > 0;
+        public float PushDuration { get; private set; }
+        public float PushRemaining { get; private set; }
+        internal void BeginPush(float duration) { PushDuration=PushRemaining=Mathf.Max(0,duration); }
+        internal void AdvancePush(float delta) { PushRemaining=Mathf.Max(0,PushRemaining-Mathf.Max(0,delta)); if(PushRemaining<.0001f)EndPush(); }
+        internal void EndPush() { PushDuration=PushRemaining=0; }
         public bool IsBeingPulled => PullRemaining > 0;
         public float PullDuration { get; private set; }
         public float PullRemaining { get; private set; }
@@ -91,8 +127,9 @@ namespace MonsterPouch.Gameplay.Units
         // Per-action timing, shared by simulation, sprite pose and projectile release.
         // Negative uses the configured preparation; zero resumes an already-running cycle.
         internal float AttackWindupOverride { get; set; } = -1;
+        internal float AttackPhaseSpeed { get; set; } = 1;
         internal string ActionAbilityEffect { get; set; }
-        internal void InterruptAttack() { ActionAbilityEffect=null; AttackWindupOverride = -1; unchecked { AttackResetVersion++; } }
+        internal void InterruptAttack() { ActionAbilityEffect=null; AttackWindupOverride = -1; AttackPhaseSpeed=1; unchecked { AttackResetVersion++; } }
         internal void SetAbilityAnimationDuration(float duration)
         {
             AbilityAnimationDuration = float.IsNaN(duration) || float.IsInfinity(duration) ? .65f : Mathf.Max(.1f, duration);
@@ -106,7 +143,7 @@ namespace MonsterPouch.Gameplay.Units
             if (string.IsNullOrWhiteSpace(id))
                 throw new System.ArgumentException("A battle unit requires a unique ID.", nameof(id));
             unitId = id;
-            side = newSide;
+            side = roundSide = newSide;
             baseStats = stats ?? new UnitStats();
             IsCombatSummon = isCombatSummon;
             ResetForCombat();
@@ -114,7 +151,12 @@ namespace MonsterPouch.Gameplay.Units
 
         public void ResetForCombat()
         {
+            RestoreCombatSide();
             unchecked { CombatResetVersion++; }
+            jumpProtection = null;
+            UndergroundRemaining = BurrowEntryRemaining = BurrowExitRemaining = 0;
+            IsUnderground = false;
+            AttackPhaseSpeed = 1;
             InterruptAttack();
             RoundBaseHealth = baseStats.MaxHealth;
             RoundBaseDamage = baseStats.Attack;
@@ -126,7 +168,7 @@ namespace MonsterPouch.Gameplay.Units
             IsRoundFrozen = false;
             Energy = 0; shields.Clear(); EronyaShieldDisplay=0; IsEnergyLocked = IsOpeningEnergyBlocked = false;
             EndFlight();
-            EndPull();
+            EndPull();EndPush();
             IsReflecting = IsProtected = false;
             IsStunned = IsRooted = IsInvisible = IsSleeping = IsSlowed = IsTaunted = false;
             IsPopowStunned=IsElectrocuted=false;SlowEffectId=null;
@@ -134,7 +176,7 @@ namespace MonsterPouch.Gameplay.Units
 
         internal void BeginReviving()
         {
-            EndPull();
+            EndPull();EndPush();
             IsTaunted = false;
             ClearTimedSuperState();
             CurrentHealth = 0; preciseHealth=0m;
@@ -173,17 +215,35 @@ namespace MonsterPouch.Gameplay.Units
         internal void RefreshFishShield(int amount, BattleUnit source = null, int until = int.MaxValue)
         {
             if(!IsAlive || amount<=0)return;
-            // FIFO absorption; each cast keeps its own expiry, even while waiting behind another.
+            // The current Suka kit refreshes one absorption shield rather than stacking casts.
+            if(source!=null&&(source.BaseStats.HasEffect("suka-absorption-shield")||source.BaseStats.HasEffect("miko-victory-shell"))) {
+                var existing=shields.Find(layer=>layer.Fish);
+                if(existing!=null&&(existing.Amount>amount||existing.Amount==amount&&existing.Until>until))return;
+                shields.RemoveAll(layer=>layer.Fish);
+            }
+            // Unrelated legacy layers retain their FIFO order.
             shields.Add(new ShieldLayer { Amount=amount, Capacity=amount, Until=until, Fish=true,
                 Source=source, SourceVersion=source == null ? 0 : source.CombatResetVersion });
         }
         internal void ClearFishShield() => shields.RemoveAll(layer=>layer.Fish);
+        internal void RetimeShields(System.Func<int, int> expiry, decimal factor)
+        {
+            foreach (var layer in shields)
+            {
+                layer.Until = expiry(layer.Until);
+                layer.Amount *= factor;
+                layer.Capacity = MonsterPouch.Gameplay.Match.EronyaMechanics.Display(layer.Capacity * factor);
+            }
+        }
+
         internal void ExpireShields(int now) => shields.RemoveAll(layer=>layer.Until<=now);
         internal int AbsorbShield(int damage, System.Action<BattleUnit,int,int> fishAbsorbed = null)
         {
             return MonsterPouch.Gameplay.Match.EronyaMechanics.Display(AbsorbPreciseLegacyShield(damage,(source,version,amount)=>fishAbsorbed?.Invoke(source,version,MonsterPouch.Gameplay.Match.EronyaMechanics.Display(amount))));
         }
-        internal decimal AbsorbPreciseLegacyShield(decimal damage,System.Action<BattleUnit,int,decimal> fishAbsorbed=null)
+        internal decimal AbsorbPreciseLegacyShield(decimal damage,System.Action<BattleUnit,int,decimal> fishAbsorbed=null) =>
+            AbsorbPreciseLegacyShieldWithConsumption(damage,fishAbsorbed,null);
+        internal decimal AbsorbPreciseLegacyShieldWithConsumption(decimal damage,System.Action<BattleUnit,int,decimal> fishAbsorbed,System.Action<BattleUnit,int> fishConsumed)
         {
             decimal remaining=System.Math.Max(0m,damage);
             while(remaining>0 && shields.Count>0)
@@ -192,38 +252,25 @@ namespace MonsterPouch.Gameplay.Units
                 decimal absorbed=System.Math.Min(layer.Amount,remaining);
                 layer.Amount-=absorbed; remaining-=absorbed;
                 if(layer.Fish && absorbed>0)fishAbsorbed?.Invoke(layer.Source,layer.SourceVersion,absorbed);
-                if(layer.Amount==0)shields.RemoveAt(0);
+                if(layer.Amount==0){shields.RemoveAt(0);if(layer.Fish)fishConsumed?.Invoke(layer.Source,layer.SourceVersion);}
             }
             return remaining;
         }
 
         public int ApplyDamage(int amount)
         {
-            if(IsRoundFrozen || IsFlying)return 0;
-            if(baseStats.UsesEronyaRules)
-            {
-                decimal taken=System.Math.Min(PreciseHealth,System.Math.Max(0,amount));
-                SetPreciseCombatHealth(PreciseHealth-taken);
-                return MonsterPouch.Gameplay.Match.EronyaMechanics.Display(taken);
-            }
-            int applied = Mathf.Min(CurrentHealth, Mathf.Max(0, amount));
-            CurrentHealth -= applied;
-            if (CurrentHealth == 0) { State = UnitState.Dead; ClearFishShield(); EndPull(); IsTaunted = false; ClearTimedSuperState(); }
-            return applied;
+            if(IsRoundFrozen || IsFlying || IsProtectedDuringJump)return 0;
+            decimal taken=System.Math.Min(PreciseHealth,System.Math.Max(0,amount));
+            SetPreciseCombatHealth(PreciseHealth-taken);
+            return MonsterPouch.Gameplay.Match.EronyaMechanics.Display(taken);
         }
 
         public int Heal(int amount)
         {
-            if (IsRoundFrozen || !IsAlive) return 0;
-            if(baseStats.UsesEronyaRules)
-            {
-                decimal restored=System.Math.Min(baseStats.MaxHealth-PreciseHealth,System.Math.Max(0,amount));
-                SetPreciseCombatHealth(PreciseHealth+restored);
-                return MonsterPouch.Gameplay.Match.EronyaMechanics.Display(restored);
-            }
-            int applied = Mathf.Min(baseStats.MaxHealth - CurrentHealth, Mathf.Max(0, amount));
-            CurrentHealth += applied;
-            return applied;
+            if (IsRoundFrozen || !IsAlive || !MonsterPouch.Gameplay.Match.SummonCombatRules.CanReceiveHealing(Category,IsCombatSummon)) return 0;
+            decimal restored=System.Math.Min(baseStats.MaxHealth-PreciseHealth,System.Math.Max(0,amount));
+            SetPreciseCombatHealth(PreciseHealth+restored);
+            return MonsterPouch.Gameplay.Match.EronyaMechanics.Display(restored);
         }
 
         internal void BindBoard(BoardManager board) { owningBoard = board; }
@@ -235,12 +282,13 @@ namespace MonsterPouch.Gameplay.Units
 
         public void ConfigureSide(BoardSide newSide)
         {
-            side = newSide;
+            side = roundSide = newSide;
         }
 
         public void SetCurrentCell(BoardCell cell)
         {
             CurrentCell = cell;
+            FollowMikoRiders(cell);
         }
 
         public void SetReservedCell(BoardCell cell)
@@ -255,6 +303,7 @@ namespace MonsterPouch.Gameplay.Units
 
         public void ClearBoardState()
         {
+            ClearMikoAttachment();
             CurrentCell = null;
             ReservedCell = null;
         }

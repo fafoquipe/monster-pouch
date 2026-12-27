@@ -14,8 +14,21 @@ namespace MonsterPouch.Local
         public Vector2? Target { get; private set; }
         public Vector2Int SourceCell { get; private set; }
         public Vector2Int? TargetCell { get; private set; }
-        static readonly Color Border = new Color32(244,83,88,230);
-        static readonly Color Shadow = new Color32(95,31,40,160);
+        Rect[] shapedCells;
+        Vector2[] projectedBounds;
+        Vector2[][] projectedCells;
+        public Vector2[] ProjectedBounds => projectedBounds;
+        public void SetProjectedGeometry(Vector2[] bounds, Vector2[][] cells)
+        { projectedBounds=bounds;projectedCells=cells;SetVerticesDirty(); }
+        const float RangeLineWidth = 3.6f, RangeDashLength = 9f, RangeDashGap = 6f;
+        static void Outline(VertexHelper mesh, Vector2[] corners)
+        {
+            if(corners==null||corners.Length!=4)return;
+            for(int i=0;i<4;i++)Dash(mesh,corners[i],corners[(i+1)%4],RangeLineWidth,RangeDashLength,RangeDashGap);
+        }
+        public void SetRangeCells(Rect[] cells){if(cells==null&&shapedCells==null)return;shapedCells=cells;SetVerticesDirty();}
+        static readonly Color Border = new Color32(248,83,88,245);
+        static readonly Color Shadow = new Color32(95,31,40,185);
 
         protected override void OnEnable()
         {
@@ -56,13 +69,18 @@ namespace MonsterPouch.Local
             var b = new Vector2(r.xMax,r.yMin);
             var c = new Vector2(r.xMax,r.yMax);
             var d = new Vector2(r.xMin,r.yMax);
-            Dash(mesh,a,b,3,8,6); Dash(mesh,b,c,3,8,6);
-            Dash(mesh,c,d,3,8,6); Dash(mesh,d,a,3,8,6);
+            if(projectedCells!=null) foreach(var corners in projectedCells) Outline(mesh,corners);
+            else if(projectedBounds!=null) Outline(mesh,projectedBounds);
+            else if(shapedCells==null){Dash(mesh,a,b,RangeLineWidth,RangeDashLength,RangeDashGap); Dash(mesh,b,c,RangeLineWidth,RangeDashLength,RangeDashGap);Dash(mesh,c,d,RangeLineWidth,RangeDashLength,RangeDashGap); Dash(mesh,d,a,RangeLineWidth,RangeDashLength,RangeDashGap);}
+            else foreach(var cell in shapedCells) {
+                var ca=new Vector2(cell.xMin,cell.yMin);var cb=new Vector2(cell.xMax,cell.yMin);var cc=new Vector2(cell.xMax,cell.yMax);var cd=new Vector2(cell.xMin,cell.yMax);
+                Dash(mesh,ca,cb,RangeLineWidth,RangeDashLength,RangeDashGap);Dash(mesh,cb,cc,RangeLineWidth,RangeDashLength,RangeDashGap);Dash(mesh,cc,cd,RangeLineWidth,RangeDashLength,RangeDashGap);Dash(mesh,cd,ca,RangeLineWidth,RangeDashLength,RangeDashGap);
+            }
             if (!Target.HasValue) return;
             Vector2 end = Target.Value;
             Vector2 direction = (end-Source).normalized;
             if (Vector2.Distance(Source,end)>24)
-                Dash(mesh,Source+direction*10,end-direction*12,5,12,9,PathProgress,true);
+                Dash(mesh,Source+direction*10,end-direction*12,5.5f,12,9,PathProgress,true);
             if (PathProgress < 1) return;
             // Stepped, four-point star remains readable over any character artwork.
             Star(mesh,end);

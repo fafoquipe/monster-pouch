@@ -48,9 +48,9 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             view=actorObject.AddComponent<UnitPresentation>();view.Configure(actor,mapper,art);view.SnapToCell();
             view.BindActionPreparation(()=>sample,definition.BaseAbility.EffectId);
         }
-        public static IEnumerable<string> NewIds()=>EronyaRoster.CreateAll().Select(d=>d.Id);
+        public static IEnumerable<string> NewIds()=>EronyaRoster.CreateAll().Where(d=>d.BaseAbility!=null).Select(d=>d.Id);
         [TestCaseSource(nameof(NewIds))]
-        public void TwentyCharactersHoldPreparationAndReleaseOnlyOnEvents(string id)
+        public void CharactersWithSupersHoldPreparationAndReleaseOnlyOnEvents(string id)
         {
             Create(id);var cell=actor.CurrentCell;int health=enemy.CurrentHealth;
             sample=new CombatActionPreparation(actor,enemy,false,.9f);view.AdvancePresentation(2);
@@ -86,7 +86,7 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             enemy.transform.position=actorPosition+direction;
             sample=new CombatActionPreparation(actor,enemy,true,.9f);view.AdvancePresentation(0);
             sample=default;view.UseAbility(definition.BaseAbility.EffectId);view.AdvancePresentation(0);
-            var visual=actorObject.transform.Find("unit-visual");Assert.IsNotNull(visual);
+            var visual=view.VisualRoot;Assert.IsNotNull(visual);
             Assert.AreSame(frames[1],view.Renderer.sprite,"The real release event selects contact.");
             Assert.That(Vector3.Dot(visual.localPosition,direction),Is.EqualTo(.25f).Within(.0001f),
                 "The body must follow the new cast heading, not the opposite previous basic.");

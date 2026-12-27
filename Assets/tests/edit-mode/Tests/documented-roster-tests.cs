@@ -46,7 +46,8 @@ namespace MonsterPouch.Gameplay.Tests
                 Assert.That(definition.SourcePages, Is.Not.Empty);
                 Assert.That(definition.HasProvisionalBalance, Is.True, "PDF omits base balance numbers.");
                 Assert.That(definition.Tricks.Length, Is.EqualTo(3));
-                foreach (TrickDefinition effect in new[] { definition.BaseAbility }.Concat(definition.Tricks))
+                Assert.That(definition.BaseAbility==null,Is.EqualTo(definition.Id=="dagata"||definition.Id=="la-minera"||definition.Id=="legionario"),definition.Id);
+                foreach (TrickDefinition effect in new[] { definition.BaseAbility }.Where(e=>e!=null).Concat(definition.Tricks))
                 {
                     Assert.That(effect, Is.Not.Null);
                     Assert.That(effects.Add(effect.EffectId), Is.True, effect.Id);

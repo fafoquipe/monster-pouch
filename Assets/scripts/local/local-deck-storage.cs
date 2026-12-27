@@ -16,28 +16,48 @@ namespace MonsterPouch.Local
         string committedDeckJson,pendingDeckJson,deckStorageError;
         bool deckStorageLoaded;
         bool deckAvailabilityNeedsConfirmation;
-        IEnumerable<string> AvailableWhelpIdsForDeck=>guestProfile?.CollectionMode==GuestCollectionMode.Legacy?null:
+        // A legacy deck has no inventory quota. Filter the picker without changing
+        // the size or storage semantics of the player's existing short decks.
+        IEnumerable<string> SelectableWhelps=>!ViewingDuelDeck&&guestProfile?.CollectionMode==GuestCollectionMode.Legacy
+            ?LegacyDeckSupports():AvailableWhelpIdsForDeck;
+        bool ContainsLockedLegacyWhelp(IEnumerable<string> team)
+        {
+#if !ERONYA_BOT_BETA
+            return !ViewingDuelDeck&&guestProfile?.CollectionMode==GuestCollectionMode.Legacy&&
+                team?.Contains("miko")==true&&!guestProfile.CanPlayMiko();
+#else
+            return false;
+#endif
+        }
+        IEnumerable<string> LegacyDeckSupports()
+        {
+#if !ERONYA_BOT_BETA
+            if(Match?.Config?.Get("miko")!=null&&!guestProfile.CanPlayMiko())
+                return Match.Config.Units.Where(u=>u!=null&&!u.IsMonster&&u.Id!="miko").Select(u=>u.Id).ToArray();
+#endif
+            return null;
+        }
+        IEnumerable<string> AvailableWhelpIdsForDeck=>ViewingDuelDeck?duelRoster.Supports:guestProfile?.CollectionMode==GuestCollectionMode.Legacy?null:
             guestProfile?.CollectionMode==GuestCollectionMode.StarterInventory?
                 guestProfile.GetAvailableWhelpIds(Match.Config):Array.Empty<string>();
-        IEnumerable<string> AvailableMonsterIdsForDeck=>guestProfile?.CollectionMode==GuestCollectionMode.Legacy?null:
+        IEnumerable<string> AvailableMonsterIdsForDeck=>ViewingDuelDeck?duelRoster.Heroes:guestProfile?.CollectionMode==GuestCollectionMode.Legacy?null:
             guestProfile?.CollectionMode==GuestCollectionMode.StarterInventory?
                 guestProfile.GetOwnedCharacterIds().Where(id=>Match.Config.Get(id)?.IsMonster==true).ToArray():Array.Empty<string>();
 
         bool ReloadGuestAvailability()
         {
-            if(guestProfileStore==null||guestProfile==null)
-            {deckStorageError="load";return false;}
-            try
+            if(!TryReloadGuestProfile())
             {
-                var latest=guestProfileStore.Reload();
-                if(guestProfileStore.NeedsRecovery){deckStorageError="recovery";return false;}
-                guestProfile=latest;return true;
+                deckStorageError=guestProfileError??"load";
+                return false;
             }
-            catch(Exception error) when(IsDeckStorageError(error))
-            {deckStorageError=error is NotSupportedException?"version":"load";return false;}
+            return true;
         }
-        bool RefreshDeckAvailability()
+        bool RefreshDeckAvailability()=>RefreshDeckAvailabilityCore(false);
+        bool RefreshDeckAvailabilityCore(bool localOnly)
         {
+            if(localOnly)RestoreGuestDeck();
+            else if(SyncDuelDeck())return true;
             if(!ReloadGuestAvailability())return false;
             if(decks==null)return true;
             var available=AvailableWhelpIdsForDeck;
@@ -59,9 +79,9 @@ namespace MonsterPouch.Local
         bool PrepareCurrentDeckForMatch()
         {
             if(decks==null)LoadDeckStorage();
-            if(!RefreshDeckAvailability())return false;
+            if(!RefreshDeckAvailabilityCore(true))return false;
             RefreshTrophyBoardAccess();
-            if(decks==null||!decks.CanPlayCurrent(Match.Config,AvailableWhelpIdsForDeck,out _,AvailableMonsterIdsForDeck))
+            if(decks==null||ContainsLockedLegacyWhelp(decks.Current?.Whelps)||!decks.CanPlayCurrent(Match.Config,AvailableWhelpIdsForDeck,out _,AvailableMonsterIdsForDeck))
             {deckStorageError="roster";return false;}
             try
             {if(!Match.SetLocalAbilityAccess(CurrentAccountAbilityAccess())){deckStorageError="load";return false;}}
@@ -85,7 +105,7 @@ namespace MonsterPouch.Local
         }
         bool IsLocalRoomTeamAvailable(string monster,IEnumerable<string> whelps)
         {
-            if(!ReloadGuestAvailability())return false;
+            if(!ReloadGuestAvailability()||ContainsLockedLegacyWhelp(whelps))return false;
             var available=AvailableWhelpIdsForDeck;
             if(available==null)return true;
             var library=new DeckLibrary();
@@ -95,6 +115,7 @@ namespace MonsterPouch.Local
 
         void LoadDeckStorage()
         {
+            RestoreGuestDeck();
             if(deckStore==null)deckStore=new LocalDeckStore(AccountDeckDirectory);
             try
             {
@@ -112,6 +133,14 @@ namespace MonsterPouch.Local
         }
         void SaveDeckStorage()
         {
+            if(ViewingDuelDeck)
+            {
+                // Server selection is committed only by a validated Duel admission.
+                // Never persist this view in the guest profile or the tutorial save.
+                if(CurrentCanonicalLobbyProfile?.UserId!=duelRoster?.Owner)ForgetDuelDeck();
+                else duelDeckEdited=true;
+                return;
+            }
             if(!ReloadGuestAvailability()){RestoreCommittedDeckView();return;}
             if(deckStore==null)LoadDeckStorage();
             if(!deckStorageLoaded||deckStore.NeedsRecovery||deckStore.NeedsCatalogue)
@@ -168,6 +197,7 @@ namespace MonsterPouch.Local
         }
         void RenderDeckStorageNotice()
         {
+            if(ViewingDuelDeck)return;
             if(deckStorageError==null)return;
             var notice=Panel(page,"Deck storage notice",MenuRect(new Rect(16,78,508,68),0),new Color(.19f,.05f,.06f,.98f),false);
             Label(notice,DeckStorageMessage(),new Rect(10,4,350,60),14,Color.white);

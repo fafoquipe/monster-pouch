@@ -76,16 +76,34 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
         }
         [Test] public void TwoUnitsInWinningQuadrantDoNotLetLosingQuadrantSkipToTerritory()
         {
-            var a=Add("A",BoardSide.Red,10,2,0);
-            var b=Add("B1",BoardSide.Blue,10,3,0);
-            var otherB=Add("B2",BoardSide.Blue,10,4,1);
+            // Equal IQ, centre distance and cell value reach the quadrant fallback.
+            // The former (4,1) origin won on centre distance before quadrants were compared.
+            var a=Add("A",BoardSide.Red,10,2,3);
+            var b=Add("B1",BoardSide.Blue,10,3,3);
+            var otherB=Add("B2",BoardSide.Blue,10,4,4);
             var destination=board.GetCell(0,0);
+            Assert.AreEqual(BoardSide.Red,destination.Side);
+            foreach(var contender in new[]{a,b,otherB})
+            {
+                Assert.AreEqual(10,BoardPriorityResolver.CenterDistanceSquaredTimesFour(contender.CurrentCell));
+                Assert.AreEqual(2,contender.CurrentCell.Value);
+            }
+            Assert.AreEqual(BoardQuadrant.A,a.CurrentCell.Quadrant);
+            Assert.AreEqual(BoardQuadrant.B,b.CurrentCell.Quadrant);
+            Assert.AreEqual(BoardQuadrant.B,otherB.CurrentCell.Quadrant);
             var result=BoardReservationResolver.Resolve(board,new[]{
                 new BoardReservationIntent(a,destination),new BoardReservationIntent(b,destination),new BoardReservationIntent(otherB,destination)});
             Assert.AreEqual(BoardReservationOutcome.Rejected,result[0].Outcome);
-            Assert.AreEqual(BoardReservationOutcome.Unresolved,result[1].Outcome);
-            Assert.AreEqual(BoardReservationOutcome.Unresolved,result[2].Outcome);
-            Assert.IsNull(destination.ReservedBy);
+            Assert.AreEqual(BoardReservationOutcome.Reserved,result[1].Outcome);
+            Assert.AreEqual(BoardReservationOutcome.Rejected,result[2].Outcome);
+            Assert.AreSame(b,destination.ReservedBy,"The losing quadrant cannot regain the destination through territory.");
+            Assert.True(board.CancelReservation(b));
+            var reversed=BoardReservationResolver.Resolve(board,new[]{
+                new BoardReservationIntent(otherB,destination),new BoardReservationIntent(b,destination),new BoardReservationIntent(a,destination)});
+            Assert.AreEqual(BoardReservationOutcome.Rejected,reversed[0].Outcome);
+            Assert.AreEqual(BoardReservationOutcome.Reserved,reversed[1].Outcome);
+            Assert.AreEqual(BoardReservationOutcome.Rejected,reversed[2].Outcome);
+            Assert.AreSame(b,destination.ReservedBy,"The residual tie has one stable winner regardless of input order.");
         }
         [Test] public void OpponentEchoesRememberLockInAndNeverExposeTheNextRoster()
         {
@@ -93,14 +111,16 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             try
             {
                 var mapper=root.AddComponent<BoardWorldMapper>();mapper.Configure(board,root.transform,Vector2.one,Vector2.zero);
-                var match=root.AddComponent<MatchController>();match.Configure(config,board,mapper);match.StartMatch("bugaloo",12);
+                var match=root.AddComponent<MatchController>();match.Configure(config,board,mapper);
+                match.CurrentLocalTrophies = () => 1500; // Synthetic historical catalogue includes Aireola pieces.
+                match.StartMatch("bugaloo",12);
                 Assert.IsEmpty(match.PreviousOpponent);Assert.IsTrue(match.Actors.Values.All(u=>u.Side==BoardSide.Blue));
-                Assert.IsNotNull(match.InitialOpponent);
-                var initial=match.InitialOpponent.Position;
-                var ownDefault=config.FormationCells(match.Bot.Monster.Definition,BoardSide.Blue).First();
-                Assert.AreEqual(new Vector2Int(5-ownDefault.x,9-ownDefault.y),initial);
+                var initial=match.Config.FormationCells(match.Bot.Monster.Definition,BoardSide.Red).First();
+                Assert.NotNull(match.InitialOpponent);Assert.AreEqual(initial,match.InitialOpponent.Position);
+                Assert.AreEqual(initial,match.InspectOpponent(match.Bot.Monster.Definition.Id).Deployment);
                 match.Bot.TrySetLocation(match.Bot.Monster.Definition.Id,UnitLocation.Field,new Vector2Int(0,0),out _);
-                Assert.AreEqual(initial,match.InitialOpponent.Position,"Round one shows only the default tile, never the bot's new move.");
+                Assert.AreEqual(initial,match.InitialOpponent.Position,"Private changes must not move the initial hero.");
+                Assert.AreEqual(initial,match.InspectOpponent(match.Bot.Monster.Definition.Id).Deployment);
                 match.Ready();var snapshot=match.PreviousOpponent.Select(e=>(e.UnitId,e.Position,e.Round)).ToArray();
                 Assert.Greater(snapshot.Length,0);Assert.IsTrue(match.Actors.Values.Any(u=>u.Side==BoardSide.Red));
                 for(int i=0;i<160&&match.Phase==MatchPhase.Combat;i++)

@@ -46,7 +46,8 @@ namespace MonsterPouch.Gameplay.Match
                 float hold=AbilityTiming.Hold(stats,actor.ActionAbilityEffect),back=AbilityTiming.Recovery(stats,actor.ActionAbilityEffect);
                 if(hold>0||back>0)return new Vector2(hold,back);
             }
-            return new Vector2(stats.AttackHold,stats.AttackRecovery);
+            float speed=Mathf.Max(.05f,actor.AttackPhaseSpeed);
+            return new Vector2(stats.AttackHold/speed,stats.AttackRecovery/speed);
         }
         public static int TailTicks(BattleUnit actor)
         {

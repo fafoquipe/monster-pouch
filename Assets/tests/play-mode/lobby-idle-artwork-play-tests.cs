@@ -23,7 +23,7 @@ public sealed class LobbyIdleArtworkPlayTests
         .Select(n=>typeof(LocalGameUI).GetProperty(n,BindingFlags.Static|BindingFlags.NonPublic)).ToArray();
     readonly Dictionary<string,string> prefs=new Dictionary<string,string>();
     readonly HashSet<string> existed=new HashSet<string>();
-    static readonly string[] Keys={"monster-pouch.language","monster-pouch.decks.v1","monster-pouch.progress.v1","monster-pouch.monster","monster-pouch.whelps"};
+    static readonly string[] Keys={CardTableTheme.PreferenceKey,CardTableTheme.LobbyPreferenceKey,"monster-pouch.language","monster-pouch.decks.v1","monster-pouch.progress.v1","monster-pouch.monster","monster-pouch.whelps"};
     [UnitySetUp] public IEnumerator Setup()
     {
         playback=LobbyAnimationDirector.PlaybackEnabled;LobbyAnimationDirector.PlaybackEnabled=false;
@@ -60,7 +60,7 @@ public sealed class LobbyIdleArtworkPlayTests
     }
     LobbyFrameGraphic Featured(string name)=>ui.CanvasRoot.GetComponentsInChildren<RectTransform>()
         .Single(r=>r.name==name).GetComponentInChildren<LobbyFrameGraphic>();
-    [UnityTest] public IEnumerator DetailedMonstersStayExclusiveToBattleHomeAcrossNavigationAndReconfiguration()
+    [UnityTest] public IEnumerator CurrentMonsterIllustrationsSurviveNavigationAndReconfiguration()
     {
         foreach(string id in new[]{"anuik","bugaloo","popow","sepora","tauris"})
         {
@@ -68,8 +68,7 @@ public sealed class LobbyIdleArtworkPlayTests
             typeof(LocalGameUI).GetField("chosen",Private).SetValue(ui,id);ui.RenderPage();yield return null;yield return null;
             Assert.IsTrue(ui.CanvasRoot.GetComponentsInChildren<Button>().Any(b=>b.name=="BATALLA"));
             var home=Featured("Choose featured Monster");
-            Assert.AreEqual("MonsterPouch/UI/BattleHomeIdles/"+id,home.SourceClip.idleTexture,id);
-            Assert.Greater(home.CurrentSprite.texture.width,500,id);
+            Assert.AreSame(PlayableMenuIdle.Illustration(id),home.CurrentSprite,id);
             Assert.IsFalse(home.HasAuthoredFrames,"Home idle must never switch to a coarse combat frame.");
             var homeTexture=home.CurrentSprite.texture;
             var character=Resources.Load<CharacterDefinition>("MonsterPouch/Characters/"+id+"/Character");
@@ -77,23 +76,21 @@ public sealed class LobbyIdleArtworkPlayTests
             Capture("home-"+id);yield return null;yield return null;
             ui.OpenDecks();yield return new WaitForSecondsRealtime(.4f);
             var brief=Featured("deck-monster");
-            Assert.AreEqual("MonsterPouch/UI/LobbyIdles/"+id,brief.SourceClip.idleTexture,id);
-            Assert.AreNotSame(homeTexture,brief.CurrentSprite.texture);
-            Assert.Less(brief.CurrentSprite.texture.height,100);
+            Assert.AreSame(homeTexture,brief.CurrentSprite.texture);
             Capture("brief-"+id);yield return null;yield return null;
             // Reusing a graphic must select the current idle for each surface,
             // without loading or replaying the retired gesture atlases.
             Assert.IsTrue(brief.Configure(id,false,LobbyArtworkContext.BattleHome));
             Assert.AreSame(homeTexture,brief.CurrentSprite.texture);Assert.IsFalse(brief.HasAuthoredFrames);
             Assert.IsTrue(brief.Configure(id));Assert.IsFalse(brief.HasAuthoredFrames);
-            Assert.AreEqual("MonsterPouch/UI/LobbyIdles/"+id,brief.SourceClip.idleTexture);
+            Assert.AreSame(PlayableMenuIdle.Illustration(id),brief.CurrentSprite);
             var idle=brief.CurrentSprite;
             brief.SampleFrame(.5f);
             Assert.AreSame(idle,brief.CurrentSprite);
             Assert.AreEqual(-1,brief.FrameIndex);
         }
     }
-    [UnityTest] public IEnumerator NewWhelpsHaveDedicatedMatchingPixelIdlesInBriefAndDetails()
+    [UnityTest] public IEnumerator NewWhelpsKeepCurrentFiguresAndIndependentCardIcons()
     {
         ui.OpenDecks();yield return new WaitForSecondsRealtime(.4f);
         var decks=(DeckLibrary)typeof(LocalGameUI).GetField("decks",Private).GetValue(ui);
@@ -103,12 +100,13 @@ public sealed class LobbyIdleArtworkPlayTests
         for(int i=0;i<ids.Length;i++)
         {
             string id=ids[i];var graphic=Featured("deck-slot-"+i);
-            Assert.AreEqual("MonsterPouch/UI/NewWhelpIdles/"+id,graphic.SourceClip.idleTexture);
+            Assert.AreSame(PlayableMenuIdle.Illustration(id),graphic.CurrentSprite);
             var character=Resources.Load<CharacterDefinition>("MonsterPouch/Characters/"+id+"/Character");
-            Assert.AreSame(character.Card.texture,graphic.CurrentSprite.texture);
-            Assert.AreSame(character.Card,character.Icon);
-            Assert.AreEqual(68,graphic.CurrentSprite.texture.height);
-            Assert.AreEqual(FilterMode.Point,graphic.CurrentSprite.texture.filterMode);
+            Assert.AreSame(Resources.Load<Sprite>("MonsterPouch/UI/NewWhelpIdles/"+id),character.Card);
+            Assert.AreSame(Resources.Load<Sprite>("MonsterPouch/UI/CharacterIcons/"+id),character.Icon);
+            Assert.AreNotSame(character.Card,character.Icon,"The independent current icon must not fall back to the old card.");
+            Assert.AreEqual(68,character.Card.texture.height);
+            Assert.AreEqual(FilterMode.Point,character.Card.texture.filterMode);
             Assert.AreNotSame(character.Visuals.Portrait.texture,graphic.CurrentSprite.texture);
         }
         Capture("new-whelps-brief");yield return null;yield return null;
@@ -116,7 +114,7 @@ public sealed class LobbyIdleArtworkPlayTests
         {
             typeof(LocalGameUI).GetMethod("ShowCollectionInfo",Private).Invoke(ui,new object[]{ui.Match.Config.Get(id)});yield return null;
             var graphic=ui.CanvasRoot.GetComponentsInChildren<LobbyFrameGraphic>().Last(f=>f.UnitId==id);
-            Assert.AreEqual("MonsterPouch/UI/NewWhelpIdles/"+id,graphic.SourceClip.idleTexture);
+            Assert.AreSame(PlayableMenuIdle.Illustration(id),graphic.CurrentSprite);
             Capture("detail-"+id);yield return null;yield return null;ui.CloseModal();yield return null;
         }
         Assert.IsFalse(LobbyAnimationDirector.PlaybackEnabled,"Importing new idles does not resume paused animation.");

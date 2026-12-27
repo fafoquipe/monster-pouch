@@ -100,6 +100,9 @@ InitTestScene*.unity*
 /ServerData
 /[Aa]ssets/StreamingAssets/aa*
 /[Aa]ssets/AddressableAssetsData/link.xml*
+# Temporary player build copy for the pilot's Addressables settings folder.
+/Assets/EronyaPilot/Addressables/link.xml
+/Assets/EronyaPilot/Addressables/link.xml.meta
 /[Aa]ssets/Addressables_Temp*
 # By default, Addressables content builds will generate addressables_content_state.bin
 # files in platform-specific subfolders, for example:
@@ -164,3 +167,25 @@ service_account*.json
 # Local audit and integration evidence
 /security-release-audit-*/
 /integration-preimages/
+
+# Local service state and credentials. Keep manifests, lockfiles and test fixtures.
+node_modules/
+.wrangler/
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+__pycache__/
+*.py[cod]
+/backend/**/*.sqlite
+/backend/**/*.sqlite-*
+/backend/**/*.db
+/backend/**/*.db-*
+
+# Owner-only commands refer to local deployment evidence outside this repository.
+# The player and the server implementations do not depend on these editor scripts.
+/Assets/Editor/EronyaAuthorityDeployment.cs
+/Assets/Editor/EronyaAuthorityDeployment.cs.meta
+/Assets/Editor/EronyaAuthorityPlayerProbe.cs
+/Assets/Editor/EronyaAuthorityPlayerProbe.cs.meta
+/Assets/tests/edit-mode/Tests/cloud-code-access-native-tests.cs
+/Assets/tests/edit-mode/Tests/cloud-code-access-native-tests.cs.meta

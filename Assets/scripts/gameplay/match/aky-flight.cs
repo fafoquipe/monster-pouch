@@ -14,7 +14,7 @@ namespace MonsterPouch.Gameplay.Match
             {
                 var destination=board.GetCell(origin.X,y);
                 if(!Free(destination))continue;
-                int duration=ToTicks(V(actor,"aky-opening-flight","duration",1.5f));
+                int duration=EffectDurationTicks(V(actor,"aky-opening-flight","duration",1.5f));
                 InterruptAttack(actor);
                 actor.Unit.BeginFlight(duration*TickDuration);
                 // As with walking, occupancy commits before the visual motion. The landing

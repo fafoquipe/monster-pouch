@@ -1,4 +1,7 @@
+using System;
 using System.Collections;
+using MonsterPouch.Gameplay.Profiles;
+using Object = UnityEngine.Object;
 using System.Linq;
 using System.Reflection;
 using MonsterPouch.Local;
@@ -20,8 +23,9 @@ public sealed class MapMiniatureResourcePlayTests
             {
                 var style=CardTableTheme.FromMapId(id);
                 var art=CardTableTheme.NationArtwork(style);var sprite=CardTableTheme.MiniWorld(style);
-                Assert.IsNotNull(sprite,id);Assert.AreSame(art.Miniature,sprite);
-                Assert.AreEqual(id+"-miniature",sprite.name);
+                var updated=id=="naturalis"?MonsterPouch.Local.Updates.ContentUpdateClient.Naturalis:null;
+                Assert.IsNotNull(sprite,id);Assert.AreSame(updated??art.Miniature,sprite);
+                if(updated==null)Assert.AreEqual(id+"-miniature",sprite.name);
                 Assert.AreNotSame(art.CombatPanorama.texture,sprite.texture);
                 transition.Play(style,()=>{});
                 var preview=transition.GetComponentsInChildren<Image>(true).Single(x=>x.name=="Destination mini-world");
@@ -33,107 +37,92 @@ public sealed class MapMiniatureResourcePlayTests
         finally {Object.Destroy(host);}
         yield return null;
     }
+
+    [Test] public void ExactMapIdentityAndDedicatedNaturalisUpdateNeverSubstituteAnotherMap()
+    {
+        var ids=System.Enum.GetValues(typeof(TableStyle)).Cast<TableStyle>().Select(CardTableTheme.MapId).ToArray();
+        CollectionAssert.AreEquivalent(ids,MapMiniatureArtwork.MapIds);
+        foreach(var invalid in new[]{"","Naturalis","unknown","all",null})Assert.IsNull(MapMiniatureArtwork.Get(invalid));
+        var property=typeof(MonsterPouch.Local.Updates.ContentUpdateClient).GetProperty("Naturalis");var previous=property.GetValue(null);
+        var texture=new Texture2D(2,2);var sprite=Sprite.Create(texture,new Rect(0,0,2,2),Vector2.one*.5f);
+        var originals=ids.ToDictionary(id=>id,MapMiniatureArtwork.Get);
+        try
+        {
+            property.SetValue(null,sprite);
+            foreach(var id in ids)Assert.AreSame(id=="naturalis"?sprite:originals[id],MapMiniatureArtwork.Get(id),id);
+        }
+        finally{property.SetValue(null,previous);Object.DestroyImmediate(sprite);Object.DestroyImmediate(texture);}
+    }
 }
 
 public sealed class MapMiniatureGalleryPlayTests
 {
-    EronyaMapTestAccount account;
-    LocalGameUI ui;
-    static readonly TableStyle[] Styles={(TableStyle)0,(TableStyle)1,(TableStyle)2,(TableStyle)3,(TableStyle)4,(TableStyle)5,(TableStyle)6,(TableStyle)7,(TableStyle)8};
-
+    EronyaMapTestAccount account;LocalGameUI ui;
     [UnitySetUp] public IEnumerator Load()
     {
-        account=new EronyaMapTestAccount(0);
-        yield return SceneManager.LoadSceneAsync("Assets/Scenes/main-scene.unity");yield return null;yield return null;
-        ui=Object.FindFirstObjectByType<LocalGameUI>();Assert.IsNotNull(ui);ui.Match.enabled=false;
-        float until=Time.realtimeSinceStartup+15;
-        while((LoadingArtworkScreen.IsBlocking||ui.MapTransitionActive)&&Time.realtimeSinceStartup<until)yield return null;
+        account=new EronyaMapTestAccount(0);yield return SceneManager.LoadSceneAsync("Assets/Scenes/main-scene.unity");yield return null;yield return null;
+        ui=Object.FindFirstObjectByType<LocalGameUI>();ui.Match.enabled=false;
+        float until=Time.realtimeSinceStartup+15;while((LoadingArtworkScreen.IsBlocking||ui.MapTransitionActive)&&Time.realtimeSinceStartup<until)yield return null;
         Assert.IsFalse(LoadingArtworkScreen.IsBlocking);Assert.AreEqual(0L,ui.AccountTrophies);
     }
-    [UnityTearDown] public IEnumerator Restore()
+    [UnityTearDown] public IEnumerator Restore(){if(ui!=null)ui.CloseModal();account?.Dispose();yield return null;}
+    [UnityTest] public IEnumerator NineDioramasOpenDetailsWithoutEquippingAndLockedUseRemainsGuarded()
     {
-        if(ui!=null)ui.CloseModal();
-        account?.Dispose();yield return null;
-    }
-
-    [UnityTest] public IEnumerator AvailableThenLockedGalleryUsesRealRequirementsAndRejectsLockedClicks()
-    {
-        var before=Styles.Select(ui.CanSelectTrophyBoard).ToArray();
-        string lobby=PlayerPrefs.GetString(CardTableTheme.LobbyPreferenceKey);
-        var initial=CardTableTheme.Current;
-        ui.ShowMapSkins();yield return null;
+        var initial=CardTableTheme.Current;ui.ShowMapSkins();yield return null;
+        Assert.IsFalse(ui.CanvasRoot.GetComponentsInChildren<Button>().Any(b=>b.name=="styles-map-tab"||b.name=="styles-lobby-tab"||b.name.StartsWith("use-style-")));
         var content=ui.CanvasRoot.GetComponentsInChildren<RectTransform>().Single(t=>t.name=="Map gallery content");
-        var available=content.Find("Map gallery available") as RectTransform;
-        var locked=content.Find("Map gallery locked") as RectTransform;
-        Assert.IsNotNull(available);Assert.IsNotNull(locked);
-        Assert.Greater(available.anchoredPosition.y,locked.anchoredPosition.y);
-        Assert.AreEqual(9,content.GetComponentsInChildren<Image>(true).Count(i=>i.name.StartsWith("map-miniature-")));
-        foreach(var style in Styles)
+        Assert.AreEqual(9,content.GetComponentsInChildren<Image>().Count(i=>i.name.StartsWith("map-miniature-")));
+        foreach(var id in MapMiniatureArtwork.MapIds)
         {
-            string id=CardTableTheme.MapId(style);bool allowed=ui.CanSelectTrophyBoard(style);
-            var card=(allowed?available:locked).Find("Skin "+id);Assert.IsNotNull(card,id);
-            var art=card.GetComponentsInChildren<Image>().Single(i=>i.name=="map-miniature-"+id);
-            Assert.AreSame(CardTableTheme.MiniWorld(style),art.sprite);Assert.IsTrue(art.preserveAspect);
-            Assert.AreEqual(!allowed,art.GetComponent<AbilityAvailabilityVisual>().IsGrayscale);
-            if(!allowed)Assert.AreEqual("MonsterPouch/UI/Ability Grayscale",art.material.shader.name);
-            Assert.AreEqual(allowed,card.GetComponentsInChildren<Button>().Single(b=>b.name=="use-style-"+style).interactable);
+            var style=CardTableTheme.FromMapId(id);MapGalleryTestAccess.Choice(ui,style).onClick.Invoke();
+            var detail=ui.CanvasRoot.GetComponentsInChildren<RectTransform>().Single(t=>t.name=="Map detail "+id);
+            var use=detail.GetComponentsInChildren<Button>().SingleOrDefault(b=>b.name=="use-style-"+style);
+            Assert.AreEqual(initial,CardTableTheme.Current);Assert.AreEqual(initial,CardTableTheme.Lobby);
+            var art=detail.GetComponentsInChildren<Image>().Single(i=>i.name=="Map detail miniature");Assert.AreSame(CardTableTheme.MiniWorld(style),art.sprite);
+            if(GuestPremiumMaps.Known(id)&&!ui.CanSelectTrophyBoard(style))
+            {
+                Assert.IsNull(use,"An unowned paid map must not expose Use.");
+                Assert.AreEqual(1,detail.GetComponentsInChildren<Button>().Count(b=>b.name=="buy-premium-map-"+id));
+                Assert.AreEqual(initial,CardTableTheme.Current);Assert.AreEqual(initial,CardTableTheme.Lobby);
+            }
+            else
+            {
+                Assert.IsNotNull(use,id);Assert.AreEqual(ui.CanSelectTrophyBoard(style),use.interactable);
+                if(!use.interactable){use.onClick.Invoke();yield return null;Assert.AreEqual(initial,CardTableTheme.Current);Assert.AreEqual(initial,CardTableTheme.Lobby);}
+            }
+            ui.CanvasRoot.GetComponentsInChildren<Button>().Single(b=>b.name=="Map detail shade").onClick.Invoke();yield return null;
+            Assert.IsFalse(ui.CanvasRoot.GetComponentsInChildren<RectTransform>().Any(r=>r.name=="Map detail shade"));
         }
-        foreach(var pair in new[]{("aquarion",150L),("geothar",300L),("volkanar",450L),("royal",600L),("aireola",600L)})
-        {
-            var label=content.GetComponentsInChildren<Text>().Single(t=>t.name=="map-requirement-"+pair.Item1);
-            Assert.AreEqual(LobbyAccountSummary.Number(pair.Item2)+(GameText.Spanish?" COPAS":" TROPHIES"),label.text);
-        }
-        var royal=content.GetComponentsInChildren<Button>().Single(b=>b.name=="use-style-CampoReal");
-        Assert.IsFalse(royal.interactable);royal.onClick.Invoke();yield return null;
-        Assert.AreEqual(initial,CardTableTheme.Current,"Even invoking a locked callback directly must not equip it.");
-        CollectionAssert.AreEqual(before,Styles.Select(ui.CanSelectTrophyBoard).ToArray(),"Rendering does not grant any access, including casinos.");
-        Assert.AreEqual(lobby,PlayerPrefs.GetString(CardTableTheme.LobbyPreferenceKey));
-        var requirement=typeof(LocalGameUI).GetMethod("MapGalleryRequirement",BindingFlags.NonPublic|BindingFlags.Instance);
-        foreach(var casino in new[]{TableStyle.GrandCasaHotel,TableStyle.CasinoNight})
-            Assert.AreEqual(GameText.Spanish?"Requisitos por definir":"Requirements to be defined",requirement.Invoke(ui,new object[]{casino,false}));
         var columns=typeof(LocalGameUI).GetMethod("MapGalleryColumns",BindingFlags.NonPublic|BindingFlags.Static);
-        Assert.AreEqual(3,columns.Invoke(null,new object[]{508f,393f/540f}));
-        Assert.AreEqual(2,columns.Invoke(null,new object[]{508f,320f/540f}));
+        Assert.AreEqual(3,columns.Invoke(null,new object[]{508f,320f/540f}));
     }
-
-    [UnityTest] public IEnumerator AvailableSelectionShowsSelectedAndSurvivesSceneReloadWithoutChangingLobby()
+    [UnityTest] public IEnumerator ConfirmedChoicePersistsForBothMapAndLobbyAfterSceneReload()
     {
-        string lobby=PlayerPrefs.GetString(CardTableTheme.LobbyPreferenceKey);
-        ui.ShowMapSkins();yield return null;
-        var use=ui.CanvasRoot.GetComponentsInChildren<Button>().Single(b=>b.name=="use-style-Default");
-        Assert.IsTrue(use.interactable);use.onClick.Invoke();
-        yield return new WaitForSecondsRealtime(MapIrisTransition.Duration+.2f);
-        Assert.AreEqual("classic",PlayerPrefs.GetString(CardTableTheme.PreferenceKey));
-        var selected=ui.CanvasRoot.GetComponentsInChildren<Button>().Single(b=>b.name=="use-style-Default");
-        Assert.IsTrue(selected.GetComponentInChildren<Text>().text.Contains(GameText.Spanish?"EN USO":"SELECTED"));
+        // Own Classic through its real first-week receipt in the isolated QA account.
+        var store=PremiumMapQaAccount.Store();var profile=store.Reload();
+        for(int day=1;day<=7;day++)
+            Assert.AreEqual(GuestFirstWeekStatus.Claimed,store.ClaimFirstWeek(profile.ProfileId,day,DateTime.UtcNow.Date.AddDays(day-8)).Status);
+        Assert.IsTrue(store.Reload().OwnsFirstWeekPlayground);
         yield return SceneManager.LoadSceneAsync("Assets/Scenes/main-scene.unity");yield return null;yield return null;
         ui=Object.FindFirstObjectByType<LocalGameUI>();ui.Match.enabled=false;
-        Assert.AreEqual(TableStyle.Default,CardTableTheme.Current);
-        Assert.AreEqual(lobby,PlayerPrefs.GetString(CardTableTheme.LobbyPreferenceKey));
-    }
-
-    [UnityTest] public IEnumerator UnlockedAireolaRemainsVisibleWhenItsSelectionReopensTheGallery()
-    {
-        account.Dispose();account=new EronyaMapTestAccount();
-        yield return SceneManager.LoadSceneAsync("Assets/Scenes/main-scene.unity");yield return null;yield return null;
-        ui=Object.FindFirstObjectByType<LocalGameUI>();ui.Match.enabled=false;
-        float until=Time.realtimeSinceStartup+15;
-        while((LoadingArtworkScreen.IsBlocking||ui.MapTransitionActive)&&Time.realtimeSinceStartup<until)yield return null;
-        Assert.AreEqual(600L,ui.AccountTrophies);ui.ShowMapSkins();yield return null;
-        var choose=ui.CanvasRoot.GetComponentsInChildren<Button>().Single(b=>b.name=="use-style-Aireola");
-        Assert.IsTrue(choose.interactable);choose.onClick.Invoke();
+        float until=Time.realtimeSinceStartup+15;while((LoadingArtworkScreen.IsBlocking||ui.MapTransitionActive)&&Time.realtimeSinceStartup<until)yield return null;
+        Assert.IsFalse(LoadingArtworkScreen.IsBlocking);Assert.IsTrue(ui.CanSelectTrophyBoard(TableStyle.Default));
+        ui.ShowMapSkins();yield return null;var before=CardTableTheme.Current;
+        var use=MapGalleryTestAccess.Inspect(ui,TableStyle.Default);Assert.AreEqual(before,CardTableTheme.Current);use.onClick.Invoke();
         yield return new WaitForSecondsRealtime(MapIrisTransition.Duration+.2f);
-        Canvas.ForceUpdateCanvases();
-        var scroll=ui.CanvasRoot.GetComponentsInChildren<ScrollRect>().Single(s=>s.name=="Map gallery viewport");
-        var card=scroll.content.GetComponentsInChildren<RectTransform>().Single(t=>t.name=="Skin aireola");
-        var corners=new Vector3[4];card.GetWorldCorners(corners);
-        foreach(var corner in corners)
-        {
-            var local=scroll.viewport.InverseTransformPoint(corner);
-            Assert.That(local.x,Is.InRange(scroll.viewport.rect.xMin-.1f,scroll.viewport.rect.xMax+.1f));
-            Assert.That(local.y,Is.InRange(scroll.viewport.rect.yMin-.1f,scroll.viewport.rect.yMax+.1f));
-        }
-        Assert.AreEqual(TableStyle.Aireola,CardTableTheme.Current);
-        Assert.IsFalse(scroll.content.GetComponentsInChildren<AbilityAvailabilityVisual>().Any(x=>x.IsGrayscale));
+        Assert.AreEqual(TableStyle.Default,CardTableTheme.Current);Assert.AreEqual(TableStyle.Default,CardTableTheme.Lobby);
+        Assert.AreEqual("classic",PlayerPrefs.GetString(LocalAccountPreferences.Key(CardTableTheme.PreferenceKey)));
+        Assert.AreEqual("classic",PlayerPrefs.GetString(LocalAccountPreferences.Key(CardTableTheme.LobbyPreferenceKey)));
+        yield return SceneManager.LoadSceneAsync("Assets/Scenes/main-scene.unity");yield return null;yield return null;
+        Assert.AreEqual(TableStyle.Default,CardTableTheme.Current);Assert.AreEqual(TableStyle.Default,CardTableTheme.Lobby);
+    }
+    [Test] public void MigrationPrioritizesOldMapThenOldLobbyAndNormalizesBothCompatibleKeys()
+    {
+        var map=LocalAccountPreferences.Key(CardTableTheme.PreferenceKey);var lobby=LocalAccountPreferences.Key(CardTableTheme.LobbyPreferenceKey);
+        PlayerPrefs.SetString(map,"classic");PlayerPrefs.SetString(lobby,"royal");CardTableTheme.MigrateSelection();
+        Assert.AreEqual("classic",LobbyThemeSelection.Id);Assert.AreEqual("classic",PlayerPrefs.GetString(lobby));
+        PlayerPrefs.DeleteKey(map);PlayerPrefs.SetString(lobby,"casino-night");CardTableTheme.MigrateSelection();
+        Assert.AreEqual("casino-night",PlayerPrefs.GetString(map));Assert.AreEqual(TableStyle.CasinoNight,CardTableTheme.Current);
+        PlayerPrefs.SetString(map,"unknown");PlayerPrefs.SetString(lobby,"unknown");CardTableTheme.MigrateSelection();Assert.AreEqual(TableStyle.Naturalis,CardTableTheme.Current);
     }
 }

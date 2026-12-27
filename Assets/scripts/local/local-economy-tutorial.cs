@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.Linq;
 using MonsterPouch.Gameplay.Match;
 using MonsterPouch.Gameplay.Machines;
@@ -16,9 +17,15 @@ namespace MonsterPouch.Local
 
         bool StartEconomyTutorial(string module)
         {
+            var profile=guestProfile?.ProfileId;var owner=Match;var requestedPage=menuPage;
+            return ServiceEntryGuard.RunWhenVerified(()=>this!=null && ReferenceEquals(Match,owner) &&
+                guestProfile?.ProfileId==profile && menuPage==requestedPage && StartEconomyTutorialVerified(module));
+        }
+        bool StartEconomyTutorialVerified(string module)
+        {
             if (module != GuestTutorialModules.ProgressionCollection && module != GuestTutorialModules.FirstMachine ||
                 Match == null || Match.Phase != MatchPhase.Menu || guestProfileStore == null || guestProfile == null ||
-                guestProfile.NextTutorialModuleId != module && !guestProfile.CompletedTutorialModules.Contains(module)) return false;
+                !guestProfile.CanPlayTutorialModule(module)) return false;
             economyTutorialModule = module; ShowEconomyTutorial(); return true;
         }
         void ClearEconomyTutorialReturn()
@@ -34,10 +41,10 @@ namespace MonsterPouch.Local
             economyTutorialReturn.SetAsLastSibling();
         }
         void ExitEconomyTutorial()
-        { economyTutorialModule = null; ClearEconomyTutorialReturn(); CloseModal(); RenderPage(); }
+        { HideTutorialGlove(); economyTutorialModule = null; ClearEconomyTutorialReturn(); CloseModal(); RenderPage(); }
         void EconomyTutorialError(Action retry)
         {
-            ClearEconomyTutorialReturn();
+            HideTutorialGlove();ClearEconomyTutorialReturn();
             var box = LobbyModal("Economy tutorial retry", "TUTORIAL", 250,460,ExitEconomyTutorial);
             LobbyNumber(box, GameText.Spanish ? "No se pudo guardar el progreso." : "Couldn't save progress.", new Rect(24,104,444,100),25,LobbyPaper);
             var button = LobbyButton(box,"Retry economy tutorial",new Rect(84,304,324,82),retry,true);
@@ -52,16 +59,33 @@ namespace MonsterPouch.Local
         {
             if (!EconomyTutorialActive) return;
             ClearEconomyTutorialReturn();
+            if(progressionRoad!=null)progressionRoad.Close();
             try { if (!ReloadEconomyTutorial()) { EconomyTutorialError(ShowEconomyTutorial); return; } }
             catch (Exception error) when (VendingStorageError(error)) { EconomyTutorialError(ShowEconomyTutorial); return; }
             bool collection = economyTutorialModule == GuestTutorialModules.ProgressionCollection;
             var box = LobbyModal("Economy tutorial", collection ? (GameText.Spanish?"TU COLECCIÓN":"YOUR COLLECTION") :
                 (GameText.Spanish?"CAMINO DE COPAS":"TROPHY ROAD"),100,744,ExitEconomyTutorial);
-            if (collection)
+            if(collection&&guestProfile.QuickOnboarding)
+            {
+                string message=guestProfile.QuickTutorialPoolComplete?(GameText.Spanish?"Ya tienes el equipo inicial completo. Este estuche conserva sus recursos.":"Your starter team is complete. This Case keeps its resource reward."):
+                    (GameText.Spanish?"Abre tu estuche: un personaje nuevo de Naturalis con sus tres Tricks.":"Open your Case: a new Naturalis character with all three Tricks.");
+                var received=guestProfile.TutorialPouches.FirstOrDefault(p=>!string.IsNullOrEmpty(p.OpenedUtc));
+                if(received!=null)message=!string.IsNullOrEmpty(received.CharacterId)&&Match.Config.Get(received.CharacterId)?.IsMonster==true?
+                    (GameText.Spanish?"Los Monsters son héroes que eliges para liderar tu equipo.":"Monsters are heroes you choose to lead your team."):
+                    (GameText.Spanish?"Tu premio está guardado. ¡Ya puedes jugar!":"Your reward is saved. You are ready to play!");
+                LobbyNumber(box,message,new Rect(32,130,428,150),25,LobbyPaper);
+                bool opened=guestProfile.TutorialPouches.Any(p=>!string.IsNullOrEmpty(p.OpenedUtc));
+                var open=TutorialMenuButton(box,"Tutorial blue pouch",opened?"":(GameText.Spanish?"ABRIR ESTUCHE":"OPEN CASE"),320,ShowTutorialPouch,opened);
+                if(opened)open.gameObject.SetActive(false);
+                var finish=TutorialMenuButton(box,"Continue economy tutorial",GameText.Spanish?"¡A JUGAR!":"LET’S PLAY!",550,FinishEconomyTutorial,false);
+                finish.GetComponent<Button>().interactable=guestProfile.TutorialCollectionReady;
+                ShowTutorialGlove(guestProfile.TutorialCollectionReady?finish:open);
+            }
+            else if (collection)
             {
                 bool claimed = guestProfile.TutorialPouches.Count != 0;
                 bool opened = claimed && !string.IsNullOrEmpty(guestProfile.TutorialPouches[0].OpenedUtc);
-                TutorialMenuButton(box,"Tutorial blue pouch",opened?(GameText.Spanish?"VER PREMIO":"VIEW REWARD"):
+                TutorialMenuButton(box,"Tutorial blue pouch",opened?"":
                     claimed?(GameText.Spanish?"ABRIR CASE":"OPEN CASE"):(GameText.Spanish?"RECLAMAR CASE":"CLAIM CASE"),100,ShowTutorialPouch,opened);
                 TutorialMenuButton(box,"Tutorial deck",GameText.Spanish?"VER MALETA":"VIEW BRIEF",198,()=>
                 { OpenDecks(); if(ObserveEconomyTutorialView("deck")) ShowEconomyTutorialReturn(); },guestProfile.TutorialMenuVisits.Contains("deck"));
@@ -88,6 +112,8 @@ namespace MonsterPouch.Local
         RectTransform TutorialMenuButton(Transform parent,string name,string caption,float y,Action action,bool complete)
         {
             var button=LobbyButton(parent,name,new Rect(30,y,432,78),action,true);
+            button.GetComponent<Button>().interactable=EconomyTutorialControlAllowed(name);
+            if(button.GetComponent<Button>().interactable)ShowTutorialGlove(button);
             LobbyNumber(button,(complete?"✓ ":"")+caption,new Rect(10,8,412,62),23,LobbyInk);
             return button;
         }
@@ -104,28 +130,30 @@ namespace MonsterPouch.Local
             {
                 guestProfile=guestProfileStore.ClaimTutorialPouch(Match.Config,PouchRoomConfiguration());
                 var pouch=guestProfile.TutorialPouches.Single();
-                if(!string.IsNullOrEmpty(pouch.OpenedUtc)){ShowTutorialPouchReward();return;}
-                var box=LobbyModal("Tutorial pouch",GameText.Spanish?"TU CASE":"YOUR CASE",200,568,ShowEconomyTutorial);
-                HeaderImage(box,"daily-pouch",new Rect(120,100,252,252));
-                var open=LobbyButton(box,"Open tutorial pouch",new Rect(84,422,324,82),OpenTutorialPouch,true);
-                LobbyNumber(open,GameText.Spanish?"ABRIR":"OPEN",new Rect(8,8,308,66),28,LobbyInk);
+                if(!string.IsNullOrEmpty(pouch.OpenedUtc)){ShowEconomyTutorial();return;}
+                ShowCaseOpening(pouch.Id);
+                if(modal!=null&&modal.name=="Case opening")
+                {
+                    ShowTutorialGlove(modal.Find("Articulated case artwork") as RectTransform);
+                    var hit=modal.Find("Tap selected case");
+                    var flow=hit?.GetComponent<CaseOpeningController>();
+                    if(flow!=null)hit.GetComponent<Button>().onClick.AddListener(()=>
+                    {
+                        if(flow!=null&&flow.Committed)HideTutorialGlove();
+                    });
+                }
             }
             catch(Exception error) when(VendingStorageError(error)){EconomyTutorialError(ShowTutorialPouch);}
-        }
-        void OpenTutorialPouch()
-        {
-            try { guestProfile=guestProfileStore.OpenTutorialPouch();RenderPage();ShowTutorialPouchReward(); }
-            catch(Exception error) when(VendingStorageError(error)){EconomyTutorialError(OpenTutorialPouch);}
         }
         void ShowTutorialPouchReward()
         {
             var pouch=guestProfile.TutorialPouches.Single();
-            var reward=guestProfile.WalletEvents.Single(e=>e.Id==pouch.Id).Amounts.Single();
-            var box=LobbyModal("Tutorial pouch reward",GameText.Spanish?"RECOMPENSA":"REWARD",210,540,ShowEconomyTutorial);
-            HeaderImage(box,VendingCurrencyIcon(reward.Currency),new Rect(180,102,132,132));
-            LobbyNumber(box,"+"+reward.Amount,new Rect(24,258,444,70),48,LobbyPaper).name="Tutorial reward amount";
-            LobbyNumber(box,VendingCurrencyName(reward.Currency),new Rect(24,332,444,36),25,LobbyPaper);
-            TutorialMenuButton(box,"Continue tutorial reward",GameText.Spanish?"CONTINUAR":"CONTINUE",420,ShowEconomyTutorial,false);
+            var amounts=guestProfile.WalletEvents.Single(e=>e.Id==pouch.Id).Amounts;
+            bool character=!string.IsNullOrEmpty(pouch.CharacterId);
+            ShowCaseRewardPresentation(character?new[]{pouch.CharacterId}:Array.Empty<string>(),amounts,ShowEconomyTutorial,
+                character?(GameText.Spanish?"PERSONAJE DESBLOQUEADO":"CHARACTER UNLOCKED"):
+                    (GameText.Spanish?"RECURSOS OBTENIDOS":"RESOURCES RECEIVED"),
+                character,"Tutorial pouch reward","Continue tutorial reward");
         }
         void ShowTutorialWallet()
         {
@@ -137,7 +165,7 @@ namespace MonsterPouch.Local
                 for(int i=0;i<currencies.Length;i++)
                 {
                     HeaderImage(box,VendingCurrencyIcon(currencies[i]),new Rect(64,112+i*104,60,60));
-                    LobbyNumber(box,guestProfile.FreeBalance(currencies[i])+" "+VendingCurrencyName(currencies[i]),new Rect(140,112+i*104,320,60),26,LobbyPaper,TextAnchor.MiddleLeft);
+                    LobbyNumber(box,guestProfile.FreeBalance(currencies[i]).ToString(CultureInfo.InvariantCulture),new Rect(140,112+i*104,320,60),26,LobbyPaper,TextAnchor.MiddleLeft);
                 }
                 LobbyNumber(box,GameText.Spanish?"Se conservan entre partidas.":"Kept between matches.",new Rect(24,432,444,44),22,LobbyPaper);
                 TutorialMenuButton(box,"Continue tutorial wallet",GameText.Spanish?"CONTINUAR":"CONTINUE",512,ShowEconomyTutorial,false);
@@ -162,7 +190,7 @@ namespace MonsterPouch.Local
         {
             try
             {
-                var status=guestProfileStore.CompleteTutorialModule(economyTutorialModule);
+                var status=guestProfileStore.CompleteTutorialModule(economyTutorialModule,Match.Config);
                 if(status!=LocalGuestProfileStore.TutorialStepResult.Completed&&status!=LocalGuestProfileStore.TutorialStepResult.AlreadyCompleted)
                 {EconomyTutorialError(FinishEconomyTutorial);return;}
                 guestProfile=guestProfileStore.Reload();economyTutorialModule=null;ClearEconomyTutorialReturn();ContinueTutorialFromMenu();

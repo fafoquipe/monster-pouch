@@ -13,13 +13,19 @@ MonoBehaviour:
   m_Name: Upgrade3
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: gochan-expanded-seal
+    EffectId: gochar-expanded-leaf
     Trigger: 0
     EveryAttacks: 0
     Id: gochan-expanded-seal
-    Name: Sello Expandido
-    Description: "Sus ataques b\xE1sicos da\xF1an un \xE1rea de 3 \xD7 3."
-    Parameters: []
+    Name: Hojas extendidas
+    NameEs: Hojas extendidas
+    AutoNameEs: Hojas extendidas
+    NameEn: Wider Leaves
+    AutoNameEn: Wider Leaves
+    Description: Los básicos afectan un cuadrado de {basicWidth} × {basicWidth}. El súper aumenta su área.
+    Parameters:
+    - Key: basicWidth
+      Value: 3
     Cost: 2
     HealthBonus: 0
     DamageBonus: 0
@@ -29,6 +35,10 @@ MonoBehaviour:
     HealOnHit: 0
     BonusEveryHits: 0
     BonusDamage: 0
+    Area:
+      Shape: 3
+      DiamondRadius: 2
+      IncludeCenter: 1
   Icon: {fileID: 0}
   Effect: {fileID: 0}
   Sound: {fileID: 0}

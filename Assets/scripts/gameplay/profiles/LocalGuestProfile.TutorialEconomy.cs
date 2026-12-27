@@ -7,7 +7,7 @@ namespace MonsterPouch.Gameplay.Profiles
 {
     [Serializable] public sealed class GuestTutorialPouch
     {
-        public string Id, ClaimedUtc, OpenedUtc;
+        public string Id, ClaimedUtc, OpenedUtc, CharacterId;
         public int ResourceRoll;
         public GuestPouchRoomConfiguration Configuration;
     }
@@ -20,7 +20,7 @@ namespace MonsterPouch.Gameplay.Profiles
         internal static readonly string[] CollectionVisitIds = { "deck", "collection", "ability", "wallet" };
         internal string TutorialPouchId => "tutorial-pouch:" + ProfileId;
         public bool TutorialCollectionReady => TutorialPouches.Count == 1 && !string.IsNullOrEmpty(TutorialPouches[0].OpenedUtc) &&
-            CollectionVisitIds.All(TutorialMenuVisits.Contains);
+            (QuickOnboarding||CollectionVisitIds.All(TutorialMenuVisits.Contains));
         public bool TutorialMachineReady => !string.IsNullOrEmpty(ProgressionTutorialVisitedUtc) || !string.IsNullOrEmpty(TutorialMachineReceiptId) &&
             WalletEvents.Any(e => e.Id == TutorialMachineReceiptId && e.Kind == GuestWalletEventKind.MachineDraw);
 
@@ -31,7 +31,7 @@ namespace MonsterPouch.Gameplay.Profiles
                 throw new InvalidDataException("Invalid tutorial collection evidence.");
             if ((TutorialPouches.Count > 0 || TutorialMenuVisits.Count > 0 || !string.IsNullOrEmpty(TutorialMachineReceiptId)) &&
                 (CollectionMode != GuestCollectionMode.StarterInventory || HasLegacyAccess || Starter == null ||
-                 !CompletedTutorialModules.Contains(GuestTutorialModules.TacticalBank)))
+                 !(QuickOnboarding||CompletedTutorialModules.Contains(GuestTutorialModules.TacticalBank))))
                 throw new InvalidDataException("Tutorial economy requires completion of the six practice modules.");
             foreach (var pouch in TutorialPouches)
             {
@@ -40,6 +40,9 @@ namespace MonsterPouch.Gameplay.Profiles
                     pouch.Configuration.ApprovalId != TutorialPouchApproval)
                     throw new InvalidDataException("Invalid tutorial pouch acquisition.");
                 pouch.Configuration.Validate();
+                if(!string.IsNullOrEmpty(pouch.CharacterId)&&(!QuickOnboarding||string.IsNullOrEmpty(pouch.OpenedUtc)||
+                    !CharacterUnlocks.Any(r=>r.ReceiptId==QuickTutorialReceipt(GuestTutorialModules.ProgressionCollection)&&r.CharacterId==pouch.CharacterId)))
+                    throw new InvalidDataException("Invalid tutorial character receipt.");
                 var wallet = WalletEvents.SingleOrDefault(e => e.Id == pouch.Id);
                 if (string.IsNullOrEmpty(pouch.OpenedUtc))
                 {

@@ -13,7 +13,7 @@ namespace MonsterPouch.Gameplay.Profiles
         {
             if(!GuestAbilityCatalogue.KnownAbility(catalogue,characterId,abilityId)||
                 string.IsNullOrWhiteSpace(receiptId)||receiptId.Length>160||
-                receiptId==StarterRoster.LegacyReceiptId||receiptId==StarterRoster.CurrentReceiptId||
+                receiptId==StarterRoster.LegacyReceiptId||receiptId==StarterRoster.CurrentReceiptId||receiptId==StarterRoster.QuickReceiptId||
                 (!Enum.IsDefined(typeof(GuestUnlockSource),source)||source==GuestUnlockSource.Purchase||GuestPermanentEconomy.ReservedId(receiptId)))return UnlockResult.InvalidRequest;
             using(Lock())
             {

@@ -13,19 +13,45 @@ MonoBehaviour:
   m_Name: Upgrade1
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: trimol-opening-boulder
+    EffectId: trimol-heavy-boulder
     Trigger: 0
     EveryAttacks: 0
     Id: trimol-opening-boulder
-    Name: Lanzamiento Inicial
-    Description: Lanza una roca al empezar la ronda.
+    Name: Roca Demoledora
+    NameEs: Roca Demoledora
+    NameEn: Crushing Boulder
+    AutoNameEs: Roca Demoledora
+    AutoNameEn: Crushing Boulder
+    Description: "Da\xF1o de la roca: +{bonusDamage}."
     Parameters:
-    - Key: castDuration
-      Value: 0
-    - Key: holdDuration
-      Value: 0
-    - Key: recoveryDuration
-      Value: 0.15
+    - Key: bonusDamage
+      Value: 5
+    RangeArea:
+      Shape: 0
+      SquareSize: 0
+      DiamondRadius: 0
+      IncludeCenter: 0
+      UpWidth: 1
+      UpDepth: 0
+      RightWidth: 1
+      RightDepth: 0
+      DownWidth: 1
+      DownDepth: 0
+      LeftWidth: 1
+      LeftDepth: 0
+    Area:
+      Shape: 0
+      SquareSize: 0
+      DiamondRadius: 0
+      IncludeCenter: 0
+      UpWidth: 1
+      UpDepth: 0
+      RightWidth: 1
+      RightDepth: 0
+      DownWidth: 1
+      DownDepth: 0
+      LeftWidth: 1
+      LeftDepth: 0
     Cost: 3
     HealthBonus: 0
     DamageBonus: 0
@@ -35,6 +61,7 @@ MonoBehaviour:
     HealOnHit: 0
     BonusEveryHits: 0
     BonusDamage: 0
+  ProjectileVisuals: []
   Icon: {fileID: 0}
   Effect: {fileID: 0}
   Sound: {fileID: 0}

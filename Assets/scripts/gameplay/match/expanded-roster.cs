@@ -61,7 +61,7 @@ namespace MonsterPouch.Gameplay.Match
             }
         };
 
-        public static UnitDefinition CreateSummonedDummy(UnitStats summonerStats = null) => new UnitDefinition
+        public static UnitDefinition CreateSummonedDummy(UnitStats summonerStats = null) => summonerStats?.HasEffect(WudoReworkDefinition.Main)==true?WudoReworkDefinition.CreateDoll(summonerStats):new UnitDefinition
         {
             // Same art ID as the regular Dummy; no armor, Tricks, inheritance or economy purchase.
             Id = "dummy", DisplayName = "Dummy", MaxHealth = summonerStats?.SummonHealth ?? 14,

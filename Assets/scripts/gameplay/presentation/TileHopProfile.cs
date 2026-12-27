@@ -12,7 +12,7 @@ namespace MonsterPouch.Gameplay.Presentation
   {
    switch(id)
    {
-    case "anuik":return new TileHopProfile(0,1,0,.02f,true);
+    case "anuik":return new TileHopProfile(.35f,.43f,.15f,.06f);
     case "atong":return new TileHopProfile(.54f,.28f,.10f,.045f);
     case "jazar":case "trimol":case "tokoro":return new TileHopProfile(.48f,.31f,.06f,.035f);
     case "dummy":return new TileHopProfile(.40f,.38f,.10f,.045f);
@@ -21,7 +21,8 @@ namespace MonsterPouch.Gameplay.Presentation
     case "suki":return new TileHopProfile(.40f,.40f,.10f,.035f);
     // Kazuru keeps the existing travel phases; only his visible lift and compression increase.
     case "kazuru":return new TileHopProfile(.43f,.36f,.18f,.08f);
-    case "aky":case "bugui":return new TileHopProfile(.35f,.43f,.15f,.06f);
+    case "aky":return new TileHopProfile(.35f,.43f,0f,0f,true);
+    case "bugui":return new TileHopProfile(.35f,.43f,.15f,.06f);
     default:return new TileHopProfile(.43f,.36f,.12f,.055f);
    }
   }

@@ -15,11 +15,13 @@ public sealed class PlacementExchangePlayTests
 {
     LocalGameUI ui;
     MatchConfig original, config;
+    EronyaMapTestAccount account;
     static readonly Vector2Int Left = new Vector2Int(0,8), Right = new Vector2Int(5,8);
 
     [UnitySetUp]
     public IEnumerator Setup()
     {
+        account=new EronyaMapTestAccount(0);
         yield return SceneManager.LoadSceneAsync("Assets/Scenes/main-scene.unity");
         yield return null; yield return null;
         ui = Object.FindFirstObjectByType<LocalGameUI>();
@@ -35,7 +37,7 @@ public sealed class PlacementExchangePlayTests
             return pouch.Offers.Where(o => o != null).Select(o => o.UnitId).Distinct().Count() == 2;
         });
         Assert.IsTrue(ui.Match.StartMatch("bugaloo",new[] { "atori","flo" },seed));
-        yield return new WaitForSecondsRealtime(.4f);
+        yield return ReadyForInput();
     }
 
     [UnityTearDown]
@@ -47,6 +49,15 @@ public sealed class PlacementExchangePlayTests
             ui.Match.Configure(original,ui.Match.Board,ui.Match.Mapper);
         }
         if(config != null) Object.Destroy(config);
+        account?.Dispose();account=null;
+        yield return null;
+    }
+
+    IEnumerator ReadyForInput()
+    {
+        float deadline=Time.realtimeSinceStartup+30;
+        while((LoadingArtworkScreen.IsBlocking||ui.MapTransitionActive||!ui.BriefReady)&&Time.realtimeSinceStartup<deadline)yield return null;
+        Assert.IsFalse(LoadingArtworkScreen.IsBlocking);Assert.IsFalse(ui.MapTransitionActive);Assert.IsTrue(ui.BriefReady);
         yield return null;
     }
 
@@ -137,60 +148,74 @@ public sealed class PlacementExchangePlayTests
         Assert.AreEqual(2,MotionPieces().Length,"Replacing an exchange leaves exactly the current pair.");
         ui.Match.Ready();
         Assert.IsFalse(ui.IsPlacementExchanging,"Phase changes clean up before combat can render.");
-        yield return null;
+        float arrivalDeadline=Time.realtimeSinceStartup+10;
+        do { yield return null; } while(ui.AreRoundArrivalsInProgress&&Time.realtimeSinceStartup<arrivalDeadline);
+        Assert.IsFalse(ui.AreRoundArrivalsInProgress);
         AssertRestored();
     }
 
     [UnityTest]
-    public IEnumerator OwnForegroundFigureWinsOverHiddenEchoButVisibleEnemyRemainsInspectable()
+    public IEnumerator OwnForegroundFigureIsInspectableAndRivalPositionIsAnonymous()
     {
         config.Units=config.Units.Where(u => !u.IsMonster || u.Id=="bugaloo" || u.Id=="popow").ToArray();
+        // This authored overlap fixture uses historical heroes, outside arena 0.
+        ui.Match.CurrentLocalTrophies=()=>1800;
         Assert.IsTrue(ui.Match.StartMatch("popow",new[] { "atori" },17));
+        yield return ReadyForInput();
         var own=ui.Match.Player.Monster;
         Assert.IsTrue(ui.Match.Place("popow",Cell(new Vector2Int(3,5))));
         ui.RenderPage(); yield return null;
+        yield return ReadyForInput();
         var ownView=ui.Match.Actors[own].GetComponent<UnitPresentation>();
         ownView.Freeze();
+        yield return null;
         var foreground=ownView.Renderer;
         var echo=Object.FindObjectsByType<OpponentEchoView>(FindObjectsSortMode.None)
-            .Single(v => v.gameObject.activeInHierarchy);
-        Assert.AreEqual("bugaloo",echo.UnitId);
-        Assert.AreEqual(new Vector2Int(3,4),echo.SnapshotPosition);
+            .Single(v => v.SnapshotPosition == ui.Match.Bot.Monster.Deployment);
         Assert.Greater(foreground.sortingOrder,echo.Renderer.sortingOrder);
-        Vector2 ownPoint, enemyPoint;
+        Vector2 ownPoint;
         var ownPixels=ReadSpriteTexture(foreground.sprite.texture);
-        var enemyPixels=ReadSpriteTexture(echo.Renderer.sprite.texture);
-        try
-        {
-            ownPoint=FindOpaqueScreenPoint(foreground,p => OpaqueAt(foreground,ownPixels,p)
-                && OpaqueAt(echo.Renderer,enemyPixels,p));
-            float ownTop=ui.GameCamera.WorldToScreenPoint(foreground.bounds.max).y;
-            enemyPoint=FindOpaqueScreenPoint(echo.Renderer,p => p.y>ownTop+2 && OpaqueAt(echo.Renderer,enemyPixels,p));
-        }
-        finally { Object.Destroy(ownPixels); Object.Destroy(enemyPixels); }
+        try { ownPoint = FindOpaqueScreenPoint(foreground, p => OpaqueAt(foreground,ownPixels,p)); }
+        finally { Object.Destroy(ownPixels); }
 
         Assert.IsTrue(ui.BeginBoardPointer(ownPoint));
         Assert.AreSame(own,typeof(LocalGameUI).GetField("pressedUnit",System.Reflection.BindingFlags.Instance|
             System.Reflection.BindingFlags.NonPublic).GetValue(ui),"The visible foreground pixel must select the local unit.");
-        yield return new WaitForSecondsRealtime(PointerGesture.HoldDuration+.15f);
+        ui.EndBoardPointer(ownPoint); yield return null;
         Assert.IsTrue(ui.CanvasRoot.GetComponentsInChildren<Text>().Any(t => t.text==own.Definition.DisplayName.ToUpperInvariant()),
-            "The foreground hold must show the unit's current display name, not its stable ID.");
+            "The foreground tap must show the unit's current display name, not its stable ID.");
         Assert.IsFalse(ui.CanvasRoot.GetComponentsInChildren<Text>().Any(t => t.text==GameText.Resolve("Habilidades del rival")));
         ui.EndBoardPointer(ownPoint); ui.CloseModal(); yield return null;
 
+        // Keep the visible historical marker separate from the local figure.
+        Assert.IsTrue(ui.Match.Place(own.Definition.Id,Cell(new Vector2Int(0,8))));
+        yield return ReadyForInput();
+        var historicalPosition=echo.SnapshotPosition;
+        var free = ui.Match.Config.RedDeployment.First(cell =>
+            Vector2Int.Distance(cell, own.Deployment) > 2 &&
+            !ui.Match.Bot.Owned.Values.Any(o => o.Location == UnitLocation.Field && o.Deployment == cell));
+        Assert.IsTrue(ui.Match.Bot.TrySetLocation(ui.Match.Bot.Monster.Definition.Id, UnitLocation.Field, free, out _));
+        yield return null;
+        yield return null;
+        var enemyPoint = (Vector2)ui.GameCamera.WorldToScreenPoint(echo.FootPosition);
+        Assert.AreEqual(historicalPosition, echo.SnapshotPosition,"Preparation never exposes the opponent's new move.");
+        Assert.AreNotEqual(free,echo.SnapshotPosition);
+        Assert.IsTrue(ui.BeginBoardPointer(enemyPoint));ui.EndBoardPointer(enemyPoint);yield return null;
+        Assert.IsFalse(ui.CanvasRoot.GetComponentsInChildren<RectTransform>().Any(t => t.name == "Inspection shade"));
         Assert.IsTrue(ui.BeginBoardPointer(enemyPoint));
         yield return new WaitForSecondsRealtime(PointerGesture.HoldDuration+.15f);
-        Assert.IsTrue(ui.CanvasRoot.GetComponentsInChildren<Text>().Any(t =>
-            t.text==ui.Match.InspectOpponent(echo.UnitId).Definition.DisplayName.ToUpperInvariant()));
-        Assert.IsTrue(ui.CanvasRoot.GetComponentsInChildren<Text>().Any(t => t.text==GameText.Resolve("Habilidades del rival")),
-            "An exposed part of the rival must still show its upgrades.");
-        ui.EndBoardPointer(enemyPoint); ui.CloseModal();
+        Assert.IsFalse(ui.CanvasRoot.GetComponentsInChildren<RectTransform>().Any(t => t.name == "Inspection shade"));
+        ui.EndBoardPointer(enemyPoint);
     }
 
     Vector2 FindOpaqueScreenPoint(SpriteRenderer renderer,System.Func<Vector2,bool> accept)
     {
-        Vector2 min=ui.GameCamera.WorldToScreenPoint(renderer.bounds.min);
-        Vector2 max=ui.GameCamera.WorldToScreenPoint(renderer.bounds.max);
+        var bounds=renderer.bounds;
+        var points=new[]{new Vector3(bounds.min.x,bounds.min.y),new Vector3(bounds.min.x,bounds.max.y),
+            new Vector3(bounds.max.x,bounds.min.y),new Vector3(bounds.max.x,bounds.max.y)}
+            .Select(p=>(Vector2)ui.GameCamera.WorldToScreenPoint(p)).ToArray();
+        Vector2 min=new Vector2(points.Min(p=>p.x),points.Min(p=>p.y));
+        Vector2 max=new Vector2(points.Max(p=>p.x),points.Max(p=>p.y));
         Vector2 center=(min+max)*.5f, best=Vector2.zero;
         float distance=float.PositiveInfinity;
         for(int y=Mathf.CeilToInt(min.y);y<max.y;y+=2)
@@ -206,8 +231,7 @@ public sealed class PlacementExchangePlayTests
 
     bool OpaqueAt(SpriteRenderer renderer,Texture2D texture,Vector2 screen)
     {
-        float depth=ui.GameCamera.WorldToScreenPoint(renderer.transform.position).z;
-        Vector2 local=renderer.transform.InverseTransformPoint(ui.GameCamera.ScreenToWorldPoint(new Vector3(screen.x,screen.y,depth)));
+        Vector2 local=renderer.transform.InverseTransformPoint(BoardVisualProjection.ScreenToWorldPlane(ui.GameCamera,screen));
         if(renderer.flipX)local.x=-local.x; if(renderer.flipY)local.y=-local.y;
         var sprite=renderer.sprite;
         Vector2 pixel=local*sprite.pixelsPerUnit+sprite.pivot;
@@ -235,7 +259,11 @@ public sealed class PlacementExchangePlayTests
         Assert.IsTrue(ui.IsPlacementExchanging);
         var pieces=MotionPieces(); Assert.AreEqual(2,pieces.Length);
         var start=pieces.ToDictionary(p => p.name,p => p.anchoredPosition);
-        yield return new WaitForSecondsRealtime(.14f);
+        // Observe rendered frames, not a wall-clock sleep that can skip the whole
+        // animation when a scene rebuild takes longer than the requested delay.
+        float deadline=Time.realtimeSinceStartup+3;
+        while(ui.IsPlacementExchanging && MotionPieces().All(p=>Vector2.Distance(start[p.name],p.anchoredPosition)<=3)
+            && Time.realtimeSinceStartup<deadline)yield return null;
         Assert.IsTrue(ui.IsPlacementExchanging,"The swap should have an observable intermediate position.");
         foreach(var piece in MotionPieces())
         {

@@ -17,11 +17,22 @@ MonoBehaviour:
     Trigger: 0
     EveryAttacks: 0
     Id: drayven-mar-obediente
-    Name: Mar obediente
-    Description: "Marea del norte: da\xF1o m\xE1gico {damage}."
+    Name: "Bombas Detonantes"
+    NameEs: "Bombas Detonantes"
+    AutoNameEs: "Bombas Detonantes"
+    NameEn: "Bursting Bombs"
+    AutoNameEn: "Bursting Bombs"
+    Description: "Las bombas explotan en {explosionWidth}×{explosionWidth}: {explosionDamage} de daño y la ralentización del súper."
     Parameters:
-    - Key: damage
-      Value: 15
+    - Key: explosionDamage
+      Value: 3
+    - Key: explosionWidth
+      Value: 3
+    Area:
+      Shape: 1
+      SquareSize: 3
+      DiamondRadius: 0
+      IncludeCenter: 1
     Cost: 3
     HealthBonus: 0
     DamageBonus: 0

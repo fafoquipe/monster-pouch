@@ -34,8 +34,7 @@ namespace MonsterPouch.Local
 
         bool SpriteContainsScreenPoint(SpriteRenderer renderer,Vector2 screen)
         {
-            float depth=GameCamera.WorldToScreenPoint(renderer.transform.position).z;
-            Vector3 world=GameCamera.ScreenToWorldPoint(new Vector3(screen.x,screen.y,depth));
+            Vector3 world=BoardVisualProjection.ScreenToWorldPlane(GameCamera,screen,renderer.transform.position.z);
             Vector2 point=renderer.transform.InverseTransformPoint(world);
             if(renderer.flipX)point.x=-point.x;
             if(renderer.flipY)point.y=-point.y;

@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using MonsterPouch.Gameplay.Board;
 using MonsterPouch.Local;
+using MonsterPouch.Gameplay.Presentation;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -48,7 +49,7 @@ public sealed class RoyalStylePlayTests
         ui.OpenDecks();yield return new WaitForSecondsRealtime(.35f);
         var lobbyDeck=Background().sprite;Assert.IsNotNull(lobbyDeck);
         ui.ShowMapSkins();yield return null;
-        var choose=ui.CanvasRoot.GetComponentsInChildren<Button>().Single(b=>b.name=="use-style-CampoReal");
+        var choose=MapGalleryTestAccess.Inspect(ui,TableStyle.CampoReal);
         long royalThreshold=MonsterPouch.Gameplay.Profiles.GuestTrophyLadder.CreatePolicy().Stages
             .Single(stage=>stage.BoardId=="royal").MinimumTrophies;
         Assert.That(ui.AccountTrophies,Is.GreaterThanOrEqualTo(royalThreshold),"The isolated Royal fixture must earn access under the current policy.");
@@ -56,11 +57,11 @@ public sealed class RoyalStylePlayTests
         Assert.IsTrue(choose.interactable,"Royal's real gallery button must be enabled before the click.");
         choose.onClick.Invoke();yield return new WaitForSecondsRealtime(MapIrisTransition.Duration+.1f);
         Assert.AreEqual(TableStyle.CampoReal,CardTableTheme.Current);Assert.AreEqual("royal",PlayerPrefs.GetString(CardTableTheme.PreferenceKey));
-        Assert.AreSame(lobbyDeck,Background().sprite,"Selecting the match map must preserve the local deck background.");
+        Assert.AreSame(LobbyArtwork.Find("royal").Background,Background().sprite,"The confirmed map also supplies the lobby environment.");
         yield return Shot("campo-real-estilos");
         ui.CloseModal();yield return Shot("campo-real-brief");
         ui.OpenHome();yield return new WaitForSecondsRealtime(.35f);
-        Assert.AreSame(lobbyHome,Background().sprite);yield return Shot("campo-real-inicio");
+        Assert.AreSame(LobbyArtwork.Find("royal").Background,Background().sprite);yield return Shot("campo-real-inicio");
         Assert.IsTrue(ui.Match.StartMatch("bugaloo",new[]{"stein"},1905));ui.RenderPage();yield return new WaitForSecondsRealtime(.4f);
         var scenery=Object.FindFirstObjectByType<NationArenaScenery>();Assert.IsTrue(scenery.IsVisible);
         Assert.AreEqual("royal",scenery.Artwork.NationId);Assert.IsTrue(scenery.UsesContinuousArtwork);
@@ -102,9 +103,9 @@ public sealed class RoyalStylePlayTests
         Assert.AreEqual(TableStyle.CampoReal,CardTableTheme.Current);
         Assert.IsTrue(Object.FindFirstObjectByType<NationArenaScenery>().IsVisible);
         Assert.AreEqual("royal",Object.FindFirstObjectByType<NationArenaScenery>().Artwork.NationId);
-        Assert.AreEqual(TableStyle.GrandCasaHotel,CardTableTheme.Lobby);
+        Assert.AreEqual(TableStyle.CampoReal,CardTableTheme.Lobby);
         ui.OpenHome();yield return new WaitForSecondsRealtime(.35f);
-        Assert.AreSame(lobbyHome,Background().sprite);
+        Assert.AreSame(LobbyArtwork.Find("royal").Background,Background().sprite);
     }
     Image Background()=>ui.CanvasRoot.GetComponentsInChildren<Image>().Single(i=>i.name=="Square scenery"||i.name=="Painted lobby artwork");
     static IEnumerator Shot(string name)

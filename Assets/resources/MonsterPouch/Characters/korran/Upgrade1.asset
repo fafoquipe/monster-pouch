@@ -17,14 +17,17 @@ MonoBehaviour:
     Trigger: 0
     EveryAttacks: 0
     Id: korran-raiz-de-piedra
-    Name: "Ra\xEDz de piedra"
-    Description: "Basti\xF3n da escudo {allyShield}, {duration} s, a los otros aliados
-      adyacentes."
+    Name: "Golpe Devastador"
+    NameEs: "Golpe Devastador"
+    AutoNameEs: "Golpe Devastador"
+    NameEn: "Crushing Blow"
+    AutoNameEn: "Crushing Blow"
+    Description: "Daño del súper: +{extraDamage}. Aturdimiento: +{extraStunDuration} s."
     Parameters:
-    - Key: allyShield
-      Value: 8
-    - Key: duration
-      Value: 5
+    - Key: extraDamage
+      Value: 10
+    - Key: extraStunDuration
+      Value: 0.5
     Cost: 3
     HealthBonus: 0
     DamageBonus: 0

@@ -31,32 +31,21 @@ public sealed class ClashPolishPlayTests
         CollectionAssert.AreEqual(frames,images.Select(i=>i.sprite).ToArray());
         CollectionAssert.AreEqual(positions,images.Select(i=>i.transform.localPosition).ToArray());
     }
-    [UnityTest]public IEnumerator FirstRoundDefaultEnemyIsStaticAndCurrentBotFormationIsPrivate()
+    [UnityTest]public IEnumerator FirstRoundBotContactStaysPrivateUntilCombat()
     {
-        ui.Match.StartMatch("anuik",new[]{"stein"},905);
-        yield return new WaitForSecondsRealtime(.3f);
-        var snapshot=ui.Match.InitialOpponent;
-        var echoes=Object.FindObjectsByType<OpponentEchoView>(FindObjectsSortMode.None);
-        Assert.AreEqual(1,echoes.Length);
-        var view=echoes[0];var position=view.FootPosition;
-        var sprite=view.Renderer.sprite;var scale=view.Renderer.transform.localScale;
-        var inspection=ui.CanvasRoot.GetComponentsInChildren<RectTransform>().Single(t=>t.name=="echo-"+snapshot.UnitId);
-        var hitPosition=inspection.anchoredPosition;
-        Assert.AreEqual(snapshot.UnitId,view.UnitId);
-        Assert.AreEqual(snapshot.Position,view.SnapshotPosition);
-        Assert.AreEqual(ui.Match.Mapper.GetWorldPosition(ui.Match.Board.GetCell(snapshot.Position.x,snapshot.Position.y)),position);
-        Assert.IsFalse(view.IsHologram,"The first round reveals the hero's solid default pose.");
-        Assert.IsNotNull(sprite);Assert.IsTrue(view.Renderer.enabled);Assert.AreEqual(1,view.Renderer.color.a);
-        Assert.IsTrue(ui.Match.Actors.Values.All(a=>a.Side==BoardSide.Blue));
-        Assert.IsTrue(ui.Match.Bot.TrySetLocation(ui.Match.Bot.Monster.Definition.Id,MonsterPouch.Gameplay.Match.UnitLocation.Field,new Vector2Int(5,0),out _));
-        Assert.AreNotEqual(snapshot.Position,ui.Match.Bot.Monster.Deployment,"The fixture must actually move the hidden bot.");
+        ui.Match.StartMatch("anuik",new[]{"stein"},905);yield return null;yield return null;
+        var initial=ui.Match.InitialOpponent;Assert.NotNull(initial);
+        Assert.AreEqual(initial.Position,Object.FindObjectsByType<OpponentEchoView>(FindObjectsSortMode.None).Single().SnapshotPosition);
+        var rival=ui.Match.Bot.Monster;
+        var free=ui.Match.Config.RedDeployment.First(p=>!ui.Match.Bot.Owned.Values.Any(o=>o.Location==MonsterPouch.Gameplay.Match.UnitLocation.Field&&o.Deployment==p));
+        Assert.IsTrue(ui.Match.Bot.TrySetLocation(rival.Definition.Id,MonsterPouch.Gameplay.Match.UnitLocation.Field,free,out _));
         ui.RenderPage();yield return null;
-        var same=Object.FindObjectsByType<OpponentEchoView>(FindObjectsSortMode.None).Single();
-        Assert.AreEqual(position,same.FootPosition);Assert.AreSame(sprite,same.Renderer.sprite);
-        Assert.AreEqual(scale,same.Renderer.transform.localScale);Assert.IsFalse(same.IsHologram);
-        Assert.AreEqual(hitPosition,ui.CanvasRoot.GetComponentsInChildren<RectTransform>().Single(t=>t.name=="echo-"+snapshot.UnitId).anchoredPosition,
-            "The long-press target must remain on the revealed pose, not the bot's private cell.");
-        Assert.IsFalse(ui.CanvasRoot.GetComponentsInChildren<Text>().Any(t=>t.text=="PREPARACIÓN"||t.text=="PREPARATION"));
+        Assert.AreEqual(initial.Position,Object.FindObjectsByType<OpponentEchoView>(FindObjectsSortMode.None).Single().SnapshotPosition);
+        ui.Match.Ready();yield return new WaitForSecondsRealtime(1.2f);
+        var live=ui.Match.Actors[rival];
+        var view=Object.FindObjectsByType<OpponentEchoView>(FindObjectsSortMode.None).Single(v=>v.Figure.GetComponent<MonsterPouch.Gameplay.Units.BattleUnit>()==live);
+        Assert.AreEqual(free,view.SnapshotPosition);Assert.IsFalse(view.Figure.Renderer.forceRenderingOff);
+        Assert.AreEqual("731248",ColorUtility.ToHtmlStringRGB(view.Renderer.color));
     }
     [UnityTest]public IEnumerator HealthAndEnergyAreLegibleSeparateGauges()
     {

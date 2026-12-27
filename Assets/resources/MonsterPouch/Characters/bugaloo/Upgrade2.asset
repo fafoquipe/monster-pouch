@@ -17,11 +17,31 @@ MonoBehaviour:
     Trigger: 0
     EveryAttacks: 0
     Id: bugaloo-revenge
-    Name: Luna Vengativa
-    Description: "Refleja el 150% del da\xF1o recibido durante su s\xFAper."
+    Name: "Absorci\xF3n Lunar"
+    NameEs: "Absorci\xF3n Lunar"
+    NameEn: Lunar Absorption
+    AutoNameEs: "Absorci\xF3n Lunar"
+    AutoNameEn: Lunar Absorption
+    Description: "ABSORCI\xD3N: absorbe {absorbPercent} % del da\xF1o recibido por
+      aliados del \xE1rea y lo refleja durante SUPER."
     Parameters:
-    - Key: reflectPercent
-      Value: 150
+    - Key: absorbPercent
+      Value: 30
+    - Key: radius
+      Value: 1
+    Area:
+      Shape: 1
+      SquareSize: 5
+      DiamondRadius: 0
+      IncludeCenter: 1
+      UpWidth: 1
+      UpDepth: 0
+      RightWidth: 1
+      RightDepth: 0
+      DownWidth: 1
+      DownDepth: 0
+      LeftWidth: 1
+      LeftDepth: 0
     Cost: 4
     HealthBonus: 0
     DamageBonus: 0
@@ -31,6 +51,7 @@ MonoBehaviour:
     HealOnHit: 0
     BonusEveryHits: 0
     BonusDamage: 0
+  ProjectileVisuals: []
   Icon: {fileID: 0}
   Effect: {fileID: 0}
   Sound: {fileID: 0}

@@ -17,9 +17,12 @@ MonoBehaviour:
     Trigger: 1
     EveryAttacks: 0
     Id: popow-dash
-    Name: Embestida Imparable
-    Description: "Atraviesa al enemigo m\xE1s lejano y termina detr\xE1s. Aturde
-      1 s a quienes cruza."
+    Name: Embestida Aturdidora
+    NameEs: Embestida Aturdidora
+    AutoNameEs: Embestida Aturdidora
+    NameEn: Stunning Charge
+    AutoNameEn: Stunning Charge
+    Description: Atraviesa al enemigo más lejano y termina detrás. Aturde 1 s a quienes cruza.
     Parameters:
     - Key: duration
       Value: 2.5
@@ -33,6 +36,10 @@ MonoBehaviour:
       Value: 0.5
     - Key: recoveryDuration
       Value: 0.5
+    - Key: damage
+      Value: 3
+    - Key: energyPerEnemy
+      Value: 1
     Cost: 0
     HealthBonus: 0
     DamageBonus: 0

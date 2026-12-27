@@ -78,6 +78,79 @@ public sealed class AutomaticDuelScreenPlayTests
         AssertNoNetwork();
     }
 
+    [UnityTest] public IEnumerator DuelTransferShowsOneMessageAndReturnsToMenu()
+    {
+        yield return Resize(378,840);
+        byte[] previous=null;
+        float deadline=Time.realtimeSinceStartup+25;
+        while((LoadingArtworkScreen.IsBlocking||ui.MapTransitionActive)&&Time.realtimeSinceStartup<deadline)
+        {view.RepaintForCapture();yield return null;}
+        Assert.IsFalse(ui.MapTransitionActive);
+        Assert.IsFalse(LoadingArtworkScreen.IsBlocking);
+        foreach (bool spanishUi in new[]{true,false})
+        {
+            GameText.SetLanguage(spanishUi);
+            var code=spanishUi?"canonical_migration_required":"canonical_profile_migration_required";
+            PresentDuelFailure(code);
+            yield return null; yield return null;
+            Canvas.ForceUpdateCanvases();
+            var panel=ui.CanvasRoot.GetComponentsInChildren<RectTransform>().Single(r=>r.name=="Automatic duel");
+            var button=panel.GetComponentsInChildren<Button>().Single(b=>b.GetComponentsInChildren<Text>().Any(t=>t.text==GameText.Back));
+            AssertInsideScreen(button.GetComponent<RectTransform>());
+            var folder=Environment.GetEnvironmentVariable("MONSTER_POUCH_LOBBY_CAPTURES");
+            if(!string.IsNullOrEmpty(folder))
+            {
+                Directory.CreateDirectory(folder);
+                Assert.IsFalse(MatchEntryLoadingScreen.IsBlocking);
+                Assert.IsTrue(button.interactable);
+                for(int i=0;i<4;i++){view.RepaintForCapture(); yield return null;}
+                var path=Path.Combine(folder,spanishUi?"duel-es.png":"duel-en.png");
+                Assert.IsFalse(File.Exists(path),"Capture directory must be fresh");
+                ScreenCapture.CaptureScreenshot(path);
+                for(int i=0;i<60;i++)
+                {
+                    view.RepaintForCapture();yield return null;
+                    if(i>2&&File.Exists(path)&&new FileInfo(path).Length>64)break;
+                }
+                var bytes=File.ReadAllBytes(path);
+                Assert.IsTrue(previous==null||!previous.SequenceEqual(bytes),"Captured two identical languages.");
+                previous=bytes;
+                Assert.IsTrue(panel.gameObject.activeInHierarchy);
+                Assert.IsTrue(button.GetComponentsInChildren<Text>().Any(t=>t.text==GameText.Back));
+            }
+            button.onClick.Invoke(); yield return null;
+            Assert.IsFalse(ui.CanvasRoot.GetComponentsInChildren<RectTransform>().Any(r=>r.name=="Automatic duel"));
+            Assert.AreEqual(AutomaticDuelState.Idle,online.DuelState);
+            Assert.IsFalse(online.DuelPending);
+            AssertNoNetwork();
+        }
+    }
+    [UnityTest] public IEnumerator DuelConnectionFailureKeepsRetryWithoutDuplicateNotices()
+    {
+        yield return Resize(320,568);
+        PresentDuelFailure("connection-unavailable");
+        yield return null;
+        Assert.IsTrue(ui.CanvasRoot.GetComponentsInChildren<Text>().Any(t=>t.text=="REINTENTAR"));
+        AssertNoNetwork();
+        typeof(OnlineRoom).GetMethod("CancelCanonicalDuel").Invoke(online,null);
+        yield return null;
+        typeof(OnlineRoom).GetMethod("SetErrorStatus",Hidden).Invoke(online,new object[]{"separate error",false});
+        Assert.IsTrue(ui.CanvasRoot.GetComponentsInChildren<Text>().Any(t=>t.text=="separate error"));
+    }
+    void PresentDuelFailure(string code)
+    {
+        typeof(OnlineRoom).GetProperty("AutomaticDuel").SetValue(online,true);
+        typeof(OnlineRoom).GetProperty("CanonicalDuelSelected").SetValue(online,true);
+        typeof(OnlineRoom).GetProperty("DuelState").SetValue(online,AutomaticDuelState.Failed);
+        typeof(OnlineRoom).GetProperty("DuelPending").SetValue(online,false);
+        typeof(OnlineRoom).GetProperty("DuelFailureCode").SetValue(online,code);
+        typeof(LocalGameUI).GetMethod("ShowAutomaticDuelSearch",Hidden).Invoke(ui,null);
+        string text=OnlineRoom.CanonicalFailureText(code);
+        typeof(OnlineRoom).GetMethod("SetErrorStatus",Hidden).Invoke(online,new object[]{text,false});
+        var messages=ui.CanvasRoot.GetComponentsInChildren<Text>().Where(t=>t.text==text).ToArray();
+        Assert.AreEqual(1,messages.Length,"The same failure cannot also be in the transient overlay.");
+        Assert.IsFalse(ui.CanvasRoot.GetComponentsInChildren<RectTransform>().Any(r=>r.name=="Transient error notice"));
+    }
     IEnumerator VerifySearchAndCancel(int width,int height)
     {
         yield return Resize(width,height);ShowSearchFixture();

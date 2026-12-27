@@ -18,6 +18,16 @@ namespace MonsterPouch.Gameplay.Profiles
         public static IReadOnlyList<string> LegacyWhelps { get; } =
             new ReadOnlyCollection<string>(new[] { "atori", "blotan", "bugui", "flo", "gochan", "trimol", "atong" });
 
+        public const string QuickReceiptId="starter:v3-naturalis";
+        public static IReadOnlyList<string> QuickMonsters { get; } = Array.AsReadOnly(new[]{"cael"});
+        public static IReadOnlyList<string> QuickWhelps { get; } = Array.AsReadOnly(new[]{"arboreo","guarda-veterano"});
+        public static bool TryBuildQuick(string id,MatchConfig catalogue,out SavedDeck deck)
+        {
+            deck=null;
+            if(!QuickMonsters.Contains(id)||catalogue?.Get(id)?.IsMonster!=true||catalogue.SelectionLimit<QuickWhelps.Count||
+                QuickWhelps.Any(piece=>catalogue.Get(piece)==null||catalogue.Get(piece).IsMonster))return false;
+            deck=new SavedDeck{Monster=id,Whelps=QuickWhelps.ToArray()};return true;
+        }
         public static bool IsChoice(string id) => Monsters.Contains(id, StringComparer.Ordinal);
 
         public static bool TryBuild(string monsterId, MatchConfig catalogue, out SavedDeck deck)
@@ -25,6 +35,7 @@ namespace MonsterPouch.Gameplay.Profiles
 
         public static bool IsApprovedComposition(string receiptId,string monsterId,IEnumerable<string> whelps)
         {
+            if(receiptId==QuickReceiptId)return QuickMonsters.Contains(monsterId)&&whelps!=null&&whelps.SequenceEqual(QuickWhelps,StringComparer.Ordinal);
             var expected=receiptId==CurrentReceiptId?Whelps:receiptId==LegacyReceiptId?LegacyWhelps:null;
             return expected!=null&&IsChoice(monsterId)&&whelps!=null&&whelps.SequenceEqual(expected,StringComparer.Ordinal);
         }
@@ -35,7 +46,9 @@ namespace MonsterPouch.Gameplay.Profiles
         public static bool TryBuildReceipt(StarterSelection selection,MatchConfig catalogue,out SavedDeck deck)
         {
             deck=null;
-            return IsValidSelection(selection)&&TryBuildComposition(selection.Deck.Monster,selection.Deck.Whelps,catalogue,out deck);
+            if(!IsValidSelection(selection))return false;
+            return selection.ReceiptId==QuickReceiptId?TryBuildQuick(selection.Deck.Monster,catalogue,out deck):
+                TryBuildComposition(selection.Deck.Monster,selection.Deck.Whelps,catalogue,out deck);
         }
         static bool TryBuildComposition(string monsterId,IReadOnlyCollection<string> whelps,MatchConfig catalogue,out SavedDeck deck)
         {

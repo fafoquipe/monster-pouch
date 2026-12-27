@@ -8,13 +8,6 @@ using UnityEngine;
 
 namespace MonsterPouch.Gameplay.Match
 {
-    [Serializable] public sealed class PreparationCommand
-    {
-        public string kind, unit;
-        public int slot, index, x, y;
-        public bool bench, sourceBench;
-    }
-
     public sealed partial class MatchController
     {
         public bool IsOnline { get; private set; }
@@ -28,12 +21,15 @@ namespace MonsterPouch.Gameplay.Match
         public bool OpponentReady { get; private set; }
         public bool PreparationLocked { get; private set; }
         float readyCountdown;
-        public bool ToggleReady()=>SetReady(!OnlineReady);
-        public bool SetReady(bool value)
+        public bool ToggleReady()=>SetReady(!OnlineReady, true);
+        public bool SetReady(bool value, bool playSound = false)
         {
-            if(IsTraining||Phase!=MatchPhase.Preparation||Paused||PreparationLocked||(!value&&Remaining<=0))return false;
+            if(AuthorityControlled&&(AuthorityFrozen||!AuthorityPreparationOpen||authorityCommandPending||PreparationCountdownRemaining<=0))return false;
+            if(RoundIntroductionPending||OnlineAdmissionPrepared||IsTraining||Phase!=MatchPhase.Preparation||Paused||(PreparationLocked&&!(AuthorityControlled&&OnlineReady&&!value))||(!value&&PreparationCountdownRemaining<=0))return false;
             if(OnlineReady==value)return true;
             OnlineReady=value;readyCountdown=value?1.2f:0;Notice=value?(IsOnline?"Esperando al rival…":""):"";
+            if(AuthorityControlled)PreparationLocked=true;
+            if (playSound) Sound?.Invoke(value ? "UI_listo" : "UI_listo_cancelar");
             Changed?.Invoke();if(IsOnline)OnlineReadyRequested?.Invoke();return true;
         }
         public void LockPreparation(bool locked){PreparationLocked=locked;Changed?.Invoke();}
@@ -56,7 +52,7 @@ namespace MonsterPouch.Gameplay.Match
             string rivalMonster, string[] rivalWhelps, int matchSeed, string localMap="classic", string rivalMap="classic",
             AbilityAccessSnapshot localAccess=null, AbilityAccessSnapshot rivalAccess=null)
         {
-            if(IsOnline||Config==null||matchSeed==0||!ValidOnlineMap(localMap)||!ValidOnlineMap(rivalMap))return Reject("No se puede iniciar esta partida.");
+            if(IsOnline||onlinePrepared||Config==null||matchSeed==0||!ValidOnlineMap(localMap)||!ValidOnlineMap(rivalMap))return Reject("No se puede iniciar esta partida.");
             PouchState own,rival;
             try
             {
@@ -77,7 +73,8 @@ namespace MonsterPouch.Gameplay.Match
 
         void ResetOnlinePreparation()
         {
-            onlineCommands.Clear();OnlineReady=OpponentReady=remoteRevealed=PreparationLocked=false;readyCountdown=0;
+            ResetOnlineClock();
+            onlineCommands.Clear();OnlineReady=OpponentReady=remoteRevealed=PreparationLocked=false;readyCountdown=0;ResetPreparationShadows();
         }
         public void SetOpponentReady(bool value=true){if(IsOnline&&Phase==MatchPhase.Preparation){OpponentReady=value;Changed?.Invoke();}}
 
@@ -98,50 +95,29 @@ namespace MonsterPouch.Gameplay.Match
             remoteRevealed=true;return true;
         }
 
-        bool ApplyOpponentDecision(PouchState candidate,PreparationCommand c)
-        {
-            if(c==null||c.unit?.Length>64)return false;
-            long token=c.slot>=0&&c.slot<candidate.Offers.Count?candidate.Offers[c.slot]?.Token??0:0;
-            var position=new Vector2Int(c.x,c.y);
-            switch(c.kind)
-            {
-                case "buy":return candidate.TryBuy(c.slot,token,out _);
-                case "buy-place":
-                    if(!c.bench&&(Board.GetCell(c.x,c.y)==null||Board.GetCell(c.x,c.y).IsBlocked))return false;
-                    return candidate.TryBuyAndPlace(c.slot,token,c.bench?UnitLocation.Bench:UnitLocation.Field,position,out _);
-                case "reroll":return candidate.TryReroll(candidate.OfferVersion,out _);
-                case "upgrade":return c.index<0?candidate.TryUpgradeMonster(out _):candidate.TryUpgradeMonster(c.index,out _);
-                case "choose":return candidate.TrySelectTrick(c.unit,c.index,out _);
-                case "trick":return candidate.TryBuyTrick(c.unit,c.index,c.slot,token,out _);
-                case "place":
-                    var cell=Board.GetCell(c.x,c.y);
-                    var own=candidate.FindOwned(c.unit,c.sourceBench);
-                    if(cell==null||cell.IsBlocked||own==null)return false;
-                    var primary=candidate.FindOwned(c.unit,false);
-                    if(c.sourceBench&&primary!=own&&primary?.Location==UnitLocation.Field)
-                        return Config.IsDeploymentLegal(candidate.Side,position)&&candidate.TrySetLocation(own,UnitLocation.Field,position,out _);
-                    var other=candidate.Owned.Values.FirstOrDefault(u=>u!=own&&u.Location==UnitLocation.Field&&u.Deployment==position);
-                    if(other!=null)return own.Location==UnitLocation.Field&&candidate.TryExchange(c.unit,other.Definition.Id,out _,out _);
-                    return candidate.TrySetLocation(own,UnitLocation.Field,position,out _);
-                case "store":return candidate.TrySetLocation(candidate.FindOwned(c.unit,c.sourceBench),c.bench?UnitLocation.Bench:UnitLocation.Brief,Vector2Int.zero,out _);
-                case "sell":return candidate.TrySell(candidate.FindOwned(c.unit,c.sourceBench),out _);
-                default:return false;
-            }
-        }
+        bool ApplyOpponentDecision(PouchState candidate,PreparationCommand c) =>
+            PreparationCommandRules.Apply(candidate,c,Board,Config);
+
         public bool StartOnlineCombat(int round)
         {
             if(!IsOnline||round!=Round||!OnlineReady||!OpponentReady||!remoteRevealed||Phase!=MatchPhase.Preparation)return false;
             BeginCombat();return true;
         }
-        public bool NextOnlineRound(int previousRound)
+        // The host sends a canonical side from the mutually verified score. An empty choice
+        // means that neither side has reached two wins. The guest validates before advancing.
+        public string NextMusicSeat => NextDecisiveMusicSide?.ToString() ?? "";
+        public bool NextOnlineRound(int previousRound) => NextOnlineRound(previousRound, NextMusicSeat);
+        public bool NextOnlineRound(int previousRound, string musicSeat)
         {
-            if(!IsOnline||Round!=previousRound||Phase!=MatchPhase.RoundResult)return false;
+            if(!IsOnline||roundTransitionPending||Round!=previousRound||Phase!=MatchPhase.RoundResult||musicSeat!=NextMusicSeat)return false;
+            DecisiveMusicSide = NextDecisiveMusicSide;
             BeginRound();return true;
         }
         public string OnlineDigest()
         {
             var b=new StringBuilder();b.Append(EronyaMechanics.Version).Append('|').Append(EronyaAbilityParameters.Signature).Append('|');b.Append(Round).Append('|').Append((int)Phase).Append('|').Append(LastRoundWinner?.ToString()??"draw");
             b.Append('|').Append(HostMap).Append('|').Append(GuestMap).Append('|').Append(RoundMap);
+            b.Append('|').Append(DecisiveMusicSide?.ToString() ?? "none");
             // Canonical side order: both clients must confirm the same BO5 score.
             b.Append('|').Append(LocalSide==BoardSide.Blue?PlayerWins:BotWins)
                 .Append(':').Append(LocalSide==BoardSide.Blue?BotWins:PlayerWins);
@@ -155,7 +131,14 @@ namespace MonsterPouch.Gameplay.Match
                         .Append(':').Append(u.BankRefunded).Append(':').Append(u.BankReservedCost)
                         .Append(':').Append((int)u.Location).Append(':').Append(u.Deployment.x).Append(',').Append(u.Deployment.y)
                         .Append(':').Append(u.PersistentDamageBonus).Append(':').Append(u.PersistentHealthBonus).Append(':').Append(u.MarkedPositionRound).Append(':').Append(u.UpgradePurchasedRound);
+                    if(u.Definition.Id=="arboreo")b.Append(":brol-prev:").Append(u.PreviousDeploymentRound).Append(':').Append(u.PreviousDeployment.x).Append(',').Append(u.PreviousDeployment.y);
                     foreach(bool trick in u.Tricks)b.Append(trick?'1':'0');
+                    if (u.Definition.IsMonster && u.Definition.UsesDocumentedRules)
+                    {
+                        b.Append(':').Append(u.PreviousHeroTrick).Append(':').Append(u.ReplacementMoves);
+                        for (int i=0; i<3; i++) if (u.Definition.Tricks[i]!=null) b.Append(':').Append(u.TrickPrice(i));
+                        b.Append(':').Append(u.ActiveTrickHealthBonus).Append(':').Append(u.ActiveTrickDamageBonus);
+                    }
                 }
             }
             foreach(var actor in actors.Values.Where(a=>Phase!=MatchPhase.Preparation).OrderBy(a=>a.UnitId,StringComparer.Ordinal))

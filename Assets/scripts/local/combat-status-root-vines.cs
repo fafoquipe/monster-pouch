@@ -38,7 +38,7 @@ namespace MonsterPouch.Local
             foreach (var pair in match.Actors)
             {
                 var actor = pair.Value;
-                if (actor == null) continue;
+                if (actor == null || actor.IsUnderground) continue;
                 var frame = simulation.CaptureStatusFrame(actor);
                 if (!frame.IsActive) continue;
                 CombatStatusSnapshot rootState = default; bool hasRoot = false;
@@ -67,7 +67,7 @@ namespace MonsterPouch.Local
                 { vines.Hide(); continue; }
                 var timing = StatusVisualTiming.FromSnapshot(rootState);
                 vines.Present(true,binding.ResetVersion,timing.HasClock ? timing.AgeSeconds : .24f,
-                    anchors.OccupiedCellWorldBounds.center+new Vector3(layout.AnchorOffsetX,layout.AnchorOffsetY,0),
+                    anchors.GroundWorldPosition+new Vector3(layout.AnchorOffsetX,layout.AnchorOffsetY,0),
                     new Vector2(layout.WorldWidth,layout.WorldHeight),
                     new Vector2(RootVinesLayout.NormalizedVisibleWidth,RootVinesLayout.NormalizedVisibleHeight),
                     anchors.BodySortingLayerId,anchors.BodySortingOrder);

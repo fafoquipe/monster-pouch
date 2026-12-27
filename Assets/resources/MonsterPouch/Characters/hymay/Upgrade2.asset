@@ -13,15 +13,21 @@ MonoBehaviour:
   m_Name: Upgrade2
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: hymay-weakness
+    EffectId: hymal-withering-pull
     Trigger: 0
     EveryAttacks: 0
     Id: hymay-weakness
-    Name: Presa Vulnerable
-    Description: "El enemigo atra\xEDdo recibe 25% m\xE1s de da\xF1o."
+    Name: Tirón debilitante
+    NameEs: Tirón debilitante
+    AutoNameEs: Tirón debilitante
+    NameEn: Weakening Pull
+    AutoNameEn: Weakening Pull
+    Description: El súper reduce el daño infligido por el enemigo en {reduction}% durante {duration} s.
     Parameters:
-    - Key: bonusPercent
-      Value: 100
+    - Key: reduction
+      Value: 50
+    - Key: duration
+      Value: 3
     Cost: 4
     HealthBonus: 0
     DamageBonus: 0

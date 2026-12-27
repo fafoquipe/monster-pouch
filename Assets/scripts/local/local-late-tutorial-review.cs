@@ -9,7 +9,7 @@ namespace MonsterPouch.Local
     public sealed partial class LocalGameUI
     {
         string bo5ReviewSession,bo5ReviewCompletedSession;
-        bool CanOpenLateTutorialReview=>Match!=null&&Match.Phase==MatchPhase.Menu&&
+        bool CanOpenLateTutorialReview=>!ChallengePracticeBattleActive&&Match!=null&&Match.Phase==MatchPhase.Menu&&
             online!=null&&!online.Active&&!online.Busy;
         bool CanOpenMultiplayerReview=>guestProfile?.OnboardingRequired!=true||HasSavedReviewBo5();
 
@@ -18,6 +18,14 @@ namespace MonsterPouch.Local
         public void ShowLateTutorialReview()
         {
             if(!CanOpenLateTutorialReview)return;
+#if ERONYA_BOT_BETA
+            var box=RoomModal("Late tutorial review",GameText.Spanish?"REPASO":"REVIEW",288,384,CloseModal);
+            Label(box,GameText.Spanish?"Practica una partida completa contra un bot.":"Play a full practice match against a bot.",
+                new Rect(24,80,444,90),21,Color.white);
+            var bo5=GameButton(box,GameText.Spanish?"PARTIDA BO5":"BO5 MATCH",new Rect(24,188,444,76),ShowNormalBo5Review,true,23);
+            bo5.name="Open BO5 review";
+            GameButton(box,GameText.Back,new Rect(114,284,264,68),CloseModal,false,22);
+#else
             var box=RoomModal("Late tutorial review",GameText.Spanish?"REPASO":"REVIEW",224,510,CloseModal);
             Label(box,GameText.Spanish?"Practica una partida completa o consulta cómo jugar con un amigo.":
                 "Play a complete match or learn how to play with a friend.",new Rect(24,80,444,90),21,Color.white);
@@ -30,6 +38,7 @@ namespace MonsterPouch.Local
             if(!multiplayerAvailable)Label(box,GameText.Spanish?"Completa y guarda primero un BO5 de este repaso.":
                 "First finish and save a BO5 from this review.",new Rect(24,372,444,32),16,cyan);
             GameButton(box,GameText.Back,new Rect(114,408,264,68),CloseModal,false,22);
+#endif
         }
 
         public void ShowNormalBo5Review()
@@ -55,8 +64,12 @@ namespace MonsterPouch.Local
             if(!CanOpenLateTutorialReview||Match.WinsToWin!=3)return;
             Match.Changed-=CaptureBo5ReviewResult;
             bo5ReviewSession=bo5ReviewCompletedSession=null;
-            StartChosenMatch();
-            if(Match.IsTraining||Match.IsOnline||Match.Phase!=MatchPhase.Preparation||string.IsNullOrWhiteSpace(Match.SessionId))return;
+            // The session exists only after loading and the normal service checks have completed.
+            StartChosenMatchAfterLoad(AttachBo5Review);
+        }
+        void AttachBo5Review()
+        {
+            if(ChallengePracticeBattleActive||Match.IsTraining||Match.IsOnline||Match.Phase!=MatchPhase.Preparation||string.IsNullOrWhiteSpace(Match.SessionId))return;
             bo5ReviewSession=Match.SessionId;
             Match.Changed+=CaptureBo5ReviewResult;
         }
@@ -64,7 +77,7 @@ namespace MonsterPouch.Local
         void CaptureBo5ReviewResult()
         {
             if(string.IsNullOrEmpty(bo5ReviewSession))return;
-            if(Match.IsTraining||Match.IsOnline||Match.SessionId!=bo5ReviewSession||Match.Phase==MatchPhase.Menu)
+            if(ChallengePracticeBattleActive||Match.IsTraining||Match.IsOnline||Match.SessionId!=bo5ReviewSession||Match.Phase==MatchPhase.Menu)
             {
                 bo5ReviewSession=null;Match.Changed-=CaptureBo5ReviewResult;return;
             }
@@ -119,19 +132,19 @@ namespace MonsterPouch.Local
 
         public void ShowMultiplayerReview()
         {
+#if !ERONYA_BOT_BETA
             if(!CanOpenLateTutorialReview||!CanOpenMultiplayerReview)return;
-            var box=RoomModal("Multiplayer review",GameText.Spanish?"SALAS DE AMIGOS":"FRIEND ROOMS",172,640,ShowLateTutorialReview);
+            var box=RoomModal("Multiplayer review",GameText.Spanish?"SALAS DE AMIGOS":"FRIEND ROOMS",180,604,ShowLateTutorialReview);
             Label(box,GameText.Spanish?
-                "Para jugar con un amigo, uno crea una sala y comparte su código. El otro elige Unirse e introduce ese código. Cuando ambos estén en la sala, quien la creó inicia la partida.":
-                "To play with a friend, one player creates a room and shares its code. The other chooses Join and enters that code. Once both are in the room, its creator starts the match.",
+                "Para jugar con un amigo, uno crea una sala y comparte su código. El otro introduce el código de seis caracteres y pulsa Unirse. Cuando ambos estén en la sala, quien la creó inicia la partida.":
+                "To play with a friend, one player creates a room and shares its code. The other enters the six-character code and taps Join. Once both are in the room, its creator starts the match.",
                 new Rect(24,82,444,192),21,Color.white);
             Label(box,GameText.Spanish?"Necesitan conexión a Internet. En la sala puedes copiar el código para compartirlo.":
                 "Both players need an Internet connection. Copy the code from the room to share it.",new Rect(24,290,444,82),19,cyan);
-            var rooms=GameButton(box,GameText.Spanish?"VER SALAS":"VIEW ROOMS",new Rect(24,398,444,68),OpenOnline,true,23);
+            var rooms=GameButton(box,GameText.Spanish?"CONTRA AMIGO":"WITH A FRIEND",new Rect(24,406,444,68),OpenOnline,true,23);
             rooms.name="Review open friend rooms";
-            var join=GameButton(box,GameText.Spanish?"INTRODUCIR CÓDIGO":"ENTER CODE",new Rect(24,478,444,68),ShowJoinRoom,false,22);
-            join.name="Review open room code";
-            GameButton(box,GameText.Back,new Rect(114,552,264,68),ShowLateTutorialReview,false,20);
+            GameButton(box,GameText.Back,new Rect(114,502,264,68),ShowLateTutorialReview,false,20);
+#endif
         }
     }
 }

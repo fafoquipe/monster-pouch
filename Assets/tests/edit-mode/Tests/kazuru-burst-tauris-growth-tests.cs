@@ -51,19 +51,22 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
         int Get(BattleUnit unit,string name) => (int)Actor(unit).GetType().GetField(name).GetValue(Actor(unit));
         void Begin(params BattleUnit[] units)
         {
-            sim=new CombatSimulation(board);sim.Begin(units);
+            config=ScriptableObject.CreateInstance<MatchConfig>();config.Units=units.Select(u=>u.BaseStats.CombatOwner.Definition).ToArray();
+            sim=new CombatSimulation(board);sim.ConfigureRuleEffects(config);sim.Begin(units);
             foreach(var unit in units){Set(unit,"NextMove",99999);Set(unit,"NextAttack",99999);}
         }
-        BattleUnit Kazuru(bool upgraded=true)
+        BattleUnit Kazuru(bool upgraded=true,float secondRingPercent=50)
         {
             var definition=DocumentedRoster.CreateKazuru();definition.Damage=20;definition.ProjectileSpeed=10;
             definition.EnergyMax=1000;definition.EnergyPerAttack=10;
+            definition.Tricks[0].Parameters=new[]{P("secondRingPercent",secondRingPercent),P("burstInterval",.2f)};
             return Unit(definition,2,7,BoardSide.Blue,upgraded?0:-1);
         }
 
-        [Test] public void TwoRingsHaveSeparateReleaseAndDamageButOnlyOneAttackAndEnergyGain()
+        [Test] public void TwoRingsUseTheEditedRatioAndHaveSeparateReleaseDamageAndEnergyWithinOneBasic()
         {
-            var k=Kazuru();var enemy=Enemy();Begin(k,enemy);
+            var k=Kazuru(secondRingPercent:70);var enemy=Enemy();Begin(k,enemy);
+            Assert.AreEqual(70,k.BaseStats.AbilityValue("kazuru-ring-throw","secondRingPercent",0),"The owned combat snapshot must preserve this test's edited ratio.");
             var damage=new List<int>();var times=new List<float>();int attacks=0,followups=0;
             sim.Impacted+=(source,target,amount)=>{if(source==k){damage.Add(amount);times.Add(sim.Elapsed);}};
             sim.Attacked+=(source,target,projectile)=>{if(source==k)attacks++;};
@@ -72,7 +75,7 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             sim.Step(.3f);CollectionAssert.AreEqual(new[]{20},damage);Assert.AreEqual(0,followups);
             sim.Step(.2f);CollectionAssert.AreEqual(new[]{20,14},damage);
             Assert.That(times[1]-times[0],Is.EqualTo(.2f).Within(.001f));
-            Assert.AreEqual(1,attacks);Assert.AreEqual(1,followups);Assert.AreEqual(1,Get(k,"Attacks"));Assert.AreEqual(10,k.Energy);
+            Assert.AreEqual(1,attacks);Assert.AreEqual(1,followups);Assert.AreEqual(1,Get(k,"Attacks"));Assert.AreEqual(20,k.Energy,"Each released projectile earns the edited EnergyPerAttack value of 10.");
             Assert.AreEqual(9,Get(k,"NextAttack"),"A 0.2s burst extends the ordinary 0.7s attack cycle once.");
         }
 
@@ -127,31 +130,31 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             sim.Step(.1f);Assert.AreEqual(0,k.Energy,"The super can start after the completed burst release.");
         }
 
-        [TestCase(20,40,120,60)][TestCase(35,40,135,75)][TestCase(20,100,120,120)][TestCase(0,40,100,40)]
-        public void HungerAddsEditableMaximumHealthThenHealsOnlyThatAmount(int bonus,int start,int maximum,int health)
+        [TestCase(20,40,110,40)][TestCase(35,40,125,40)][TestCase(20,90,110,90)][TestCase(0,40,90,40)]
+        public void GrowthUsesItsEditablePersonalPayloadAndDoesNotHeal(int bonus,int start,int maximum,int health)
         {
-            var d=DocumentedRoster.CreateTauris();d.Tricks[2].Parameters=new[]{P("healthPerKill",bonus)};
-            var t=Unit(d,2,7,BoardSide.Blue,2);var enemy=Enemy();Begin(t,enemy);t.ApplyDamage(100-start);
+            var d=DocumentedRoster.CreateTauris();d.Effects.Alarde.Single(p=>p.RequiredTrick==1).Payloads.Single().Amount=bonus;
+            var t=Unit(d,2,7,BoardSide.Blue,1);var enemy=Enemy();Begin(t,enemy);t.ApplyDamage(90-start);
             int earned=0;sim.PermanentHealthEarned+=(unit,value)=>earned+=value;
             Call("OnKill",Actor(t));Assert.AreEqual(maximum,t.BaseStats.MaxHealth);Assert.AreEqual(health,t.CurrentHealth);
-            Assert.AreEqual(bonus,earned);Assert.AreEqual(100,d.MaxHealth,"The shared catalogue remains unchanged.");
+            Assert.AreEqual(bonus,earned);Assert.AreEqual(90,d.MaxHealth,"The shared catalogue remains unchanged.");
         }
 
-        [Test] public void AntiHealReducesRecoveryButNotPermanentGrowthAndDeathDoesNotResurrect()
+        [Test] public void GrowthDoesNotHealAndADeadOwnerEarnsNoNewReward()
         {
-            var t=Unit(DocumentedRoster.CreateTauris(),2,7,BoardSide.Blue,2);var enemy=Enemy();Begin(t,enemy);
+            var t=Unit(DocumentedRoster.CreateTauris(),2,7,BoardSide.Blue,1);var enemy=Enemy();Begin(t,enemy);
             t.ApplyDamage(60);Set(t,"AntiHealUntil",100);Set(t,"AntiHealMultiplier",.4f);
-            Call("OnKill",Actor(t));Assert.AreEqual(120,t.BaseStats.MaxHealth);Assert.AreEqual(48,t.CurrentHealth);
-            t.ApplyDamage(1000);Call("OnKill",Actor(t));Assert.AreEqual(140,t.BaseStats.MaxHealth);Assert.AreEqual(0,t.CurrentHealth);
+            Call("OnKill",Actor(t));Assert.AreEqual(100,t.BaseStats.MaxHealth);Assert.AreEqual(30,t.CurrentHealth);
+            t.ApplyDamage(1000);Call("OnKill",Actor(t));Assert.AreEqual(100,t.BaseStats.MaxHealth);Assert.AreEqual(0,t.CurrentHealth);
         }
 
         [Test] public void RealDeathsGrantGrowthExactlyOncePerElimination()
         {
-            var t=Unit(DocumentedRoster.CreateTauris(),2,7,BoardSide.Blue,2);var a=Enemy();var b=Enemy(3,6);var survivor=Enemy(5,0);
+            var t=Unit(DocumentedRoster.CreateTauris(),2,7,BoardSide.Blue,1);var a=Enemy();var b=Enemy(3,6);var survivor=Enemy(5,0);
             Begin(t,a,b,survivor);int rewards=0;sim.PermanentHealthEarned+=(unit,value)=>rewards++;
             Call("DirectDamage",Actor(t),Actor(a),2000);Call("DirectDamage",Actor(t),Actor(b),2000);
-            sim.Step(.1f);Assert.AreEqual(140,t.BaseStats.MaxHealth);Assert.AreEqual(2,rewards);
-            sim.Step(.3f);Assert.AreEqual(140,t.BaseStats.MaxHealth);Assert.AreEqual(2,rewards);
+            sim.Step(.1f);Assert.AreEqual(110,t.BaseStats.MaxHealth);Assert.AreEqual(2,rewards);
+            sim.Step(.3f);Assert.AreEqual(110,t.BaseStats.MaxHealth);Assert.AreEqual(2,rewards);
         }
 
         [Test] public void ControllerPreservesGrowthAcrossRoundsAndOpponentSnapshotsButResetsOnNewMatch()
@@ -160,20 +163,29 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             var root=board.gameObject;var mapper=root.AddComponent<BoardWorldMapper>();mapper.Configure(board,root.transform,Vector2.one,Vector2.zero);
             match=root.AddComponent<MatchController>();match.Configure(config,board,mapper);
             match.StartMatch("tauris",41);Assert.AreEqual(MatchPhase.Preparation,match.Phase);
-            var owned=match.Player.Monster;owned.Tricks[2]=true;
+            var owned=match.Player.Monster;owned.Tricks[1]=true;
             match.Ready();sim=match.Simulation;var t=match.Actors[owned];int basis=t.BaseStats.MaxHealth;
             Call("OnKill",Actor(t));Call("OnKill",Actor(t));
-            Assert.AreEqual(40,owned.PersistentHealthBonus);Assert.AreEqual(basis+40,t.BaseStats.MaxHealth);
+            Assert.AreEqual(20,owned.PersistentHealthBonus);Assert.AreEqual(basis+20,t.BaseStats.MaxHealth);
             var echo=new MatchController.OpponentEcho(owned,match.Round);
-            Assert.AreEqual(40,echo.Inspection.PersistentHealthBonus);
+            Assert.AreEqual(20,echo.Inspection.PersistentHealthBonus);
             foreach(var enemy in match.Actors.Values.Where(u=>u.Side!=t.Side))enemy.ApplyDamage(99999);
             match.Advance(.1f);Assert.AreEqual(MatchPhase.RoundResult,match.Phase);
             match.Advance(match.RoundTransitionDuration+.1f);Assert.AreEqual(2,match.Round);
             match.Ready();sim=match.Simulation;t=match.Actors[owned];
-            Assert.AreEqual(basis+40,t.BaseStats.MaxHealth);Assert.AreEqual(basis+40,t.CurrentHealth);
-            Call("OnKill",Actor(t));Assert.AreEqual(60,owned.PersistentHealthBonus);
-            Assert.AreEqual(basis+60,UnitStats.FromDefinition(owned.Definition,owned).MaxHealth);
-            Assert.AreEqual(40,echo.Inspection.PersistentHealthBonus,"An inspection snapshot must stay frozen.");
+            Assert.AreEqual(basis+20,t.BaseStats.MaxHealth);Assert.AreEqual(basis+20,t.CurrentHealth);
+            Call("OnKill",Actor(t));Assert.AreEqual(30,owned.PersistentHealthBonus);
+            Assert.AreEqual(basis+30,UnitStats.FromDefinition(owned.Definition,owned).MaxHealth);
+            Assert.AreEqual(20,echo.Inspection.PersistentHealthBonus,"An inspection snapshot must stay frozen.");
+            foreach(var enemy in match.Actors.Values.Where(u=>u.Side!=t.Side))enemy.ApplyDamage(99999);
+            match.Advance(.1f);match.Advance(match.RoundTransitionDuration+.1f);
+            match.Player.AddCombatCoins(30);
+            Assert.IsTrue(match.UpgradeMonster(0));
+            Assert.AreEqual(0,owned.PersistentHealthBonus);
+            Assert.AreEqual(basis,match.Actors[owned].BaseStats.MaxHealth);
+            Assert.IsFalse(match.Actors[owned].BaseStats.HasEffect("tauris-sweep"));
+            Assert.IsTrue(match.UpgradeMonster(2));Assert.IsTrue(match.UpgradeMonster(1));
+            Assert.AreEqual(basis,match.Actors[owned].BaseStats.MaxHealth,"Rebuying starts with zero earned stacks.");
             match.StartMatch("tauris",42);sim=null;Assert.AreEqual(0,match.Player.Monster.PersistentHealthBonus);
             Assert.AreEqual(basis,UnitStats.FromDefinition(match.Player.Monster.Definition,match.Player.Monster).MaxHealth);
         }
@@ -183,11 +195,12 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             var k=Resources.Load<CharacterDefinition>("MonsterPouch/Characters/kazuru/Character").CreateRuntimeDefinition();
             var t=Resources.Load<CharacterDefinition>("MonsterPouch/Characters/tauris/Character").CreateRuntimeDefinition();
             Assert.AreEqual(0,k.Tricks[0].DamageBonus);Assert.AreEqual(2,k.Tricks[0].RangeBonus);
-            Assert.AreEqual(10,AbilityBalance.Resolve(t.Tricks[2]).Single(p=>p.Key=="healthPerKill").Value);
-            Assert.AreEqual(90,AbilityBalance.Resolve(t.Tricks[2]).Single(p=>p.Key=="healthPercent").Value);
-            Assert.AreEqual(100,AbilityBalance.Resolve(t.Tricks[2]).Single(p=>p.Key=="damagePercent").Value);
-            StringAssert.Contains("70%",AbilityBalance.Description(k.Tricks[0],k));
-            StringAssert.Contains("10",AbilityBalance.Description(t.Tricks[2],t));
+            Assert.AreEqual(10,t.Effects.Alarde.Single(p=>p.RequiredTrick==1).Payloads.Single().Amount);
+            Assert.AreEqual(50,t.Effects.Alarde.Single(p=>p.RequiredTrick==2).Payloads.Single(p=>p.Effect==RuleEffectId.Enrage).Amount);
+            Assert.AreEqual(2,t.Effects.Alarde.Single(p=>p.RequiredTrick==2).Payloads.Single(p=>p.Effect==RuleEffectId.DamageAdd).Amount);
+            Assert.AreEqual(50,AbilityBalance.Value(k.Tricks[0],"secondRingPercent",0));
+            StringAssert.Contains("50%",AbilityBalance.Description(k.Tricks[0],k));
+            StringAssert.Contains("10",AbilitySummaryDescriptions.Describe(t.Tricks[1],t,true));
             Assert.That(AbilityBalance.Description(t.Tricks[2],t),Does.Not.Contain("toda su vida").And.Not.Contain("{"));
             StringAssert.Contains("eliminación",AbilityBalance.ParameterLabel("tauris-hunger","healthPerKill"));
         }

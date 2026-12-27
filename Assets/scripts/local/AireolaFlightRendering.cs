@@ -21,8 +21,11 @@ namespace MonsterPouch.Local
         public static ProjectileVisualPose Sample(ProjectileArt art, float elapsed, float cellPixels, float angle = 0)
         {
             var pose = ProjectileFlightRendering.Catalog(art, elapsed, cellPixels / CalibrationCellPixels);
-            if (art != null && art.OrientToTarget) pose.Rotation = angle;
+            pose.Rotation = angle;
             return pose;
         }
+        // The large note uses the same authored shape and editor size override
+        // as its basic. Its physical width multiplies BOTH axes uniformly.
+        public static Vector2 NoteSize(Vector2 sampledSize,float physicalWidth)=>sampledSize*Mathf.Max(1,physicalWidth);
     }
 }

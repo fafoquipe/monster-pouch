@@ -13,15 +13,23 @@ MonoBehaviour:
   m_Name: Upgrade3
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: pokrak-strong-bubbles
+    EffectId: pokrak-pulse-bubbles
     Trigger: 0
     EveryAttacks: 0
     Id: pokrak-strong-bubbles
-    Name: Burbujas Reforzadas
-    Description: "Las burbujas reducen el 25% del da\xF1o recibido."
+    Name: "Pulso de Burbujas"
+    NameEs: "Pulso de Burbujas"
+    NameEn: "Bubble Pulse"
+    AutoNameEs: "Pulso de Burbujas"
+    AutoNameEn: "Bubble Pulse"
+    Description: "Inflige {damage} de daño cada {interval} s en {width}×{width} durante el súper."
     Parameters:
-    - Key: reduction
-      Value: 50
+    - Key: damage
+      Value: 1
+    - Key: interval
+      Value: 0.5
+    - Key: width
+      Value: 3
     Cost: 4
     HealthBonus: 0
     DamageBonus: 0

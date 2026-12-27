@@ -13,24 +13,29 @@ MonoBehaviour:
   m_Name: Upgrade3
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: tokoro-sleep
+    EffectId: tokoro-ice-cream
     Trigger: 0
     EveryAttacks: 0
     Id: tokoro-sleep
-    Name: Hora de Dormir
-    Description: 'Los primeros 3 s descansa: no ataca ni obtiene energia y cura 60
-      por segundo.'
+    Name: "Helados Curativos"
+    NameEs: "Helados Curativos"
+    AutoNameEs: "Helados Curativos"
+    NameEn: "Healing Ice"
+    AutoNameEn: "Healing Ice"
+    Description: "Al recibir un aturdimiento, deja helados en el suelo.\nCuración a aliados: {heal}.\nReducción del daño que causa el rival: {weaknessPercent} %.\nDuración: {duration} s."
     Parameters:
-    - Key: duration
-      Value: 5
     - Key: heal
-      Value: 40
-    - Key: blockActions
-      Value: 1
-    - Key: blockEnergy
-      Value: 1
-    - Key: animationDuration
-      Value: 0
+      Value: 5
+    - Key: weaknessPercent
+      Value: 10
+    - Key: duration
+      Value: 3
+    - Key: travelDuration
+      Value: 0.4
+    Area:
+      Shape: 3
+      DiamondRadius: 2
+      IncludeCenter: 0
     Cost: 3
     HealthBonus: 0
     DamageBonus: 0
@@ -40,6 +45,17 @@ MonoBehaviour:
     HealOnHit: 0
     BonusEveryHits: 0
     BonusDamage: 0
+  ProjectileVisuals:
+  - VariantId: flight
+    RendererId: cone
+    NameEnglish: Thrown ice cream
+    NameSpanish: Helado arrojado
+    OverrideSize: 1
+    SizePercent: 30
+    LegacyPercent: -1
+    LegacyNoteEnglish:
+    LegacyNoteSpanish:
+    Frames: []
   Icon: {fileID: 0}
   Effect: {fileID: 0}
   Sound: {fileID: 0}

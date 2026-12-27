@@ -10,20 +10,48 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: bfac424d24ff4f558d38e1c7e5d82e9a, type: 3}
-  m_Name: "Upgrade3"
-  m_EditorClassIdentifier: "MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility"
+  m_Name: Upgrade3
+  m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: "protectora-del-mausoleo-ultima-inscripcion"
+    EffectId: protectora-del-mausoleo-ultima-inscripcion
     Trigger: 0
     EveryAttacks: 0
-    Id: "protectora-del-mausoleo-ultima-inscripcion"
-    Name: "Última inscripción"
-    Description: "Si el daño consume Sello: velocidad de ataque +{attackSpeedPercent}%, {duration} s, al protegido. No se activa al expirar."
+    Id: protectora-del-mausoleo-ultima-inscripcion
+    Name: Barrera Duradera
+    NameEs: Barrera Duradera
+    NameEn: Lasting Ward
+    AutoNameEs: Barrera Duradera
+    AutoNameEn: Lasting Ward
+    Description: "El s\xFAper dura {extraDuration} s m\xE1s."
     Parameters:
-    - Key: "attackSpeedPercent"
-      Value: 20
-    - Key: "duration"
-      Value: 4
+    - Key: extraDuration
+      Value: 1.5
+    RangeArea:
+      Shape: 0
+      SquareSize: 0
+      DiamondRadius: 0
+      IncludeCenter: 0
+      UpWidth: 1
+      UpDepth: 0
+      RightWidth: 1
+      RightDepth: 0
+      DownWidth: 1
+      DownDepth: 0
+      LeftWidth: 1
+      LeftDepth: 0
+    Area:
+      Shape: 0
+      SquareSize: 0
+      DiamondRadius: 0
+      IncludeCenter: 0
+      UpWidth: 1
+      UpDepth: 0
+      RightWidth: 1
+      RightDepth: 0
+      DownWidth: 1
+      DownDepth: 0
+      LeftWidth: 1
+      LeftDepth: 0
     Cost: 3
     HealthBonus: 0
     DamageBonus: 0
@@ -33,7 +61,7 @@ MonoBehaviour:
     HealOnHit: 0
     BonusEveryHits: 0
     BonusDamage: 0
+  ProjectileVisuals: []
   Icon: {fileID: 21300000, guid: d061a01f027e5879ac7c68464aefa8d1, type: 3}
   Effect: {fileID: 0}
   Sound: {fileID: 0}
-  ProjectileVisuals: []

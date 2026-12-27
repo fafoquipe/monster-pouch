@@ -32,6 +32,46 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
         }
 
         [Test]
+        public void SelectTarget_NestedSearchDoesNotOverwriteEarlierCandidates()
+        {
+            var actor = CreateUnit("actor", BoardSide.Blue, 1, 8);
+            var near = CreateUnit("near", BoardSide.Red, 1, 7);
+            var far = CreateUnit("far", BoardSide.Red, 5, 0);
+            var candidates = new BattleUnit[] { near, far, near };
+            int calls = 0;
+            var pick = CombatTargetSelector.SelectTarget(boardManager, actor, candidates, target =>
+            {
+                calls++;
+                if (target == far)
+                {
+                    var nested = CombatTargetSelector.SelectTarget(boardManager, actor, new BattleUnit[] { far });
+                    Assert.AreSame(far, nested.Target);
+                }
+                return null;
+            });
+            Assert.AreEqual(2, calls, "Each distinct enemy is evaluated once.");
+            Assert.AreSame(near, pick.Target);
+            Assert.AreEqual(CombatTargetSelectionStatus.ReadyToAttack, pick.Status);
+        }
+
+        [Test]
+        public void SelectTarget_AfterCallbackFailureStartsWithFreshCandidates()
+        {
+            var actor = CreateUnit("actor", BoardSide.Blue, 1, 8);
+            var near = CreateUnit("near", BoardSide.Red, 1, 7);
+            var far = CreateUnit("far", BoardSide.Red, 5, 0);
+            var candidates = new BattleUnit[] { near, far };
+            Assert.Throws<System.InvalidOperationException>(() =>
+                CombatTargetSelector.SelectTarget(boardManager, actor, candidates, target =>
+                {
+                    if (target == far) throw new System.InvalidOperationException();
+                    return null;
+                }));
+            var next = CombatTargetSelector.SelectTarget(boardManager, actor, new BattleUnit[] { far });
+            Assert.AreSame(far, next.Target);
+        }
+
+        [Test]
         public void SelectTarget_NeverSelectsSelfOrAllies()
         {
             MonsterUnit actor =

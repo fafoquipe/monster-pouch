@@ -32,6 +32,15 @@ namespace MonsterPouch.Local
         public static string Settings => Spanish ? "AJUSTES" : "SETTINGS";
         public static string Close => Spanish ? "CERRAR" : "CLOSE";
         public static string Back => Spanish ? "VOLVER" : "BACK";
+        public static string FirstMatchHelp => Spanish ?
+            "Toca una oferta para ver sus habilidades. Arrástrala al campo para comprar el Whelp con Moonkens. Toca dos veces una copia de un Whelp en juego para comprar su siguiente Trick.\n\n"+
+            "Durante la preparación, arrastra tus personajes para moverlos. Tócalos para consultar su ficha. El botón verde con la flecha renueva las ofertas.\n\n"+
+            "Reserva hasta tres Whelps en el banco. Reservar una oferta es gratis. Si guardas un Whelp del campo, recuperas su inversión y conserva sus Tricks. Al desplegarlo pagas de nuevo. Para venderlo, arrástralo a la Maleta. Una unidad del banco no da otro reembolso.\n\n"+
+            "Pulsa LISTO o espera al fin de la preparación. Tus Whelps siguen luchando si cae tu Monster. Gana tres rondas para vencer." :
+            "Tap an offer to see its abilities. Drag it onto the board to buy the Whelp with Moonkens. Double-tap an offered copy of a Whelp in play to buy its next Trick.\n\n"+
+            "During preparation, drag your characters to move them. Tap one to see its details. Tap the green arrow button to refresh your offers.\n\n"+
+            "Store up to three Whelps in the bank. Reserving an offer is free. Banking a field Whelp refunds its cost and keeps its Tricks. Pay again to deploy it. Drag a Whelp into the Brief to sell it. Banked Whelps give no extra refund.\n\n"+
+            "Press READY or wait for preparation to end. Your Whelps keep fighting if your Monster falls. Win three rounds to win the match.";
 
         static readonly Dictionary<string, string> Exact = new Dictionary<string, string>(StringComparer.Ordinal)
         {
@@ -133,7 +142,6 @@ namespace MonsterPouch.Local
             ["Mejora adquirida"] = "Upgrade purchased",
             ["INVOCADO POR KAYON\n\nEste Dummy lucha durante esta ronda y desaparece al terminar."] = "SUMMONED BY KAYON\n\nThis Dummy fights for this round, then disappears.",
             ["TU PRIMERA PARTIDA"] = "YOUR FIRST MATCH",
-            ["El Brief se abre con tres Whelps disponibles. Arrastra uno al campo para comprarlo y colocarlo. También puedes tocarlo y luego tocar su casilla.\n\nUna copia de un Whelp propio compra su siguiente Trick. Mantén una figurita para inspeccionarla.\n\nGuarda hasta tres Whelps en el banco. Al guardar uno del campo recuperas su inversión y conserva sus Tricks. Reservar un Whelp nuevo desde el Brief es gratis. Toca el banco para ver el coste de despliegue; arrástralo al campo para pagarlo. Los tipos guardados no aparecen en la rotación del Brief. Para vender una tropa, arrástrala al Brief grande. Las del campo devuelven su inversión; las del banco no devuelven monedas adicionales.\n\nEl reroll cierra la caja y revela nuevas copias. Pulsa LISTO o espera 40 segundos para combatir. Si cae el Monster, los Whelps siguen luchando hasta que un equipo quede sin unidades en pie. Gana tres rondas."] = "The Brief opens with three available Whelps. Drag one onto the board to buy and place it, or tap it and then tap a tile.\n\nA copy of one of your Whelps buys its next Trick. Hold a figure to inspect it.\n\nStore up to three Whelps in the bank. Storing a field Whelp refunds its investment and keeps its Tricks. Reserving a new Whelp from the Brief is free. Tap the bank to see each deployment cost; drag a Whelp onto the board to pay it. Banked types stay out of the Brief rotation. To sell a troop, drag it into the large Brief. Field troops refund their investment; banked troops give no additional refund.\n\nReroll closes the case and reveals new copies. Press READY or wait 40 seconds to fight. Losing your Monster does not end the round: your Whelps keep fighting until a team has no units left. Win three rounds.",
             ["ENTENDIDO"] = "GOT IT",
             ["VOLVER AL MENÚ"] = "BACK TO MENU",
             ["Tus Whelps elegidos aparecerán en el Brief."] = "Your selected Whelps will appear in the Brief.",
@@ -171,7 +179,10 @@ namespace MonsterPouch.Local
             ["Selecciona un Whelp propio."] = "Select one of your Whelps.",
             ["Necesitas una copia de este Whelp en la Pouch."] = "You need a copy of this Whelp in the Pouch.",
             ["Mejora ya adquirida o no disponible."] = "Upgrade already purchased or unavailable.",
-            ["Tu héroe ya eligió su única mejora para esta partida."] = "This hero already chose its one upgrade for this match.",
+            ["Ese Trick no es el siguiente del ciclo."] = "That Trick is not next in the cycle.",
+            ["La inversión del héroe no admite esta mejora."] = "This purchase exceeds the hero's investment limit.",
+            ["Selecciona el Trick que quieres comprar."] = "Select the Trick you want to buy.",
+            ["Trick sustituido. +1 movimiento en esta preparación."] = "Trick replaced. +1 move this preparation.",
             ["Reanuda la partida para comprar Tricks."] = "Resume the match to buy Tricks.",
             ["Las compras no están disponibles en este entrenamiento."] = "Purchases are unavailable in this training lesson.",
             ["La preparación está bloqueada."] = "Preparation is locked.",
@@ -341,7 +352,7 @@ namespace MonsterPouch.Local
 
         public const string CurrencyName="Moonkens";
         static readonly Regex CurrencyAliases=new Regex(@"\b(?:moon[\s-]*tokens?|moon[\s-]*kens?|munkens?)\b",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
-        static string NormalizeCurrencyName(string text)
+        internal static string NormalizeCurrencyName(string text)
         {
             if(string.IsNullOrEmpty(text))return text??string.Empty;
             return CurrencyAliases.Replace(text,match=>match.Value==match.Value.ToUpperInvariant()?CurrencyName.ToUpperInvariant():CurrencyName);
@@ -385,19 +396,40 @@ namespace MonsterPouch.Local
         }
 
         public static string AbilityName(TrickDefinition ability)=>AbilityName(ability,Spanish);
-        public static string AbilityName(TrickDefinition ability,bool spanish)=>NormalizeCurrencyName(LocalizedAbilityName(ability,spanish));
+        public static string AbilityName(TrickDefinition ability,bool spanish)
+        {
+            string chosen=spanish?ability?.NameEs:ability?.NameEn;
+            return !string.IsNullOrWhiteSpace(chosen)?chosen:NormalizeCurrencyName(LocalizedAbilityName(ability,spanish));
+        }
         static string LocalizedAbilityName(TrickDefinition ability,bool spanish)
         {
             if (ability == null) return spanish ? "Invocación" : "Summon";
+            string chosen=spanish?ability.NameEs:ability.NameEn;
+            if(!string.IsNullOrWhiteSpace(chosen))return chosen;
             var authored=AbilityUiCatalog.Title(ability.EffectId??ability.Id,spanish);
             if(!string.IsNullOrWhiteSpace(authored))return authored;
-            if (spanish) return SpanishAbilityName(ability);
+            if (spanish) return VisibleAbilityName(SpanishAbilityName(ability),ability,true);
             string id = ability.EffectId ?? ability.Id ?? string.Empty;
-            return AbilityNames.TryGetValue(id, out string name) ? name : Resolve(ability.Name);
+            return VisibleAbilityName(AbilityNames.TryGetValue(id, out string name) ? name : Resolve(ability.Name),ability,false);
+        }
+        static string VisibleAbilityName(string value,TrickDefinition ability,bool spanish)=>
+            string.IsNullOrWhiteSpace(value)||value==ability.Id||value==ability.EffectId?(spanish?"Habilidad":"Ability"):value;
+        public static string BasicAttackName(UnitDefinition unit)=>BasicAttackName(unit,Spanish);
+        public static string BasicAttackName(UnitDefinition unit,bool spanish)
+        {
+            string chosen=spanish?unit?.BasicAttackNameEs:unit?.BasicAttackNameEn;
+            if(!string.IsNullOrWhiteSpace(chosen))return chosen;
+            string catalog=unit==null?null:AbilityUiCatalog.Title(unit.Id+"/basic",spanish);
+            if(!string.IsNullOrWhiteSpace(catalog))return catalog;
+            string legacy=unit?.BasicAttackName;
+            return string.IsNullOrWhiteSpace(legacy)||legacy==unit?.Id||legacy==unit?.Id+"/basic"?
+                (spanish?"Ataque básico":"Basic attack"):legacy;
         }
 
         public static string AbilityDescription(TrickDefinition ability,UnitDefinition owner)=>AbilityDescription(ability,owner,Spanish);
-        public static string AbilityDescription(TrickDefinition ability,UnitDefinition owner,bool spanish)=>NormalizeCurrencyName(AbilitySummaryDescriptions.Describe(ability,owner,spanish));
+        public static string AbilityDescription(TrickDefinition ability,UnitDefinition owner,bool spanish)=>AbilityDescriptionContent(ability,owner,spanish).Plain;
+        public static PlayerDescriptionContent AbilityDescriptionContent(TrickDefinition ability,UnitDefinition owner)=>AbilityDescriptionContent(ability,owner,Spanish);
+        public static PlayerDescriptionContent AbilityDescriptionContent(TrickDefinition ability,UnitDefinition owner,bool spanish)=>AbilitySummaryDescriptions.Content(ability,owner,spanish);
         static string LocalizedAbilityDescription(TrickDefinition ability, UnitDefinition owner,bool spanish)
         {
             if (ability == null) return string.Empty;

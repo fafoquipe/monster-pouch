@@ -15,7 +15,7 @@ namespace MonsterPouch.Gameplay.Match
     public enum EronyaRoundCriterion { ArmyHealth, HeroHealth, Survivors, Damage, Token }
     public static class EronyaRoundRules
     {
-        public const int TimeoutTicks=300;
+        public const int TimeoutTicks=CombatSimulation.TimeoutTicks;
         static int Ratio(decimal a,decimal b,decimal c,decimal d)
         {if(b<=0){a=0;b=1;}if(d<=0){c=0;d=1;}return (a*d).CompareTo(c*b);}
         public static int Compare(EronyaRoundScore blue,EronyaRoundScore red) => Compare(blue,red,out _);

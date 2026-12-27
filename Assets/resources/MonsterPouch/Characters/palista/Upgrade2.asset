@@ -13,29 +13,19 @@ MonoBehaviour:
   m_Name: Upgrade2
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: palista-paso-ligero
+    EffectId: palko-longer-burst
     Trigger: 0
     EveryAttacks: 0
     Id: palista-paso-ligero
-    Name: Paso ligero
-    Description: Tras Golpe gana +20 % de velocidad de ataque durante 3 s.
+    Name: "Ráfaga Extendida"
+    NameEs: "Ráfaga Extendida"
+    AutoNameEs: "Ráfaga Extendida"
+    NameEn: "Extended Burst"
+    AutoNameEn: "Extended Burst"
+    Description: "Ataques de la ráfaga: +{extraStrikes}."
     Parameters:
-    - Key: attackSpeed
-      Value: 0.25
-    - Key: duration
-      Value: 3
-    Area:
-      Shape: 0
-      SquareSize: 0
-      IncludeCenter: 0
-      UpWidth: 1
-      UpDepth: 0
-      RightWidth: 1
-      RightDepth: 0
-      DownWidth: 1
-      DownDepth: 0
-      LeftWidth: 1
-      LeftDepth: 0
+    - Key: extraStrikes
+      Value: 2
     Cost: 2
     HealthBonus: 0
     DamageBonus: 0

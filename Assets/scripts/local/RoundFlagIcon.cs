@@ -3,38 +3,16 @@ using UnityEngine.UI;
 
 namespace MonsterPouch.Local
 {
-    /// <summary>A small, texture-free pixel flag shared by the HUD and round results.</summary>
+    /// <summary>Result-card pennant. The existing stamp animation owns the slot and the contact time.</summary>
     [AddComponentMenu("Monster Pouch/UI/Round Flag")]
     [RequireComponent(typeof(CanvasRenderer))]
-    public sealed class RoundFlagIcon : MaskableGraphic
+    public sealed class RoundFlagIcon : Image
     {
+        // Layout units used by RenderRoundCard, independent of the sprite resolution.
         public const int PixelWidth = 14;
         public const int PixelHeight = 18;
         [SerializeField] bool won;
-
-        // O = outline, P/p = staff, C/H/S = cloth, highlight and fold.
-        // Every cell remains a hard rectangle, including when the stamp is scaled.
-        static readonly string[] Pixels =
-        {
-            "..............",
-            ".OOO..........",
-            ".OpOOOOOO.....",
-            ".OpPHHHHCOOO..",
-            ".OpPCCCCCHHCO.",
-            ".OpPCCCCCCCCO.",
-            ".OpPSSCCCCCO..",
-            ".OpPOOSSCCO...",
-            ".OpO..OCCCO...",
-            ".OpO...OCCCO..",
-            ".OpO....OOOOO.",
-            ".OpO..........",
-            ".OpO..........",
-            ".OpO..........",
-            ".OpO..........",
-            ".OpO..........",
-            "OOOOOO........",
-            ".OOOO........."
-        };
+        static Sprite pendingFlag, wonFlag;
 
         public bool Won
         {
@@ -46,64 +24,56 @@ namespace MonsterPouch.Local
         {
             if (won == value) return;
             won = value;
-            SetVerticesDirty();
+            ApplyFlag();
         }
 
         protected override void Awake()
         {
             base.Awake();
             raycastTarget = false;
+            preserveAspect = true;
+            // Load both variants when building the cards, before the stamp hits.
+            if (pendingFlag == null) pendingFlag = Resources.Load<Sprite>("MonsterPouch/UI/Lobby/RoundFlagPending");
+            if (wonFlag == null) wonFlag = Resources.Load<Sprite>("MonsterPouch/UI/Lobby/RoundFlagWon");
+            ApplyFlag();
         }
 
-        protected override void OnPopulateMesh(VertexHelper vh)
+        protected override void OnPopulateMesh(VertexHelper mesh)
         {
-            vh.Clear();
-            Rect bounds = GetPixelAdjustedRect();
-            float cell = Mathf.Min(bounds.width / PixelWidth, bounds.height / PixelHeight);
-            if (cell <= 0) return;
-            float left = bounds.xMin + (bounds.width - PixelWidth * cell) * .5f;
-            float top = bounds.yMax - (bounds.height - PixelHeight * cell) * .5f;
-            for (int row = 0; row < PixelHeight; row++)
-            {
-                // Merge adjacent matching cells without softening the silhouette.
-                for (int x = 0; x < PixelWidth;)
-                {
-                    char token = Pixels[row][x];
-                    int end = x + 1;
-                    while (end < PixelWidth && Pixels[row][end] == token) end++;
-                    if (token != '.')
-                    {
-                        Color tint = Palette(token) * color;
-                        AddQuad(vh, left + x * cell, top - (row + 1) * cell,
-                            (end - x) * cell, cell, tint);
-                    }
-                    x = end;
-                }
-            }
+            base.OnPopulateMesh(mesh);
+            if(sprite==null || mesh.currentVertCount!=4 || type!=Type.Simple)return;
+            // The two source sprites share an unadorned vertical shaft between
+            // 12% and 45% from the foot. Compress only this segment. Keep the
+            // original texels and aspect of both the cloth and the round finial.
+            UIVertex bl=default,tl=default,tr=default,br=default;
+            mesh.PopulateUIVertex(ref bl,0);mesh.PopulateUIVertex(ref tl,1);
+            mesh.PopulateUIVertex(ref tr,2);mesh.PopulateUIVertex(ref br,3);
+            float height=tl.position.y-bl.position.y;
+            if(height<=0)return;
+            mesh.Clear();
+            AppendRow(mesh,bl,tl,br,tr,0,.10f);
+            AppendRow(mesh,bl,tl,br,tr,.12f,.22f);
+            AppendRow(mesh,bl,tl,br,tr,.45f,.35f);
+            AppendRow(mesh,bl,tl,br,tr,1,.90f);
         }
 
-        Color Palette(char token)
+        static void AppendRow(VertexHelper mesh,UIVertex left,UIVertex topLeft,UIVertex right,UIVertex topRight,
+            float source,float target)
         {
-            switch (token)
-            {
-                case 'O': return new Color32(25, 26, 34, 255);
-                case 'P': return won ? new Color32(180, 123, 40, 255) : new Color32(90, 76, 73, 255);
-                case 'p': return won ? new Color32(250, 212, 106, 255) : new Color32(142, 124, 119, 255);
-                case 'H': return won ? new Color32(255, 234, 145, 255) : new Color32(142, 97, 104, 255);
-                case 'S': return won ? new Color32(181, 109, 30, 255) : new Color32(72, 49, 58, 255);
-                default: return won ? new Color32(245, 188, 54, 255) : new Color32(104, 64, 77, 255);
-            }
+            left.position=Vector3.Lerp(left.position,topLeft.position,target);
+            right.position=Vector3.Lerp(right.position,topRight.position,target);
+            left.uv0=Vector4.Lerp(left.uv0,topLeft.uv0,source);
+            right.uv0=Vector4.Lerp(right.uv0,topRight.uv0,source);
+            int i=mesh.currentVertCount;
+            mesh.AddVert(left);mesh.AddVert(right);
+            if(i==0)return;
+            mesh.AddTriangle(i-2,i,i+1);mesh.AddTriangle(i+1,i-1,i-2);
         }
 
-        static void AddQuad(VertexHelper vh, float x, float y, float width, float height, Color tint)
+        void ApplyFlag()
         {
-            int start = vh.currentVertCount;
-            vh.AddVert(new Vector3(x, y), tint, Vector2.zero);
-            vh.AddVert(new Vector3(x, y + height), tint, Vector2.zero);
-            vh.AddVert(new Vector3(x + width, y + height), tint, Vector2.zero);
-            vh.AddVert(new Vector3(x + width, y), tint, Vector2.zero);
-            vh.AddTriangle(start, start + 1, start + 2);
-            vh.AddTriangle(start, start + 2, start + 3);
+            sprite = won ? wonFlag : pendingFlag;
+            enabled = sprite != null;
         }
     }
 }

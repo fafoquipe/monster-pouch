@@ -25,6 +25,7 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             mapper.Configure(board, root.transform, new Vector2(.26f, -.18f), Vector2.zero);
             match = root.AddComponent<MatchController>();
             match.Configure(config, board, mapper);
+            match.CurrentLocalTrophies = () => 1500; // Synthetic historical catalogue includes Aireola pieces.
             match.StartMatch("bugaloo", 16);
         }
 

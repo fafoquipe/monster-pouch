@@ -9,6 +9,32 @@ namespace MonsterPouch.Local
 {
     public sealed partial class LocalGameUI
     {
+        // A duel queues the sale. Only animate a removed piece and a refund
+        // already present in the confirmed draft for this same seat and round.
+        IEnumerator ConfirmedSaleMoonkens(Vector2 from,OwnedUnit sold,int before,int refund)
+        {
+            var owner=Match.Player;int round=Match.Round;
+            while(Match.AuthorityControlled && Match.Player==owner && Match.Round==round &&
+                Match.Phase==MatchPhase.Preparation)
+            {
+                if(!Match.AuthorityCommandPending)
+                {
+                    // A reserve of the same type can now occupy the original entry.
+                    if((!owner.Owns(sold)||sold.Location==UnitLocation.Bench)&&owner.Coins-before>=refund)
+                        yield return SellMoonkens(from,refund);
+                    yield break;
+                }
+                yield return null;
+            }
+        }
+
+        static Vector2 KeepMoonkenVisible(Vector2 center,float radius,Rect safe)
+        {
+            center.x=Mathf.Clamp(center.x,safe.xMin+radius,safe.xMax-radius);
+            center.y=Mathf.Clamp(center.y,safe.yMin+radius,safe.yMax-radius);
+            return center;
+        }
+
         void MoonkensProduced(MoonkenDelivery delivery)
         {
             BattleUnit actor=delivery.Source;
@@ -28,15 +54,16 @@ namespace MonsterPouch.Local
             var root = Panel(effects, "Blotan shining Moonken", new Rect(origin - Vector2.one*34, Vector2.one*68), Color.clear, false);
             var halo = Panel(root, "Moonken lilac glow", new Rect(0,0,68,68), Color.clear, false).gameObject.AddComponent<Image>();
             halo.sprite = MoonIcon; halo.color = new Color(.7f,.4f,1,.45f); halo.raycastTarget = false;
-            var disk = Panel(root, "Moonken", new Rect(7,7,54,54), Color.clear, false).gameObject.AddComponent<Image>();
+            const float inset=(68-CombatMoonkenDiameter)*.5f;
+            var disk = Panel(root, "Moonken", new Rect(inset,inset,CombatMoonkenDiameter,CombatMoonkenDiameter), Color.clear, false).gameObject.AddComponent<Image>();
             disk.sprite = MoonIcon; disk.preserveAspect = true; disk.raycastTarget = false;
             var rim = disk.gameObject.AddComponent<Outline>(); rim.effectColor = new Color(.92f,.82f,1,.95f); rim.effectDistance = new Vector2(2,2);
             var sparks = new RectTransform[4];
             for (int i=0;i<sparks.Length;i++)
             {
-                sparks[i]=Panel(root,"Moonken pixel glint",new Rect(0,0,14,14),Color.clear,false);
-                Panel(sparks[i],"Vertical",new Rect(5,0,4,14),Color.white,false);
-                Panel(sparks[i],"Horizontal",new Rect(0,5,14,4),Color.white,false);
+                sparks[i]=Panel(root,"Moonken glint",new Rect(0,0,14,14),Color.clear,false);
+                HudPlate(sparks[i],"Vertical",new Rect(5.5f,0,3,14),Color.white,1.5f);
+                HudPlate(sparks[i],"Horizontal",new Rect(0,5.5f,14,3),Color.white,1.5f);
             }
             float elapsed=0;
             Vector2 from=origin;
@@ -45,7 +72,7 @@ namespace MonsterPouch.Local
                 elapsed=delivery.Elapsed;
                 float t=Mathf.Clamp01(elapsed/Mathf.Max(.1f,duration)), pulse=Mathf.Sin(t*Mathf.PI);
                 float rise=Mathf.SmoothStep(0,1,Mathf.Clamp01(t/.65f));
-                from=origin+new Vector2(0,-68*rise);
+                from=KeepMoonkenVisible(origin+new Vector2(0,-68*rise),44,BattleSafePageRect());
                 SetRect(root,new Rect(from-Vector2.one*34,Vector2.one*68));
                 halo.color=new Color(.76f,.48f,1,.4f+.35f*pulse);
                 float haloSize=64+14*pulse;

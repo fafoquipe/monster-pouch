@@ -18,9 +18,38 @@ namespace MonsterPouch.Local
             public Transform Plane;
             public SpriteRenderer Renderer;
             public Vector3 Source, Target;
+            public BoardStrikeGround SourceGround, TargetGround;
             public int AttackReset;
             public float EmittedAt, ReleaseAt;
             public bool Cancelled;
+        }
+        // This accent belongs to two actors but stays on the board plane. Keep the
+        // latest visible ground through lethal push/contact; never follow a new life.
+        sealed class BoardStrikeGround
+        {
+            readonly BattleUnit unit;
+            readonly UnitPresentation view;
+            readonly int reset;
+            readonly bool hadView;
+            Vector3 last;
+            public BoardStrikeGround(BattleUnit actor)
+            {
+                unit=actor;reset=actor.CombatResetVersion;view=actor.GetComponent<UnitPresentation>();hadView=view!=null;
+                last=view!=null?view.VisibleGroundWorldPosition:actor.transform.position;
+                Sample();
+            }
+            public Vector3 Sample()
+            {
+                if(unit==null||unit.CombatResetVersion!=reset)return last;
+                if(view!=null)
+                {
+                    if(view.gameObject.activeInHierarchy&&!view.DeathFinished&&view.Renderer!=null&&view.Renderer.enabled&&
+                        view.TryGetPresentationAnchors(out var anchors)&&anchors.Unit==unit&&anchors.UnitResetVersion==reset)
+                        last=anchors.GroundWorldPosition;
+                }
+                else if(!hadView&&unit.IsAlive&&unit.isActiveAndEnabled)last=unit.transform.position;
+                return last;
+            }
         }
         BoardWeaponStrikeVisuals boardStrikeArt;
         readonly List<BoardStrike> boardStrikes = new List<BoardStrike>();
@@ -34,18 +63,18 @@ namespace MonsterPouch.Local
             if (emission == null || emission.IsAbility || emission.Source != actor || emission.Target != target) return false;
             if (boardStrikeArt == null) boardStrikeArt = Resources.Load<BoardWeaponStrikeVisuals>("MonsterPouch/BoardWeaponStrikes/BoardWeaponStrikeVisuals");
             var art = boardStrikeArt != null ? boardStrikeArt.Get(id) : null;
-            if (art?.Sprite == null || actor.CurrentCell == null || target.CurrentCell == null) return false;
+            if (art?.Sprite == null) return false;
             var simulation = match.Simulation;
             var tail = BasicAttackTiming.Tail(actor);
             var cast = new BoardStrike {
                 Emission = emission, Simulation = simulation, Art = art,
                 Phase = new BoardWeaponStrikePhase(emission.PreparationSeconds + emission.TravelSeconds,
                     art.ForwardSeconds, Mathf.Min(art.ReturnSeconds, Mathf.Max(0, tail.x + tail.y))),
-                Source = match.Mapper.GetWorldPosition(actor.CurrentCell),
-                Target = match.Mapper.GetWorldPosition(target.CurrentCell),
+                SourceGround = new BoardStrikeGround(actor), TargetGround = new BoardStrikeGround(target),
                 EmittedAt = simulation.Elapsed, ReleaseAt = simulation.Elapsed + emission.PreparationSeconds,
                 AttackReset = actor.AttackResetVersion
             };
+            SampleBoardWeaponStrike(cast);
             boardStrikes.Add(cast); StartCoroutine(BoardWeaponStrike(cast));
             // This is a separate ground-plane accent. Existing projectile renderers,
             // their editor sizing controls and settled contact VFX retain ownership.
@@ -56,9 +85,10 @@ namespace MonsterPouch.Local
         {
             foreach (var cast in boardStrikes)
             {
-                if (cast.Cancelled || cast.Phase.Contact || cast.Emission.Source != actor || cast.Emission.Target != target ||
+                if (match==null || cast.Cancelled || cast.Phase.Contact || cast.Emission.Source != actor || cast.Emission.Target != target ||
+                    actor==null || target==null || actor.CombatResetVersion!=cast.Emission.SourceResetVersion ||
+                    target.CombatResetVersion!=cast.Emission.TargetResetVersion || !Current(cast.Simulation) ||
                     cast.Simulation != match.Simulation || cast.Simulation.Elapsed + .00001f < cast.EmittedAt + cast.Phase.Due) continue;
-                if (target.CurrentCell != null) cast.Target = match.Mapper.GetWorldPosition(target.CurrentCell);
                 cast.Phase.ConfirmContact(); DrawBoardWeaponStrike(cast); return;
             }
         }
@@ -84,8 +114,7 @@ namespace MonsterPouch.Local
             {
                 while (BoardStrikeValid(cast))
                 {
-                    if (!cast.Phase.Contact && cast.Emission.Target.CurrentCell != null)
-                        cast.Target = match.Mapper.GetWorldPosition(cast.Emission.Target.CurrentCell);
+                    SampleBoardWeaponStrike(cast);
                     if (cast.Phase.Visible) DrawBoardWeaponStrike(cast);
                     yield return null;
                     cast.Phase.Advance(EffectDelta, cast.Simulation.Elapsed - cast.EmittedAt, CombatSimulation.TickDuration);
@@ -94,8 +123,14 @@ namespace MonsterPouch.Local
             finally { ReleaseBoardWeaponStrike(cast); }
         }
 
+        void SampleBoardWeaponStrike(BoardStrike cast)
+        {
+            cast.Source=cast.SourceGround.Sample();cast.Target=cast.TargetGround.Sample();
+        }
+
         void DrawBoardWeaponStrike(BoardStrike cast)
         {
+            SampleBoardWeaponStrike(cast);
             if (cast.Plane == null)
             {
                 cast.Plane = new GameObject("board-weapon-strike-" + cast.Emission.EmissionId).transform;

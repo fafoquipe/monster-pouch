@@ -1,4 +1,5 @@
 using MonsterPouch.Gameplay.Match;
+using System.Linq;
 namespace MonsterPouch.Gameplay.Match
 {
     // Generated from spec/data; requires shared core1.6 fields. Never installs catalogs.
@@ -80,34 +81,35 @@ namespace MonsterPouch.Gameplay.Match
             },
             new UnitDefinition {
                 Id = "jabalinero",
-                DisplayName = "Jabalinero",
+                DisplayName = "Zarek",
                 Ruleset = CombatRuleset.Eronya,
                 UsesDocumentedRules = true,
                 BasicDamageType = CombatDamageType.Physical,
                 BaseArmor = 0,
                 IsMonster = false,
                 BaseCost = 2,
-                MaxHealth = 45,
-                Damage = 4,
+                MaxHealth = 30,
+                Damage = 2,
                 AttackKind = AttackKind.Ranged,
-                AttackRange = 6,
-                AttackInterval = 1.25f,
-                AttackWindup = 1.25f,
+                AttackRange = 10,
+                AttackInterval = .9f,
+                AttackWindup = .95f,
+                ProjectileSpeed = 3,
                 AttackHold = 0f,
                 AttackRecovery = 0f,
-                MoveInterval = 0.8333333333333334f,
-                IQSpeed = 10,
-                EnergyMax = 20f,
-                EnergyPerAttack = 2f,
-                EnergyOnDamage = 1f,
+                MoveInterval = .8f,
+                IQSpeed = 4,
+                EnergyMax = 0,
+                EnergyPerAttack = 0,
+                EnergyOnDamage = 0,
                 EnergyPerSecond = 0f,
                 SourceDocument = "Eronya-habilidades-y-escalado.pdf",
                 SourcePages = "9,10",
                 HasProvisionalBalance = false,
-                BasicAttackName = "Ataque básico",
+                BasicAttackName = "Lanzamiento de Jabalina", BasicAttackNameEs = "Lanzamiento de Jabalina", BasicAttackNameEn = "Javelin Throw",
                 BasicAttackDescription = "Lanza una jabalina contra su objetivo.",
                 Formation = FormationPreference.Back,
-                TargetPolicy = TargetPolicy.NearestReachable,
+                TargetPolicy = TargetPolicy.FarthestReachable,
                 BaseAbility = new TrickDefinition { Id = "jabalinero-red-de-cienaga", EffectId = "jabalinero-red-de-cienaga", Name = "Red de ciénaga", Description = "Alcance: {range}. Daño: {damage}. Raíces: {rootDuration} s; inmoviliza, permite atacar.", Trigger = AbilityTrigger.Energy, Cost = 0, Parameters = new AbilityParameter[] { new AbilityParameter { Key = "damage", Value = 7.0f }, new AbilityParameter { Key = "range", Value = 3.0f }, new AbilityParameter { Key = "rootDuration", Value = 1.5f } } },
                 PassiveAbility = new TrickDefinition { Id = "jabalinero-punta-toxica", EffectId = "jabalinero-punta-toxica", Name = "Punta tóxica", Description = "Cada {everyHits} básicos, veneno: {damagePerSecond} de daño/s durante {duration} s. Curación recibida -{antiHealPercent}%.", Trigger = AbilityTrigger.Passive, Cost = 0, Parameters = new AbilityParameter[] { new AbilityParameter { Key = "everyHits", Value = 3.0f }, new AbilityParameter { Key = "damagePerSecond", Value = 2.0f }, new AbilityParameter { Key = "duration", Value = 3.0f }, new AbilityParameter { Key = "antiHealPercent", Value = 30.0f } } },
                 Tricks = new TrickDefinition[] { new TrickDefinition { Id = "jabalinero-veneno-maduro", EffectId = "jabalinero-veneno-maduro", Name = "Veneno maduro", Description = "Punta tóxica: veneno {damagePerSecond} de daño/s.", Trigger = AbilityTrigger.Passive, Cost = 2, Parameters = new AbilityParameter[] { new AbilityParameter { Key = "damagePerSecond", Value = 3.0f } } }, new TrickDefinition { Id = "jabalinero-red-lastrada", EffectId = "jabalinero-red-lastrada", Name = "Red lastrada", Description = "Red: raíces {rootDuration} s; inmoviliza, permite atacar.", Trigger = AbilityTrigger.Passive, Cost = 2, Parameters = new AbilityParameter[] { new AbilityParameter { Key = "rootDuration", Value = 2.0f } } }, new TrickDefinition { Id = "jabalinero-cienaga-cerrada", EffectId = "jabalinero-cienaga-cerrada", Name = "Ciénaga cerrada", Description = "Red aplica el veneno actual de Punta tóxica.", Trigger = AbilityTrigger.Passive, Cost = 2, Parameters = new AbilityParameter[] {  } } },
@@ -150,6 +152,6 @@ namespace MonsterPouch.Gameplay.Match
                 MonsterUpgrade = null,
                 RevivesPerCombat = 0,
             },
-        };
+        }.Select(PulsosCharacterRework.Apply).ToArray();
     }
 }

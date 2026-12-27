@@ -10,7 +10,7 @@ internal sealed class InteractionCaptureGameView
 {
     const int FrameLimit = 120;
     Vector2Int originalPixels;
-    bool savedDimensions, restoreRequested;
+    bool savedDimensions, restoreRequested, savedBackground, originalBackground;
 #if UNITY_EDITOR
     object gameView;
     PropertyInfo selectedSize;
@@ -21,9 +21,10 @@ internal sealed class InteractionCaptureGameView
     FullScreenMode originalMode;
 #endif
 
-    public IEnumerator Open()
+    public IEnumerator Open(int width = 540, int height = 960)
     {
         Assert.IsFalse(savedDimensions, "Use one capture view scope per test.");
+        originalBackground=Application.runInBackground;savedBackground=true;Application.runInBackground=true;
 #if UNITY_EDITOR
         var assemblies = AppDomain.CurrentDomain.GetAssemblies();
         Type viewType = assemblies.Select(a => a.GetType("UnityEditor.GameView")).FirstOrDefault(t => t != null);
@@ -50,17 +51,24 @@ internal sealed class InteractionCaptureGameView
         savedDimensions = true;
         var resize = previewType.GetMethod("Resize", BindingFlags.Public | BindingFlags.Static);
         Assert.IsNotNull(resize);
-        resize.Invoke(null, new object[] { "540x960" });
+        resize.Invoke(null, new object[] { width + "x" + height });
 #else
         originalPixels = new Vector2Int(Screen.width, Screen.height);
         originalMode = Screen.fullScreenMode;
         savedDimensions = true;
-        Screen.SetResolution(540, 960, FullScreenMode.Windowed);
+        Screen.SetResolution(width, height, FullScreenMode.Windowed);
 #endif
-        for (int frame = 0; frame < FrameLimit && (Screen.width != 540 || Screen.height != 960); frame++) yield return null;
-        Assert.AreEqual(new Vector2Int(540, 960), new Vector2Int(Screen.width, Screen.height),
-            "Render interaction captures in the actual 540x960 GameView before loading the scene.");
+        for (int frame = 0; frame < FrameLimit && (Screen.width != width || Screen.height != height); frame++) yield return null;
+        Assert.AreEqual(new Vector2Int(width, height), new Vector2Int(Screen.width, Screen.height),
+            "Render interaction captures in the requested GameView.");
         yield return null; yield return null;
+    }
+
+    internal void RepaintForCapture()
+    {
+#if UNITY_EDITOR
+        repaint?.Invoke(gameView,null);
+#endif
     }
 
     // Synchronous so every fixture can restore the selection from finally even after a failed assertion.
@@ -68,6 +76,7 @@ internal sealed class InteractionCaptureGameView
     {
         if (restoreRequested) return;
         restoreRequested = true;
+        if(savedBackground){Application.runInBackground=originalBackground;savedBackground=false;}
 #if UNITY_EDITOR
         if (!savedSelection) return;
         selectedSize.SetValue(gameView, originalSizeIndex);

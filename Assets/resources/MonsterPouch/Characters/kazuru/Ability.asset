@@ -17,14 +17,18 @@ MonoBehaviour:
     Trigger: 1
     EveryAttacks: 0
     Id: kazuru-rising-rings
-    Name: "C\xEDrculo Solar"
+    Name: Impulso de Poder
+    NameEs: Impulso de Poder
+    NameEn: Power Surge
+    AutoNameEs: Impulso de Poder
+    AutoNameEn: Power Surge
     Description: "Otorga +15 de da\xF1o durante 5 s a los aliados en un \xE1rea de
       3\xD73, incluido Kazuru. Se suma antes de los cr\xEDticos."
     Parameters:
     - Key: damage
       Value: 6
     - Key: duration
-      Value: 3.5
+      Value: 2.5
     - Key: width
       Value: 10
     - Key: castDuration
@@ -33,6 +37,19 @@ MonoBehaviour:
       Value: 0.1
     - Key: recoveryDuration
       Value: 0.2
+    Area:
+      Shape: 1
+      SquareSize: 5
+      DiamondRadius: 0
+      IncludeCenter: 0
+      UpWidth: 1
+      UpDepth: 0
+      RightWidth: 1
+      RightDepth: 0
+      DownWidth: 1
+      DownDepth: 0
+      LeftWidth: 1
+      LeftDepth: 0
     Cost: 0
     HealthBonus: 0
     DamageBonus: 0
@@ -42,6 +59,7 @@ MonoBehaviour:
     HealOnHit: 0
     BonusEveryHits: 0
     BonusDamage: 0
+  ProjectileVisuals: []
   Icon: {fileID: -1353402335, guid: 806e19ef42126c04ca07a5ecd59a9dce, type: 3}
   Effect: {fileID: 0}
   Sound: {fileID: 0}

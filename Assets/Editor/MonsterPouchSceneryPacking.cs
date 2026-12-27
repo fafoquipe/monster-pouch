@@ -9,7 +9,7 @@ public static class MonsterPouchSceneryPacking
 {
     public static readonly string[] Sheets = {
         "brief-classic-cabinet-v2", "brief-lounge-cabinet-v2", "brief-royal-cabinet-v2",
-        "casino-accessories-props", "royal-props", "furniture-props"
+        "furniture-props"
     };
     public const string Folder = "Assets/art/ambientations/modular/";
 

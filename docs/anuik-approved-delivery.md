@@ -17,17 +17,3 @@ La habilidad conserva el retorno una vez por combate con el 50 % de la vida. Est
 [Referencia, rutas de assets y prompts exactos](anuik-user-design.md). [Prompt de la resurrección](anuik-approved-revival-art.md). [Medidas de importación](anuik-user-import-report.md).
 
 La importación exclusiva se ejecuta mediante `MonsterPouchAnuikUserArtSetup.Setup()` desde el Editor existente. La fuente principal v2 corrige las partículas que unían dos columnas de v1. El análisis de la cuadrícula confirma 12 columnas y 5 filas, 60 celdas no vacías, ningún corte sobre píxeles visibles y margen mínimo de 9 píxeles. Las fuentes se conservan separadas de sus derivados RGBA.
-
-## Verificación
-
-Las 10 pruebas PlayMode existentes pasaron de nuevo después de la importación, con cero fallos (final: 2026-09-12 09:19:11 UTC, `Logs/local-validation/play-mode.xml`). La revisión visual en Unity confirma el retrato aprobado, la postura de cabeza y el retorno a 45/90 de vida. Capturas en `Logs/local-validation/screenshots/anuik-approved-headstand.png` y `anuik-approved-recovered.png`.
-
-La validación anterior de las reglas fue de 267 pruebas EditMode aprobadas; esta revisión no cambió esas reglas. [Entrega anterior de personajes y habilidades](expanded-roster-delivery.md).
-
-## Versión jugable
-
-`Builds/Windows-Characters/Monster Pouch.exe`, dentro del proyecto original `C:\Users\HP VICTUS\Juegos Unity\mini-gogos\game\monster-pouch`. Conserva todos los archivos de la carpeta junto al ejecutable.
-
-Compilación Windows correcta: **Succeeded, 0 errores, 286.936.995 bytes**, en `Logs/local-validation/command-395be80f5e104077a88c48a673740a7d.txt`. El ejecutable se abrió en Windows y muestra el Anuik aprobado, seleccionado junto a los cinco Whelps. Captura: `Logs/local-validation/screenshots/anuik-approved-menu-native.png`.
-
-Unity 6000.3.9f1 permaneció abierto. No se utilizó otra instancia ni batchmode, y no hubo commits ni publicaciones.

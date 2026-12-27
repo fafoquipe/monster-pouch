@@ -13,20 +13,42 @@ MonoBehaviour:
   m_Name: Upgrade2
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: arboreo-bosque-cerrado
+    EffectId: brol-root-pull
     Trigger: 0
     EveryAttacks: 0
     Id: arboreo-bosque-cerrado
-    Name: Bosque cerrado
-    Description: "Abrazo: ra\xEDces {rootDuration} s a los afectados; inmoviliza,
-      permite atacar."
+    Name: "Ra\xEDces que atraen"
+    NameEs: "Ra\xEDces que atraen"
+    NameEn: Drawing Roots
+    AutoNameEs: "Ra\xEDces que atraen"
+    AutoNameEn: Drawing Roots
+    Description: "Cada {interval} s, el \xE1rbol atrae a los {targets} enemigos m\xE1s
+      cercanos del \xE1rea."
     Parameters:
-    - Key: rootDuration
-      Value: 10
-    Area:
+    - Key: interval
+      Value: 3
+    - Key: targets
+      Value: 2
+    - Key: pullDuration
+      Value: 0.45
+    RangeArea:
       Shape: 0
       SquareSize: 0
+      DiamondRadius: 0
       IncludeCenter: 0
+      UpWidth: 1
+      UpDepth: 0
+      RightWidth: 1
+      RightDepth: 0
+      DownWidth: 1
+      DownDepth: 0
+      LeftWidth: 1
+      LeftDepth: 0
+    Area:
+      Shape: 3
+      SquareSize: 0
+      DiamondRadius: 3
+      IncludeCenter: 1
       UpWidth: 1
       UpDepth: 0
       RightWidth: 1

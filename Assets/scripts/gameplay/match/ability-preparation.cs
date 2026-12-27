@@ -29,11 +29,7 @@ namespace MonsterPouch.Gameplay.Match
         }
         void PrepareOpeningFlight(ActorClock actor)
         {
-            int delay=AbilityTiming.Ticks(AbilityTiming.Cast(actor.Unit.BaseStats,"aky-opening-flight"));
-            if(delay==0){BeginAkyFlight(actor);return;}
-            actor.OpeningFlightDue=tick+delay;
-            ReserveAbilityMotion(actor,"aky-opening-flight");
-            AbilityUsed?.Invoke(actor.Unit,"aky-opening-flight");
+            PrepareOpeningFlash(actor,"aky-opening-flight",() => BeginAkyFlight(actor));
         }
         bool PreparingBoulder(ActorClock actor)=>actor.OpeningFlightDue>0 || preparedBoulders.Any(b=>b.Source==actor);
         void ResolveAbilityPreparations()
@@ -52,7 +48,7 @@ namespace MonsterPouch.Gameplay.Match
                 {CancelAbilityPreparation(actor);continue;}
                 if(tick<actor.EnergyCastDue)continue;
                 var target=actor.EnergyCastTarget;
-                bool valid=Id(actor)!="sepora" || target!=null && target.CombatResetVersion==actor.EnergyCastTargetVersion && CanReach(actor,target);
+                bool valid=Id(actor)!="sepora" || SeloraStormTargets(actor).Count>0;
                 CancelAbilityPreparation(actor);
                 if(!valid){InterruptAttack(actor);continue;}
                 // The charge consumed this energy at its start. Restore it only inside
@@ -67,7 +63,9 @@ namespace MonsterPouch.Gameplay.Match
                 {preparedBoulders.Remove(cast);continue;}
                 if(tick<cast.Due)continue;
                 preparedBoulders.Remove(cast);
-                if(cast.Target==null || CanReach(cast.Source,cast.Target))QueueBoulder(cast.Source,cast.Target,cast.Timing,true);
+                if (cast.Target != null && cast.Target.IsAlive && !cast.Target.IsProtectedDuringJump && !IsInvisible(cast.Target)
+                    && Distance(cast.Source.Unit.CurrentCell, cast.Target.CurrentCell) <= N(cast.Source, "trimol-boulder", "range", 10))
+                    QueueBoulder(cast.Source, cast.Target, cast.Timing, true);
             }
         }
         void ResolveFlyingCones()
@@ -82,7 +80,7 @@ namespace MonsterPouch.Gameplay.Match
         {
             foreach(var cell in cells)
             {
-                tiles.RemoveAll(t=>t.Cell==cell&&t.Kind=="cone");
+                if (tiles.Any(t => t.Cell == cell && t.Kind == "cone")) continue;
                 var cone=new TileEffect{Source=source,Cell=cell,Kind="cone"};
                 if(!TryConsumeCone(cone))tiles.Add(cone);
             }

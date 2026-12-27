@@ -13,18 +13,25 @@ MonoBehaviour:
   m_Name: Upgrade1
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: maestro-de-las-mareas-luz-sobre-el-agua
+    EffectId: tamar-widening-tide
     Trigger: 0
     EveryAttacks: 0
     Id: maestro-de-las-mareas-luz-sobre-el-agua
-    Name: Luz sobre el agua
-    Description: "Oleaje: da\xF1o m\xE1gico {damage} por enemigo."
+    Name: Marea Amplificada
+    NameEs: Marea Amplificada
+    NameEn: Greater Tide
+    AutoNameEs: Marea Amplificada
+    AutoNameEn: Greater Tide
+    Description: "Ampl\xEDa el \xE1rea en cruz de la ola. Alcance: +{extraLength}."
     Parameters:
-    - Key: damage
-      Value: 13
-    Area:
+    - Key: extraLength
+      Value: 2
+    - Key: extraRight
+      Value: 0
+    RangeArea:
       Shape: 0
       SquareSize: 0
+      DiamondRadius: 0
       IncludeCenter: 0
       UpWidth: 1
       UpDepth: 0
@@ -34,6 +41,19 @@ MonoBehaviour:
       DownDepth: 0
       LeftWidth: 1
       LeftDepth: 0
+    Area:
+      Shape: 2
+      SquareSize: 0
+      DiamondRadius: 0
+      IncludeCenter: 0
+      UpWidth: 1
+      UpDepth: 1
+      RightWidth: 1
+      RightDepth: 2
+      DownWidth: 1
+      DownDepth: 1
+      LeftWidth: 1
+      LeftDepth: 2
     Cost: 2
     HealthBonus: 0
     DamageBonus: 0

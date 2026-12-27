@@ -57,17 +57,18 @@ public sealed class MonsterPouchBalanceIdlePreview
         using(new EditorGUILayout.VerticalScope(EditorStyles.helpBox,GUILayout.Width(300))) {
             bool hero=value?.General.IsMonster??false;
             if(!hero&&menuContext==1)menuContext=2;
-            string[] views=hero?new[]{BalanceText.L("In game","Partida"),BalanceText.L("Lobby","Lobby"),BalanceText.L("Brief","Maletín")}:
-                new[]{BalanceText.L("In game","Partida"),BalanceText.L("Brief","Maletín")};
-            int selected=GUILayout.Toolbar(hero?menuContext:menuContext==2?1:0,views);
-            menuContext=hero?selected:selected==1?2:0;
+            string[] views=hero?new[]{BalanceText.L("In game","Partida"),BalanceText.L("Lobby","Lobby"),BalanceText.L("Brief","Maletín"),BalanceText.L("Shelf","Estante")}:
+                new[]{BalanceText.L("In game","Partida"),BalanceText.L("Brief","Maletín"),BalanceText.L("Shelf","Estante")};
+            int selected=GUILayout.Toolbar(hero?menuContext:menuContext>=2?menuContext-1:0,views);
+            menuContext=hero?selected:selected>0?selected+1:0;
             if(menuContext!=0)
             {
                 bool lobby=menuContext==1;
-                EditorGUILayout.LabelField(lobby?BalanceText.L("MAIN LOBBY · PEDESTAL","LOBBY PRINCIPAL · PEDESTAL"):BalanceText.L("BRIEF · PEDESTAL","MALETÍN · PEDESTAL"),EditorStyles.boldLabel);
+                bool shelf=menuContext==3;
+                EditorGUILayout.LabelField(lobby?BalanceText.L("MAIN LOBBY · PEDESTAL","LOBBY PRINCIPAL · PEDESTAL"):shelf?BalanceText.L("DECK SHELF","ESTANTE DEL MAZO"):BalanceText.L("BRIEF · PEDESTAL","MALETÍN · PEDESTAL"),EditorStyles.boldLabel);
                 var menuCanvas=GUILayoutUtility.GetRect(290,Mathf.Clamp(availableHeight-300,220,340),GUILayout.ExpandWidth(true));
-                EditorGUI.DrawRect(menuCanvas,new Color(.065f,.085f,.11f));menuPreview.Draw(value,menuCanvas,lobby);
-                float menuPercent=(lobby?value.Visuals?.GetLobbyScale()??1:value.Visuals?.GetBriefScale()??1)*100;
+                EditorGUI.DrawRect(menuCanvas,new Color(.065f,.085f,.11f));menuPreview.Draw(value,menuCanvas,lobby?LobbyArtworkContext.BattleHome:shelf?LobbyArtworkContext.DeckShelf:LobbyArtworkContext.Standard);
+                float menuPercent=(lobby?value.Visuals?.GetLobbyScale()??1:shelf?value.Visuals?.GetShelfScale()??1:value.Visuals?.GetBriefScale()??1)*100;
                 EditorGUILayout.LabelField(menuPercent.ToString("0.##")+"% · "+BalanceText.L("base size","tamaño base"),EditorStyles.centeredGreyMiniLabel);
                 EditorGUILayout.HelpBox(BalanceText.L("Full idle body with the same size and foot placement as this menu context. The pedestal keeps its own size.","Cuerpo completo en reposo con el mismo tamaño y apoyo de pies que en este contexto. El pedestal conserva su propio tamaño."),MessageType.None);
                 return;
@@ -103,9 +104,8 @@ public sealed class MonsterPouchBalanceIdlePreview
         Sprite sprite=fallback;
         var frames=clip?.Idle;
         if(frames!=null&&frames.Length>0) {
-            float fps=clip.IdleFramesPerSecond;
-            if(float.IsNaN(fps)||float.IsInfinity(fps))fps=1;
-            sprite=frames[Mathf.FloorToInt(elapsed*Mathf.Max(.1f,fps))%frames.Length]??fallback;
+            var idle=CharacterIdleCadence.Sample(art,elapsed,CharacterIdleCadence.Seed(art.Id));
+            sprite=frames[idle.Frame(frames.Length)]??fallback;
         }
         if(sprite==null){GUI.Label(canvas,BalanceText.L("No idle assigned","Sin idle asignado"),EditorStyles.centeredGreyMiniLabel);return;}
         var texture=sprite.texture;

@@ -16,15 +16,19 @@ namespace MonsterPouch.Gameplay.Match
 
         void QueueKazuruBurst(ActorClock actor, BattleUnit target, int firstDamage)
         {
-            QueueImpact(actor, target, firstDamage, "kazuru");
+            // Unlike a multi-target volley, each ring earns a separate basic credit.
+            ScheduleImpact(actor, target, firstDamage, NewBasicEnergy(actor), "kazuru");
             if (target == null) return;
             int gap = KazuruBurstTicks(actor.Unit);
             int preparation = AbilityTiming.Ticks(GetAttackWindup(actor.Unit));
             int travel = AbilityTiming.Ticks(GetProjectileTravelTime(actor.Unit, target));
             // Snapshot this attack's damage; a buff gained/expired between rings cannot change their ratio.
             pending.Add(new PendingImpact { Source = actor, Target = target,
-                Damage = Mathf.Max(0, Mathf.RoundToInt(firstDamage * V(actor, "kazuru-ring-throw", "secondRingPercent", 70) / 100f)),
+                Damage = Mathf.Max(0, Mathf.RoundToInt(firstDamage * V(actor, "kazuru-ring-throw", "secondRingPercent", 50) / 100f)),
                 Effect = "kazuru-ring-followup", Secondary = true, Projectile = true, RequiresRange = true,
+                BasicEnergy = NewBasicEnergy(actor),
+                PreciseDamage=(decimal)firstDamage*(decimal)V(actor,"kazuru-ring-throw","secondRingPercent",50)/100m,
+                SourceResetVersion=actor.Unit.CombatResetVersion,TargetResetVersion=target.CombatResetVersion,
                 ReleaseTick = tick + preparation + gap, DueTick = tick + preparation + gap + travel });
         }
 
@@ -55,17 +59,17 @@ namespace MonsterPouch.Gameplay.Match
             var cells = PokrakBubbleCells(source.CurrentCell.Coordinates, width)
                 .Select(p => board.GetCell(p.x, p.y)).Where(c => c != null).ToArray();
             cells = ResolveAbilityArea(caster,"kazuru-rising-rings",source.CurrentCell,cells);
-            int until = tick + AbilityTiming.Ticks(V(caster, "kazuru-rising-rings", "duration", 5));
-            int bonus = Mathf.Max(0, Mathf.RoundToInt(V(caster, "kazuru-rising-rings", "damage", 15)));
+            int until = tick + EffectDurationTicks(V(caster, "kazuru-rising-rings", "duration", 3.5f));
+            int bonus = Mathf.Max(0, Mathf.RoundToInt(V(caster, "kazuru-rising-rings", "damage", 6)));
             foreach (var actor in actors)
                 if (actor.Unit != null && actor.Unit.IsAlive && actor.Unit.isActiveAndEnabled &&
-                    !actor.Unit.IsReviving && actor.Unit.Side == source.Side && cells.Contains(actor.Unit.CurrentCell))
+                    !actor.Unit.IsReviving && !actor.Unit.IsProtectedDuringJump && actor.Unit.Side == source.Side && cells.Contains(actor.Unit.CurrentCell))
                     ApplyDamageBoost(actor, bonus, 1, until);
             if (Has(caster, "kazuru-renewal"))
             {
                 // Recast replaces the schedule; no concurrent healing stacks or extra instant tick.
-                caster.KazuruHealAmount = Mathf.Max(0, Mathf.RoundToInt(V(caster, "kazuru-renewal", "heal", 10)));
-                caster.KazuruHealTicks = Mathf.Max(0, Mathf.FloorToInt(V(caster, "kazuru-renewal", "duration", 3)));
+                caster.KazuruHealAmount = Mathf.Max(0, Mathf.RoundToInt(V(caster, "kazuru-renewal", "heal", 20)));
+                caster.KazuruHealTicks = FrenzyDuration(RuleEffectId.Regeneration, EffectDurationTicks(V(caster, "kazuru-renewal", "duration", 3))) / 10;
                 caster.KazuruHealNext = tick + AbilityTiming.Ticks(1);
             }
             if (!HasEditedArea(caster,"kazuru-rising-rings")) AreaEffect?.Invoke(source, "kazuru-rising-rings", cells);
@@ -73,19 +77,21 @@ namespace MonsterPouch.Gameplay.Match
         }
 
         // Called after reductions and health shields, for impacts, executes, DoT and reflections.
-        int ApplyCombatDamage(ActorClock defender, int amount)
+        int ApplyCombatDamage(ActorClock defender, int amount)=>EronyaMechanics.Display(ApplyPreciseCombatDamage(defender,amount));
+        decimal ApplyPreciseCombatDamage(ActorClock defender,decimal amount)
         {
-            if (defender == null || defender.Unit == null || !defender.Unit.IsAlive ||
-                defender.InvulnerableUntil > tick) return 0;
-            if (amount >= defender.Unit.CurrentHealth && Has(defender, "kazuru-last-halo") && !defender.KazuruHaloUsed)
+            var unit=defender?.Unit;
+            if(unit==null||!unit.IsAlive||unit.IsRoundFrozen||unit.IsFlying||unit.IsProtectedDuringJump||defender.InvulnerableUntil>tick||amount<=0)return 0m;
+            decimal before=unit.PreciseHealth,remaining=System.Math.Max(0m,before-amount);
+            if(amount>=before&&Has(defender,"kazuru-last-halo")&&!defender.KazuruHaloUsed)
             {
-                defender.KazuruHaloUsed = true;
-                defender.KazuruHaloUntil = tick + AbilityTiming.Ticks(V(defender, "kazuru-last-halo", "duration", 2));
-                defender.InvulnerableUntil = Mathf.Max(defender.InvulnerableUntil, defender.KazuruHaloUntil);
-                amount = Mathf.Max(0, defender.Unit.CurrentHealth - 1);
-                AbilityUsed?.Invoke(defender.Unit, "kazuru-last-halo");
+                defender.KazuruHaloUsed=true;
+                defender.KazuruHaloUntil=tick+FrenzyDuration(RuleEffectId.Invulnerable, EffectDurationTicks(V(defender,"kazuru-last-halo","duration",2)));
+                defender.InvulnerableUntil=Mathf.Max(defender.InvulnerableUntil,defender.KazuruHaloUntil);
+                remaining=1m;AbilityUsed?.Invoke(unit,"kazuru-last-halo");
             }
-            return defender.Unit.ApplyDamage(amount);
+            unit.SetPreciseCombatHealth(remaining);
+            return System.Math.Max(0m,before-unit.PreciseHealth);
         }
 
         void TickKazuruEffects()
@@ -98,7 +104,7 @@ namespace MonsterPouch.Gameplay.Match
                 {
                     actor.KazuruHealTicks--;
                     actor.KazuruHealNext += AbilityTiming.Ticks(1);
-                    Heal(actor, actor.KazuruHealAmount);
+                    WithRegenerationVisual(()=>Heal(actor, actor.KazuruHealAmount));
                 }
             }
         }

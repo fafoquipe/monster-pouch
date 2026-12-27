@@ -36,13 +36,101 @@ public class ImpactPolishPlayTests
         return ui.Match.Actors[ui.Match.Player.Owned[id]];
     }
 
+    [UnityTest] public IEnumerator Qa17PombuDragonWingsTrackRealDashWithoutBaseFlames()
+    {
+        var m=ui.Match;
+        var dragon=CharacterSkinCatalog.Find("pombu-dragon");
+        ui.VerifiedCharacterSkinForActor=(unit,id)=>id=="popow" && unit.Side==m.LocalSide?dragon:null;
+        Assert.IsTrue(m.StartMatch("popow",new[]{"flo"},12394,"naturalis","naturalis"),m.Notice);
+        m.Ready(); Assert.AreEqual(MatchPhase.Combat,m.Phase);
+        float deadline=Time.realtimeSinceStartup+25;
+        while((ui.AreRoundArrivalsInProgress||ui.MapTransitionActive||LoadingArtworkScreen.IsBlocking)&&
+            Time.realtimeSinceStartup<deadline)yield return null;
+        var source=m.Actors[m.Player.Monster];
+        var view=source.GetComponent<MonsterPouch.Gameplay.Presentation.UnitPresentation>();
+        Assert.AreSame(dragon,source.GetComponent<CharacterSkinBinding>().Skin);
+        foreach(var a in m.Actors.Values)
+            if (a != source) typeof(BattleUnit).GetProperty("IsPassiveTrainingTarget").SetValue(a,true);
+        int emitted=0;
+        m.DashStarted+=(a,origin,bend,end,width,duration)=>{if(a==source)emitted++;};
+        source.AddEnergy(source.BaseStats.EnergyMax);
+        for(int i=0;emitted==0&&i<400;i++){m.Advance(.02f);yield return null;}
+        Assert.AreEqual(1,emitted);yield return null;
+        for(int i=0;i<40&&view.DashVisualProgress<.50f&&view.IsDashing;i++){m.Advance(.01f);yield return null;}
+        yield return null;yield return null;
+        Assert.IsTrue(view.IsDashing);
+        var fx=effects.GetComponentsInChildren<PombuDragonWakeGraphic>().Single();
+        var surface=fx.canvas.rootCanvas;
+        var figure=view.Renderer.GetComponentInParent<UnityEngine.Rendering.SortingGroup>();
+        Assert.IsNotNull(figure);
+        Assert.AreEqual(RenderMode.WorldSpace,surface.renderMode);
+        Assert.AreSame(ui.GameCamera,surface.worldCamera);
+        Assert.AreEqual(figure.sortingLayerID,surface.sortingLayerID);
+        Assert.Greater(surface.sortingOrder,23);
+        Assert.Less(surface.sortingOrder,figure.sortingOrder);
+        Assert.IsFalse(fx.transform.IsChildOf(ui.CanvasRoot));
+        Assert.That(fx.Progress,Is.EqualTo(view.DashVisualProgress).Within(.015f));
+        Assert.That(fx.Progress,Is.InRange(.48f,.71f));
+        Assert.IsFalse(fx.raycastTarget);
+        Assert.IsNull(Find("popow-flaming-dash"));
+        Assert.IsNull(Find("dash-flame"));
+        Assert.IsNotNull(GameObject.Find("pombu-super-gift-0"));
+        Canvas.ForceUpdateCanvases();
+        var mesh=fx.canvasRenderer.GetMesh();
+        try
+        {
+            Assert.That(mesh.vertexCount,Is.InRange(320,950));
+            // Each beam has six bands of eight vertices. The first band's
+            // projected end midpoint must stay at the feet, even after the bend.
+            var points=mesh.vertices;
+            Vector2 feet=ui.GameCamera.WorldToScreenPoint(view.VisibleGroundWorldPosition);
+            Vector2 Project(int i)=>ui.GameCamera.WorldToScreenPoint(fx.transform.TransformPoint(points[i]));
+            float TipError(int offset)=>Vector2.Distance((Project(offset+1)+Project(offset+7))*.5f,feet);
+            const int beamVertices=6*8;
+            Assert.Less(Mathf.Min(TipError(0),TipError(beamVertices)),1.5f);
+            const int wingVertices=31*5+(4+12+2)*8;
+            int root=points.Length-2*wingVertices;
+            Assert.That(root, Is.EqualTo(beamVertices).Or.EqualTo(2*beamVertices));
+            Vector2 torso=ui.GameCamera.WorldToScreenPoint(view.Renderer.bounds.center);
+            float cellPixels=Vector2.Distance(feet,ui.GameCamera.WorldToScreenPoint(
+                view.VisibleGroundWorldPosition+Vector3.right*Mathf.Abs(m.Mapper.CellSize.x)));
+            Assert.Less(Vector2.Distance(Project(root+1),torso),cellPixels*.16f+1f);
+            Assert.Less(Vector2.Distance(Project(root+wingVertices+1),torso),cellPixels*.16f+1f);
+            Assert.Greater(mesh.colors32.Count(c=>c.a>120&&c.b>195&&c.r<110),140);
+            Assert.IsFalse(mesh.colors32.Any(c=>c.r>220&&c.g<160));
+        }
+        finally{Object.Destroy(mesh);}
+        string dir=System.Environment.GetEnvironmentVariable("MONSTER_POUCH_MAP_GALLERY_CAPTURES");
+        if(!string.IsNullOrEmpty(dir))
+        {
+            System.IO.Directory.CreateDirectory(dir);
+            string path=System.IO.Path.Combine(dir,"pombu-dragon-dash.png");
+            ScreenCapture.CaptureScreenshot(path);deadline=Time.realtimeSinceStartup+12;
+            while((!System.IO.File.Exists(path)||new System.IO.FileInfo(path).Length<1500)&&
+                Time.realtimeSinceStartup<deadline)yield return null;
+            Assert.IsTrue(System.IO.File.Exists(path)&&new System.IO.FileInfo(path).Length>1500);
+        }
+        m.Pause(true);
+        Vector2 frozen=fx.Head;float phase=fx.Progress;
+        m.Advance(.4f);yield return null;yield return null;
+        Assert.AreEqual(frozen,fx.Head);Assert.AreEqual(phase,fx.Progress);
+        m.Pause(false);
+        for(int i=0;i<100&&fx!=null;i++){m.Advance(.01f);yield return null;}
+        Assert.IsTrue(fx==null);
+        Assert.AreEqual(1,emitted);
+        Assert.IsEmpty(effects.GetComponentsInChildren<PombuDragonWakeGraphic>(true));
+        ui.VerifiedCharacterSkinForActor=null;
+    }
+
     [UnityTest] public IEnumerator PopowDashEventDisplaysAreaFreezesOnPauseAndCleansUpOnMenu()
     {
+        ui.VerifiedCharacterSkinForActor=(unit,id)=>null;
         Assert.IsTrue(ui.Match.StartMatch("popow", new[] { "flo" })); ui.Match.Ready();
         ui.Match.Simulation.Step(ui.Match.Config.OpeningAbilityWindowSeconds);
         var popow = ui.Match.Actors[ui.Match.Player.Monster]; popow.AddEnergy(popow.BaseStats.EnergyMax);
         ui.Match.Simulation.Step(AbilityTiming.Cast(popow.BaseStats,"popow-super")+CombatSimulation.TickDuration); yield return null;
         Assert.IsNotNull(Find("dash-affected-lane"), "The authoritative dash event must display its affected lane.");
+        Assert.IsEmpty(effects.GetComponentsInChildren<PombuDragonWakeGraphic>(true));
         var aura=Find("dash-contact-aura"); Assert.IsNotNull(aura);
         Assert.IsFalse(aura.GetComponent<Image>().raycastTarget);
         var arcs=ui.CanvasRoot.GetComponentsInChildren<Image>().Where(i=>i.name=="hook-trail-core").ToArray();

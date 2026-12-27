@@ -15,17 +15,35 @@ MonoBehaviour:
   Definition:
     EffectId: tsu-root
     Trigger: 2
-    EveryAttacks: 2
+    EveryAttacks: 3
     Id: tsu-root
-    Name: Chicle Pegajoso
-    Description: Cada 4 ataques, inmoviliza al objetivo durante 2 s.
+    Name: Chicle Inmovilizador
+    NameEs: Chicle Inmovilizador
+    NameEn: Binding Gum
+    AutoNameEs: Chicle Inmovilizador
+    AutoNameEn: Binding Gum
+    Description: "Cada {every} ataques inmoviliza con chicle.\nDuraci\xF3n: {duration}
+      s."
     Parameters:
     - Key: every
-      Value: 3
-    - Key: duration
       Value: 2
+    - Key: duration
+      Value: 1.5
     - Key: damageOverride
       Value: -1
+    Area:
+      Shape: 0
+      SquareSize: 0
+      DiamondRadius: 0
+      IncludeCenter: 0
+      UpWidth: 1
+      UpDepth: 0
+      RightWidth: 1
+      RightDepth: 0
+      DownWidth: 1
+      DownDepth: 0
+      LeftWidth: 1
+      LeftDepth: 0
     Cost: 0
     HealthBonus: 0
     DamageBonus: 0
@@ -41,6 +59,9 @@ MonoBehaviour:
     NameEnglish: Sticky gum
     NameSpanish: Chicle adhesivo
     OverrideSize: 1
+    ArcHeightInCells: 0
+    OverridePlaybackSpeed: 0
+    PlaybackSpeed: 1
     SizePercent: 32.5
     LegacyPercent: -1
     LegacyNoteEnglish: 

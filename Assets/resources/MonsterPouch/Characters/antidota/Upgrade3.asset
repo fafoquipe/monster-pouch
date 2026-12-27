@@ -13,20 +13,23 @@ MonoBehaviour:
   m_Name: Upgrade3
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: antidota-floracion
+    EffectId: nidra-recharging-petal
     Trigger: 0
     EveryAttacks: 0
     Id: antidota-floracion
-    Name: "Floraci\xF3n"
-    Description: "Brote: Vida +{heal} a otro aliado m\xE1s herido adyacente al objetivo."
+    Name: Recarga Floral
+    NameEs: Recarga Floral
+    NameEn: Floral Charge
+    AutoNameEs: Recarga Floral
+    AutoNameEn: Floral Charge
+    Description: "Los aliados alcanzados por el p\xE9talo ganan {energy} de energ\xEDa."
     Parameters:
-    - Key: heal
-      Value: 15
-    - Key: radius
-      Value: 1
+    - Key: energy
+      Value: 3
     Area:
       Shape: 0
       SquareSize: 0
+      DiamondRadius: 0
       IncludeCenter: 0
       UpWidth: 1
       UpDepth: 0

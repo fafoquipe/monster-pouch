@@ -15,31 +15,42 @@ namespace MonsterPouch.Local
         bool rangePreviewDirty = true;
         Vector2Int? rangeTargetCell;
         int rangeShownRadius;
+        Vector2 rangeCornerA,rangeCornerB;
         BattleUnit selectedCombatActor;
+
+        bool IsUndergroundCombatUnit(OwnedUnit owned)
+            => Match.Phase == MatchPhase.Combat && owned != null && Match.Actors.TryGetValue(owned, out var actor)
+                && actor != null && actor.IsUnderground;
 
         bool TrySelectCombatUnit(OwnedUnit owned)
         {
             if(Match.Phase!=MatchPhase.Combat||owned==null||!Match.Actors.TryGetValue(owned,out var actor)||
-                actor==null||!actor.IsAlive||actor.IsReviving)return false;
+                actor==null||!actor.IsAlive||actor.IsReviving||actor.IsUnderground)return false;
             selectedCombatActor=actor;
             selectedOfferSlot=-1;
             CloseBankContents();
-            PlaySound("button");
+            PlaySound(owned.Definition.IsMonster ? "UI_heroe_seleccionar" : "UI_mini_seleccionar");
             rangePreviewDirty=true;
             return true;
         }
 
         void PreviewAttackRange(OwnedUnit owned, Vector2 screen)
         {
-            if (!Match.Player.Owns(owned)&&Match.Player.Owned.TryGetValue(owned.Definition.Id,out var current)) owned = current;
-            else if (!Match.Player.Owns(owned)&&rangeDragUnit != null && rangeDragUnit.Definition == owned.Definition)
-                owned = rangeDragUnit; // Reuse an offer preview as the pointer moves within a cell.
+            bool offerCopy = !Match.Player.Owns(owned) && Match.Player.Owned.ContainsKey(owned.Definition.Id);
+            if (offerCopy) owned = Match.Player.Owned[owned.Definition.Id];
             rangeDragUnit = owned;
             rangeDragCell = null;
             if (Contains(briefDrop,screen) || Contains(benchDrop,screen)) return;
-            var world = GameCamera.ScreenToWorldPoint(new Vector3(screen.x,screen.y,-GameCamera.transform.position.z));
-            if (!Match.Mapper.TryGetCell(world,out var cell) ||
-                !Match.Config.IsDeploymentLegal(Match.LocalSide,cell.Coordinates)) return;
+            var world = BoardVisualProjection.ScreenToWorldPlane(GameCamera, screen);
+            if (!InBoardViewport(screen) || !Match.Mapper.TryGetCell(world,out var cell)) return;
+            // BuyAndPlace treats any managed board cell as a drop for a shop upgrade.
+            if (offerCopy)
+            {
+                if (owned.Location==UnitLocation.Field)
+                    rangeDragCell=Match.Board.GetCell(owned.Deployment.x,owned.Deployment.y);
+                return;
+            }
+            if (!Match.Config.IsDeploymentLegal(Match.LocalSide,cell.Coordinates) || cell.IsBlocked) return;
             var primary=Match.Player.FindOwned(owned.Definition.Id,false);
             if(owned.Location==UnitLocation.Bench&&primary!=owned&&primary?.Location==UnitLocation.Field)
             {
@@ -49,8 +60,17 @@ namespace MonsterPouch.Local
                 return;
             }
             if (owned.IsPositionLocked(Match.Round) && cell.Coordinates != owned.Deployment) return;
-            var occupant = Match.Player.Owned.Values.FirstOrDefault(u =>
-                u.Location == UnitLocation.Field && u.Deployment == cell.Coordinates && u != owned);
+            Match.Actors.TryGetValue(owned,out var actor);
+            if (cell.ReservedBy != null && !ReferenceEquals(cell.ReservedBy, actor)) return;
+            int fieldCount=0;
+            OwnedUnit occupant=null;
+            foreach(var other in Match.Player.Owned.Values)
+            {
+                if(other.Location!=UnitLocation.Field)continue;
+                if(!other.Definition.IsMonster)fieldCount++;
+                if(other!=owned&&other.Deployment==cell.Coordinates)occupant=other;
+            }
+            if(!owned.Definition.IsMonster&&owned.Location!=UnitLocation.Field&&fieldCount>=MatchConfig.MaxFieldWhelps)return;
             if (occupant != null && (owned.Location != UnitLocation.Field || occupant.IsPositionLocked(Match.Round))) return;
             rangeDragCell = cell;
         }
@@ -60,7 +80,7 @@ namespace MonsterPouch.Local
             OwnedUnit owned = null;
             BoardCell cell = null;
             BattleUnit liveActor = null,liveTarget = null;
-            if(Match.Phase!=MatchPhase.Combat)selectedCombatActor=null;
+            if(Match.Phase!=MatchPhase.Combat || (selectedCombatActor!=null && selectedCombatActor.IsUnderground))selectedCombatActor=null;
             if (Match.Phase == MatchPhase.Preparation && !Match.Paused && modal == null && !MapTransitionActive)
             {
                 if (rangeDragUnit != null) { owned = rangeDragUnit; cell = rangeDragCell; }
@@ -73,6 +93,7 @@ namespace MonsterPouch.Local
                 liveActor=selectedCombatActor;
                 cell=liveActor.CurrentCell;
                 liveTarget=Match.Simulation?.CurrentTarget(liveActor);
+                if(liveTarget!=null && liveTarget.IsUnderground)liveTarget=null;
             }
             if ((owned == null && liveActor == null) || cell == null)
             {
@@ -88,8 +109,9 @@ namespace MonsterPouch.Local
                 attackRangePreview = root.gameObject.AddComponent<AttackRangeGraphic>();
                 attackRangePreview.raycastTarget = false;
             }
-            attackRangePreview.gameObject.SetActive(true);
+            if(!attackRangePreview.gameObject.activeSelf)attackRangePreview.gameObject.SetActive(true);
             bool selectionChanged = rangeShownUnit != owned || rangeShownCell != cell;
+            bool refreshGeometry=liveActor!=null||rangePreviewDirty||selectionChanged;
             if(liveActor!=null)
             {
                 rangeShownRadius=liveActor.BaseStats.AttackRange;
@@ -97,10 +119,12 @@ namespace MonsterPouch.Local
             }
             else if (rangePreviewDirty || selectionChanged)
             {
+                if(rangePreviewDirty || rangeShownUnit!=owned || rangeStats==null)
+                    rangeStats=UnitStats.FromDefinition(owned,Match.Round);
                 rangeShownUnit = owned;
                 rangeShownCell = cell;
                 rangePreviewDirty = false;
-                rangeShownRadius = UnitStats.FromDefinition(owned,Match.Round).AttackRange;
+                rangeShownRadius = rangeStats.AttackRange;
                 rangeTargetCell = PredictVisibleAttackTarget(owned,cell.Coordinates);
             }
             int x0 = Mathf.Max(0,cell.X-rangeShownRadius), x1 = Mathf.Min(BoardManager.Width-1,cell.X+rangeShownRadius);
@@ -108,61 +132,114 @@ namespace MonsterPouch.Local
             Vector3 a = Match.Mapper.GetWorldPosition(Match.Board.GetCell(x0,y0));
             Vector3 b = Match.Mapper.GetWorldPosition(Match.Board.GetCell(x1,y1));
             var half = new Vector3(Mathf.Abs(Match.Mapper.CellSize.x),Mathf.Abs(Match.Mapper.CellSize.y))*.5f;
-            Vector2 cornerA = WorldToPortrait(Vector3.Min(a,b)-half);
+            var cornerA = WorldToPortrait(Vector3.Min(a,b)-half);
             Vector2 cornerB = WorldToPortrait(Vector3.Max(a,b)+half);
-            Rect bounds = Rect.MinMaxRect(Mathf.Min(cornerA.x,cornerB.x),Mathf.Min(cornerA.y,cornerB.y),
-                Mathf.Max(cornerA.x,cornerB.x),Mathf.Max(cornerA.y,cornerB.y));
+            // The graphic advances its own dashed path. Stationary geometry
+            // needs no new polygons, mesh upload or stat construction.
+            if(!refreshGeometry && cornerA==rangeCornerA && cornerB==rangeCornerB)return;
+            rangeCornerA=cornerA;rangeCornerB=cornerB;
             Vector2 source = WorldToPortrait(liveActor!=null?liveActor.transform.position:Match.Mapper.GetWorldPosition(cell));
             Vector2? target = liveTarget!=null?WorldToPortrait(liveTarget.transform.position):rangeTargetCell.HasValue
                 ? RangeTargetPortraitPoint(rangeTargetCell.Value)
                 : (Vector2?)null;
+            var rangeShape=liveActor!=null?liveActor.BaseStats.BasicRangeArea:rangeStats.BasicRangeArea;
+            Rect[] shaped=null;
+            Vector2[][] shapedPolygons=null;
+            if(rangeShape?.IsEdited==true) {
+                var cells=AbilityAreaResolver.Resolve(rangeShape,cell.X,cell.Y,BoardManager.Width,BoardManager.Height);var boxes=new List<Rect>();var polygons=new List<Vector2[]>();
+                foreach(var at in cells)if(at.X!=cell.X||at.Y!=cell.Y) {
+                    var center=Match.Mapper.GetWorldPosition(Match.Board.GetCell(at.X,at.Y));var lo=WorldToPortrait(center-half);var hi=WorldToPortrait(center+half);
+                    polygons.Add(ProjectedRangeCorners(new Rect((Vector2)(center-half),(Vector2)(half*2))));
+                    boxes.Add(Rect.MinMaxRect(Mathf.Min(lo.x,hi.x),Mathf.Min(lo.y,hi.y),Mathf.Max(lo.x,hi.x),Mathf.Max(lo.y,hi.y)));
+                }
+                shaped=boxes.ToArray();shapedPolygons=polygons.ToArray();
+            }
+            attackRangePreview.SetRangeCells(shaped);
+            Vector3 minimum=Vector3.Min(a,b)-half, maximum=Vector3.Max(a,b)+half;
+            var projected=ProjectedRangeCorners(new Rect((Vector2)minimum,(Vector2)(maximum-minimum)));
+            Vector2 loCorner=projected[0],hiCorner=projected[0];
+            for(int i=1;i<projected.Length;i++)
+            {loCorner=Vector2.Min(loCorner,projected[i]);hiCorner=Vector2.Max(hiCorner,projected[i]);}
+            var bounds=Rect.MinMaxRect(loCorner.x,loCorner.y,hiCorner.x,hiCorner.y);
+            attackRangePreview.SetProjectedGeometry(projected,shapedPolygons);
             attackRangePreview.SetPreview(bounds,source,target,cell.Coordinates,rangeTargetCell,selectionChanged,liveActor!=null);
         }
+
+        Vector2[] ProjectedRangeCorners(Rect world) => new[] {
+            WorldToPortrait(new Vector3(world.xMin,world.yMax)),
+            WorldToPortrait(new Vector3(world.xMax,world.yMax)),
+            WorldToPortrait(new Vector3(world.xMax,world.yMin)),
+            WorldToPortrait(new Vector3(world.xMin,world.yMin)) };
 
         Vector2 RangeTargetPortraitPoint(Vector2Int cell) =>
             WorldToPortrait(Match.Mapper.GetWorldPosition(Match.Board.GetCell(cell.x,cell.y)));
 
+        // A private scratch board. Only occupy it synchronously while querying
+        // the real selector. No hidden preparation data or live actors enter it.
+        BoardManager forecastBoard;
+        readonly List<BattleUnit> forecastActors=new List<BattleUnit>(16);
+        readonly List<BattleUnit> forecastMonsters=new List<BattleUnit>(4);
+        readonly List<BattleUnit> forecastWhelps=new List<BattleUnit>(16);
+        readonly List<PreparationShadowPosition> forecastShadows=new List<PreparationShadowPosition>(8);
+        UnitStats anonymousStats,rangeStats;
+        int usedMonsters,usedWhelps;
+        void DisposeRangeForecast()
+        {
+            if(forecastBoard!=null)Destroy(forecastBoard.gameObject);
+            forecastBoard=null;forecastActors.Clear();forecastMonsters.Clear();forecastWhelps.Clear();
+            forecastShadows.Clear();rangeStats=null;rangePreviewDirty=true;
+        }
+
+        BattleUnit PlaceForecast(bool monster,string id,UnitStats stats,BoardSide side,Vector2Int at)
+        {
+            var pool=monster?forecastMonsters:forecastWhelps;
+            int index=monster?usedMonsters++:usedWhelps++;
+            if(index==pool.Count)
+            {
+                var go=new GameObject("Range actor"){hideFlags=HideFlags.HideAndDontSave};
+                go.transform.SetParent(forecastBoard.transform,false);
+                pool.Add(monster?(BattleUnit)go.AddComponent<MonsterUnit>():go.AddComponent<WhelpUnit>());
+            }
+            var actor=pool[index];
+            actor.Initialize(id,side,stats);
+            if(!forecastBoard.TryOccupyCell(actor,at.x,at.y))return null;
+            forecastActors.Add(actor);
+            return actor;
+        }
+
         Vector2Int? PredictVisibleAttackTarget(OwnedUnit selected, Vector2Int destination)
         {
-            // Resolve against a disposable copy of the revealed formation. Never move
-            // live actors or consult the opponent's hidden preparation positions.
-            var root = new GameObject("Range prediction") { hideFlags = HideFlags.HideAndDontSave };
+            Match.CollectPreparationShadows(Match.RivalSide,forecastShadows);
+            if(forecastShadows.Count==0)return null;
+            if(forecastBoard==null)
+            {
+                var root=new GameObject("Range prediction"){hideFlags=HideFlags.HideAndDontSave};
+                forecastBoard=root.AddComponent<BoardManager>();
+                var anonymous=new UnitDefinition{Id="anonymous-position",MaxHealth=1,Damage=0,AttackRange=1,AttackInterval=1000,MoveInterval=1000};
+                anonymousStats=UnitStats.FromDefinition(new OwnedUnit(anonymous),Match.Round);
+            }
+            usedMonsters=usedWhelps=0;
             try
             {
-                var board = root.AddComponent<BoardManager>();
-                var units = new List<BattleUnit>();
-                BattleUnit Add(OwnedUnit owned, BoardSide side, Vector2Int at)
+                forecastBoard.gameObject.SetActive(true);
+                var source=PlaceForecast(selected.Definition.IsMonster,Match.LocalSide+"-"+selected.Definition.Id,
+                    rangeStats,Match.LocalSide,destination);
+                foreach(var ally in Match.Player.Owned.Values)
                 {
-                    var go = new GameObject(owned.Definition.Id);
-                    go.transform.SetParent(root.transform,false);
-                    BattleUnit actor = owned.Definition.IsMonster
-                        ? (BattleUnit)go.AddComponent<MonsterUnit>() : go.AddComponent<WhelpUnit>();
-                    actor.Initialize(side+"-"+owned.Definition.Id,side,UnitStats.FromDefinition(owned,Match.Round));
-                    if (!board.TryOccupyCell(actor,at.x,at.y)) return null;
-                    units.Add(actor);
-                    return actor;
+                    if(ally==selected||ally.Location!=UnitLocation.Field)continue;
+                    var at=ally.Deployment==destination?selected.Deployment:ally.Deployment;
+                    PlaceForecast(ally.Definition.IsMonster,Match.LocalSide+"-"+ally.Definition.Id,
+                        UnitStats.FromDefinition(ally,Match.Round),Match.LocalSide,at);
                 }
-                var source = Add(selected,Match.LocalSide,destination);
-                foreach (var ally in Match.Player.Owned.Values)
-                {
-                    if (ally == selected || ally.Location != UnitLocation.Field) continue;
-                    var at = ally.Deployment == destination ? selected.Deployment : ally.Deployment;
-                    Add(ally,Match.LocalSide,at);
-                }
-                var echoes = Match.Round == 1 && Match.InitialOpponent != null
-                    ? new[] { Match.InitialOpponent } : Match.PreviousOpponent.ToArray();
-                foreach (var echo in echoes.GroupBy(e=>e.Position).Select(g=>g.First()))
-                {
-                    var definition = Match.Config.Get(echo.UnitId);
-                    if (definition != null)
-                        Add(echo.Inspection ?? new OwnedUnit(definition),Match.RivalSide,echo.Position);
-                }
-                return CombatTargetSelector.SelectTarget(board,source,units).Target?.CurrentCell?.Coordinates;
+                foreach(var position in forecastShadows)
+                    PlaceForecast(false,Match.RivalSide+"-anonymous-position-"+position.Token,anonymousStats,Match.RivalSide,position.Cell);
+                return CombatTargetSelector.SelectTarget(forecastBoard,source,forecastActors).Target?.CurrentCell?.Coordinates;
             }
             finally
             {
-                root.SetActive(false);
-                Destroy(root);
+                foreach(var actor in forecastActors)forecastBoard.ReleaseUnit(actor);
+                forecastActors.Clear();
+                forecastBoard.gameObject.SetActive(false);
             }
         }
     }

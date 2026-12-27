@@ -8,7 +8,7 @@ namespace MonsterPouch.Local.Boards
     public sealed class RoadCharacter
     {
         public string Id, Name;
-        public bool Owned, HideLockedArtwork;
+        public bool Owned, HideLockedArtwork, IsHero;
     }
     public sealed class RoadWorld
     {
@@ -18,7 +18,8 @@ namespace MonsterPouch.Local.Boards
     }
     public sealed class RoadReward
     {
-        public string Id, Title, IconResource;
+        public string Id, Title, IconResource, Details;
+        public bool Royal;
         public long Trophies;
         public RoadRewardStatus Status;
     }
@@ -26,6 +27,8 @@ namespace MonsterPouch.Local.Boards
     {
         public bool Spanish;
         public long Trophies;
+        public long HighestTrophies;
+        public long ReachedTrophies => Math.Max(Trophies, HighestTrophies);
         public RoadWorld[] Worlds=Array.Empty<RoadWorld>();
         public RoadReward[] Rewards=Array.Empty<RoadReward>();
         public string Error;
@@ -34,11 +37,18 @@ namespace MonsterPouch.Local.Boards
     // Pure geometry shared by renderer and focused safe-area/state checks.
     public static class ProgressionRoadLayout
     {
-        public const float StepHeight=112;
-        public static int Columns(float width)=>Mathf.Clamp(Mathf.FloorToInt((width-32)/64),4,7);
-        public static float WorldHeight(float width,int characters)=>236+Mathf.Ceil(characters/(float)Columns(width))*82;
-        public static float StepCenter(float width,int step)=>width*.5f+Mathf.Sin(step*Mathf.PI/3)*Mathf.Min(96,(width-148)*.45f);
-        public static long CurrentStep(long trophies)=>Math.Min(1500,Math.Max(0,trophies)/50*50);
+        public const int CardColumns = 4;
+        public const float CardGap = 6;
+        public static float CardWidth(float width) => Mathf.Min(112, (width - 24 - (CardColumns - 1) * CardGap) / CardColumns);
+        public static float CardHeight(float width) => CardWidth(width) * 152 / 112;
+        public static float ArenaMiniatureSize(float width) => Mathf.Clamp(width*.38f,128,178);
+        public static float ArenaHeaderHeight(float width) => Mathf.Max(160,ArenaMiniatureSize(width)+16);
+        public static float WorldHeight(float width,int characters) => ArenaHeaderHeight(width)+22 + Mathf.CeilToInt(characters/(float)CardColumns) * (CardHeight(width) + CardGap);
+        public static float PlatformWidth(float width) => Mathf.Min(216,width * .415f);
+        public static float StepHeight(float width) => 66 + PlatformWidth(width)*261/415;
+        static readonly float[] laneCenters = { .41f, .70f, .50f, .29f, .52f, .745f };
+        public static float StepCenter(float width,int step) => width * laneCenters[step - 1];
+        public static long CurrentStep(long trophies)=>Math.Min(MonsterPouch.Gameplay.Profiles.GuestProgressionCatalogue.FinalTrophies,Math.Max(0,trophies)/50*50);
         public static float FocusOffset(float center,float viewHeight,float contentHeight)=>Mathf.Clamp(center-viewHeight*.55f,0,Mathf.Max(0,contentHeight-viewHeight));
     }
 }

@@ -97,7 +97,7 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             var pokrak = Unit(DocumentedRoster.CreatePokrak(), 2, 7);
             var ally = Unit(DocumentedRoster.CreateRosie(), 2, 8); Begin(pokrak, ally, Enemy());
             var actor = Actor(ally);
-            Call("CastPokrakBubbles", Actor(pokrak)); Assert.AreEqual(.2f, sim.PokrakBubbleReduction(ally), .001f);
+            Call("CastPokrakBubbles", Actor(pokrak)); Assert.AreEqual(.25f, sim.PokrakBubbleReduction(ally), .001f);
             Call("ApplyReduction", actor, .3f, 10, "guard");
             Assert.AreEqual(0, sim.PokrakBubbleReduction(ally));
             Call("CastPokrakBubbles", Actor(pokrak));
@@ -149,7 +149,7 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             Call("Heal", actor, 100); Assert.AreEqual(640, unit.CurrentHealth);
         }
 
-        [Test] public void GochansExplicitlyStackableMarksKeepIndependentLifespans()
+        [Test] public void GochansPersonalBurnRefreshesOneNonStackingStream()
         {
             var definition = DocumentedRoster.CreateGochan();
             definition.Tricks.Single(t => t.EffectId == "gochan-burn").Parameters = new[] { P("damage", 8), P("duration", 2) };
@@ -163,9 +163,9 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
                 Call("ApplyHitEffects", impact, Actor(enemy));
             }
             Mark(); sim.Step(1); Assert.AreEqual(992, enemy.CurrentHealth);
-            Mark(); sim.Step(1); Assert.AreEqual(976, enemy.CurrentHealth);
-            sim.Step(1); Assert.AreEqual(968, enemy.CurrentHealth);
-            sim.Step(2); Assert.AreEqual(968, enemy.CurrentHealth, "A new mark must not renew the older one.");
+            Mark(); sim.Step(1); Assert.AreEqual(984, enemy.CurrentHealth);
+            sim.Step(1); Assert.AreEqual(976, enemy.CurrentHealth);
+            sim.Step(2); Assert.AreEqual(976, enemy.CurrentHealth, "Refreshing a personal burn keeps one stream and renews its duration.");
         }
 
         [Test] public void ResetRemovesReceivedEffectsWithoutLeakingThemIntoTheNextCombat()

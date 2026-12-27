@@ -13,32 +13,19 @@ MonoBehaviour:
   m_Name: Upgrade2
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: guarda-veterano-corteza-compartida
+    EffectId: veldor-lasting-roots
     Trigger: 0
     EveryAttacks: 0
     Id: guarda-veterano-corteza-compartida
-    Name: Corteza compartida
-    Description: "Liana da escudo {shield}, {duration} s, al aliado m\xE1s herido
-      a {range} casillas."
+    Name: "Raíces Duraderas"
+    NameEs: "Raíces Duraderas"
+    AutoNameEs: "Raíces Duraderas"
+    NameEn: "Lasting Roots"
+    AutoNameEn: "Lasting Roots"
+    Description: "Duración de raíces: +{extraDuration} s."
     Parameters:
-    - Key: shield
-      Value: 10
-    - Key: duration
-      Value: 4
-    - Key: range
-      Value: 3
-    Area:
-      Shape: 0
-      SquareSize: 0
-      IncludeCenter: 0
-      UpWidth: 1
-      UpDepth: 0
-      RightWidth: 1
-      RightDepth: 0
-      DownWidth: 1
-      DownDepth: 0
-      LeftWidth: 1
-      LeftDepth: 0
+    - Key: extraDuration
+      Value: 1.5
     Cost: 2
     HealthBonus: 0
     DamageBonus: 0

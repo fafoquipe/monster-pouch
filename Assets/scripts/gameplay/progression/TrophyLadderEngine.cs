@@ -67,7 +67,7 @@ namespace MonsterPouch.Gameplay.Progression
             {
                 var stage = policy.Stages[i];
                 if (stage == null || !ValidId(stage.StageId) || !stageIds.Add(stage.StageId) ||
-                    (stage.DefeatLossOverride.HasValue && stage.DefeatLossOverride.Value <= 0) ||
+                    (stage.DefeatLossOverride.HasValue && stage.DefeatLossOverride.Value < 0) ||
                     !ValidId(stage.BoardId) || !boards.TryGetValue(stage.BoardId, out var role) ||
                     role == TrophyBoardRole.PaidCosmetic || role == TrophyBoardRole.OwnedCosmetic || role == TrophyBoardRole.Unspecified ||
                     (i == 0 && (stage.MinimumTrophies != policy.MinimumTrophies.Value || role != TrophyBoardRole.InitialProgression)) ||
@@ -76,6 +76,9 @@ namespace MonsterPouch.Gameplay.Progression
             }
             if (policy.Stages.Length > 1 && policy.InitialTrophies.Value >= policy.Stages[1].MinimumTrophies)
             { reason = "The explicit starting score must resolve to the initial progression stage."; return false; }
+            if(policy.LocalBotRule!=null&&(!ValidId(policy.LocalBotRule.SourceModeId)||
+                policy.LocalBotRule.WinGain<=0||policy.LocalBotRule.TrophyCeiling<=policy.InitialTrophies.Value))
+            { reason="A local bot rule needs a mode, positive gain and a ceiling above the initial score.";return false; }
             engine = new TrophyLadderEngine(policy, catalogue, approvedPredecessor);
             reason = "";
             return true;
@@ -141,7 +144,7 @@ namespace MonsterPouch.Gameplay.Progression
                 return Result(TrophyLadderStatus.Conflict, "The revision or adjudicated pre-match score differs from current state.", state);
             if (state.Matches.Any(item => item.Receipt.EligibilityEvidenceId == receipt.EligibilityEvidenceId))
                 return Result(TrophyLadderStatus.Conflict, "This adjudication evidence belongs to another recorded match.", state);
-            var status = Calculate(receipt, out var recorded, out reason);
+            var status = Calculate(receipt, state.HighestTrophies, out var recorded, out reason);
             if (status != TrophyLadderStatus.Ready) return Result(status, reason, state);
             var next = CanonicalState(state);
             next.Version = StateVersion;
@@ -179,12 +182,13 @@ namespace MonsterPouch.Gameplay.Progression
             return stages;
         }
 
-        TrophyLadderStatus Calculate(TrophyMatchReceipt receipt, out TrophyRecordedMatch recorded, out string reason)
+        TrophyLadderStatus Calculate(TrophyMatchReceipt receipt, long highestBefore, out TrophyRecordedMatch recorded, out string reason)
         {
             recorded = null; reason = "";
             if (receipt.OpponentTrophiesBefore < policy.MinimumTrophies.Value)
             { reason = "The adjudicated opponent score is below the configured minimum."; return TrophyLadderStatus.InvalidRequest; }
-            if (receipt.Eligibility != TrophyMatchEligibility.ApprovedCompetitive)
+            bool localBot=policy.LocalBotRule!=null&&receipt.SourceModeId==policy.LocalBotRule.SourceModeId;
+            if (receipt.Eligibility != (localBot?TrophyMatchEligibility.ApprovedLocalBot:TrophyMatchEligibility.ApprovedCompetitive))
             { reason = "Competitive eligibility has not been approved by an adjudicator."; return TrophyLadderStatus.NotEligible; }
             if (receipt.Outcome != TrophyMatchOutcome.Victory && receipt.Outcome != TrophyMatchOutcome.Defeat)
             { reason = "Only victory and defeat are configured; other outcomes require an approved rule."; return TrophyLadderStatus.NeedsConfiguration; }
@@ -198,6 +202,13 @@ namespace MonsterPouch.Gameplay.Progression
             long loss = stage.DefeatLossOverride ?? band.LossAmount;
             decimal after = (decimal)receipt.PlayerTrophiesBefore +
                 (receipt.Outcome == TrophyMatchOutcome.Victory ? (decimal)band.WinGain : -(decimal)loss);
+#if !ERONYA_BOT_BETA
+            // Use the replayed historical high, not the current score: losing cups cannot
+            // reopen bot gains after reaching the ceiling. Defeats against bots are free.
+            if(localBot)after=(decimal)receipt.PlayerTrophiesBefore+
+                (receipt.Outcome==TrophyMatchOutcome.Victory&&highestBefore<policy.LocalBotRule.TrophyCeiling?
+                    Math.Min(policy.LocalBotRule.WinGain,policy.LocalBotRule.TrophyCeiling-receipt.PlayerTrophiesBefore):0);
+#endif
             if (after < policy.MinimumTrophies.Value)
             {
                 if (policy.MinimumRule != TrophyMinimumRule.ClampToMinimum)
@@ -256,7 +267,7 @@ namespace MonsterPouch.Gameplay.Progression
                 if (item == null || !ValidReceiptIdentity(item.Receipt) || item.Receipt.PlayerId != state.PlayerId ||
                     item.Receipt.PlayerTrophiesBefore != current || !matches.Add(item.Receipt.MatchId) ||
                     !evidence.Add(item.Receipt.EligibilityEvidenceId) ||
-                    calculator.Calculate(item.Receipt, out var expected, out _) != TrophyLadderStatus.Ready ||
+                    calculator.Calculate(item.Receipt, highest, out var expected, out _) != TrophyLadderStatus.Ready ||
                     expected.DifferenceBandIndex != item.DifferenceBandIndex || expected.StageId != item.StageId || expected.AppliedDelta != item.AppliedDelta ||
                     expected.TrophiesAfter != item.TrophiesAfter)
                 { reason = "The ladder history does not reproduce its recorded adjustments."; return TrophyLadderStatus.InvalidState; }
@@ -315,6 +326,8 @@ namespace MonsterPouch.Gameplay.Progression
         static TrophyLadderPolicy CopyPolicy(TrophyLadderPolicy source) => new TrophyLadderPolicy {
             PolicyId = source.PolicyId, Version = source.Version, InitialTrophies = source.InitialTrophies,
             MinimumTrophies = source.MinimumTrophies, MinimumRule = source.MinimumRule,
+            LocalBotRule=source.LocalBotRule==null?null:new TrophyLocalBotRule {
+                SourceModeId=source.LocalBotRule.SourceModeId,WinGain=source.LocalBotRule.WinGain,TrophyCeiling=source.LocalBotRule.TrophyCeiling},
             DifferenceBands = source.DifferenceBands.Select(b => new TrophyDifferenceBand {
                 UpperOpponentDifferenceExclusive = b.UpperOpponentDifferenceExclusive, WinGain = b.WinGain, LossAmount = b.LossAmount }).ToArray(),
             Stages = source.Stages.Select(s => new TrophyLadderStage { StageId = s.StageId, MinimumTrophies = s.MinimumTrophies,
@@ -344,6 +357,11 @@ namespace MonsterPouch.Gameplay.Progression
                 WriteText(writer, catalogue.CatalogueId); writer.Write(catalogue.Version); writer.Write(catalogue.Boards.Length);
                 foreach (var board in catalogue.Boards.OrderBy(b => b.BoardId, StringComparer.Ordinal))
                 { WriteText(writer, board.BoardId); writer.Write((int)board.Role); }
+                // Keep the exact byte stream of all older policies when this rule is absent.
+                if(policy.LocalBotRule!=null) {
+                    WriteText(writer,"MonsterPouch.TrophyLadder.LocalBot.v1");
+                    WriteText(writer,policy.LocalBotRule.SourceModeId);writer.Write(policy.LocalBotRule.WinGain);writer.Write(policy.LocalBotRule.TrophyCeiling);
+                }
                 writer.Flush();
                 using (var sha = SHA256.Create()) return BitConverter.ToString(sha.ComputeHash(stream.ToArray())).Replace("-", "");
             }

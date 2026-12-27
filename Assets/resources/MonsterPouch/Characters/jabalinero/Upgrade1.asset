@@ -13,27 +13,19 @@ MonoBehaviour:
   m_Name: Upgrade1
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: jabalinero-veneno-maduro
+    EffectId: zarek-twin-javelins
     Trigger: 0
     EveryAttacks: 0
     Id: jabalinero-veneno-maduro
-    Name: Veneno maduro
-    Description: "Punta t\xF3xica: veneno {damagePerSecond} m\xE1gico/s."
+    Name: "Doble Jabalina"
+    NameEs: "Doble Jabalina"
+    NameEn: "Twin Javelins"
+    AutoNameEs: "Doble Jabalina"
+    AutoNameEn: "Twin Javelins"
+    Description: "Básico: +{projectiles} proyectil a otro enemigo lejano."
     Parameters:
-    - Key: damagePerSecond
-      Value: 5
-    Area:
-      Shape: 0
-      SquareSize: 0
-      IncludeCenter: 0
-      UpWidth: 1
-      UpDepth: 0
-      RightWidth: 1
-      RightDepth: 0
-      DownWidth: 1
-      DownDepth: 0
-      LeftWidth: 1
-      LeftDepth: 0
+    - Key: projectiles
+      Value: 1
     Cost: 2
     HealthBonus: 0
     DamageBonus: 0
@@ -43,7 +35,6 @@ MonoBehaviour:
     HealOnHit: 0
     BonusEveryHits: 0
     BonusDamage: 0
-  ProjectileVisuals: []
   Icon: {fileID: 21300000, guid: 692521cc6be68ea2223f58e148a04221, type: 3}
   Effect: {fileID: 0}
   Sound: {fileID: 0}

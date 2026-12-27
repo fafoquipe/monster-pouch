@@ -174,8 +174,8 @@ public static class MonsterPouchNationUiAcceptance
                         }
                         var description=Find(sheet,"Description viewport").GetComponentInChildren<Text>();
                         string expectedCopy=ability==null?LocalGameUI.BasicAttackDetailText(owned):GameText.AbilityDescription(ability,definition,es);
-                        Check(r,c,!string.IsNullOrWhiteSpace(expectedCopy)&&description.text.StartsWith(expectedCopy,StringComparison.Ordinal)&&!description.text.Contains("{"),"Real rendered description "+key);
-                        Check(r,c,description.color==Color.black&&description.cachedTextGenerator.vertexCount>4,"Native black glyphs render "+key);
+                        Check(r,c,!string.IsNullOrWhiteSpace(expectedCopy)&&PlayerDescriptionFormatter.WithoutMarkup(description.text).StartsWith(expectedCopy,StringComparison.Ordinal)&&!description.text.Contains("{"),"Real rendered description "+key);
+                        Check(r,c,description.supportRichText&&description.cachedTextGenerator.vertexCount>4,"Native rich glyphs render "+key);
                         if(ability!=null)
                         {
                             string title=GameText.AbilityName(ability,es);

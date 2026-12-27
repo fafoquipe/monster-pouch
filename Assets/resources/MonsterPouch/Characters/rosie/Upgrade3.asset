@@ -13,15 +13,19 @@ MonoBehaviour:
   m_Name: Upgrade3
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: rosie-control-immunity
+    EffectId: rosie-wider-bloom
     Trigger: 0
     EveryAttacks: 0
     Id: rosie-control-immunity
-    Name: "P\xE9talos Libres"
-    Description: "La rosa otorga inmunidad al control durante 3 s, tambi\xE9n a Rosie."
+    Name: "Rosa Amplia"
+    NameEs: "Rosa Amplia"
+    NameEn: "Wider Rose"
+    AutoNameEs: "Rosa Amplia"
+    AutoNameEn: "Wider Rose"
+    Description: "Anchura de la rosa: +{widthBonus}."
     Parameters:
-    - Key: duration
-      Value: 5
+    - Key: widthBonus
+      Value: 1
     Cost: 3
     HealthBonus: 0
     DamageBonus: 0

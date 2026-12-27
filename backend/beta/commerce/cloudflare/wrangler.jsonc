@@ -1,0 +1,25 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "moe-commerce-beta",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-11-27",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "durable_objects": {
+    "bindings": [{ "name": "COMMERCE", "class_name": "CommerceDurableObject" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["CommerceDurableObject"] }],
+  "triggers": { "crons": ["*/15 * * * *"] },
+  "observability": { "enabled": false },
+  "vars": {
+    "HOST_READY": "true",
+    "PURCHASES_ENABLED": "false",
+    "AUTHORITATIVE_SPENDING_READY": "false",
+    "ALLOW_TEST_PURCHASES": "false",
+    "REQUIRE_TEST_PURCHASES": "true",
+    "QA_ACCOUNT_BINDINGS": "",
+    "UGS_PROJECT_ID": "c600bc6a-62a6-4cf3-8dc2-9657e7c301a4",
+    "UGS_ENVIRONMENT_ID": "a4238c9e-7cfe-405f-8156-47ca00d76bc9",
+    "UGS_ENVIRONMENT_NAME": "production"
+  }
+}

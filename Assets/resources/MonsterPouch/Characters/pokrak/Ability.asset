@@ -17,16 +17,21 @@ MonoBehaviour:
     Trigger: 1
     EveryAttacks: 0
     Id: pokrak-bubbles
-    Name: Burbujas Protectoras
-    Description: "Burbujas en un \xE1rea de 3\xD73, incluido Pokrak: reducen el 20%
-      del da\xF1o recibido durante 2 s."
+    Name: "Burbujas Protectoras"
+    NameEs: "Burbujas Protectoras"
+    NameEn: "Protective Bubbles"
+    AutoNameEs: "Burbujas Protectoras"
+    AutoNameEn: "Protective Bubbles"
+    Description: "Escudo reductor: {reduction} %. Área: {width}×{width}. Duración: {duration} s."
     Parameters:
     - Key: width
       Value: 3
     - Key: reduction
-      Value: 30
+      Value: 25
     - Key: duration
-      Value: 1
+      Value: 3
+    - Key: energyPerAlly
+      Value: 2
     - Key: castDuration
       Value: 0.6
     - Key: holdDuration

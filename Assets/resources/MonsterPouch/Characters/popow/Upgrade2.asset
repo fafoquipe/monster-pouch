@@ -17,13 +17,21 @@ MonoBehaviour:
     Trigger: 2
     EveryAttacks: 3
     Id: popow-sweep
-    Name: Gancho Barrido
-    Description: Golpea 3 casillas y aturde durante 0.5 s.
+    Name: Golpe Lateral
+    NameEs: Golpe Lateral
+    AutoNameEs: Golpe Lateral
+    NameEn: Flanking Blow
+    AutoNameEn: Flanking Blow
+    Description: Cada {every} básicos, el golpe añade {sideCells} casillas laterales, inflige {damage} de daño y aturde {duration} s.
     Parameters:
     - Key: every
       Value: 3
+    - Key: sideCells
+      Value: 2
     - Key: duration
-      Value: 1.5
+      Value: 1
+    - Key: damage
+      Value: 5
     Cost: 3
     HealthBonus: 0
     DamageBonus: 0

@@ -12,14 +12,58 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 511ff38c74f24bcaaebcfb1a3166968f, type: 3}
   m_Name: Attack
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAttack
+  EffectsAuthored: 0
+  BasicEffects: []
   Kind: 1
-  DisplayName: "Ataque b\xE1sico"
+  SlowPercent: 0
+  SlowDuration: 0
+  BurnDamage: 0
+  BurnDuration: 0
+  StunDuration: 0
+  EnergyDrain: 0
+  DisarmDuration: 0
+  Piercing: 0
+  AllyHeal: 0
+  TravelRange: 0
+  Width: 0
+  RangeArea:
+    Shape: 0
+    SquareSize: 0
+    DiamondRadius: 0
+    IncludeCenter: 0
+    UpWidth: 1
+    UpDepth: 0
+    RightWidth: 1
+    RightDepth: 0
+    DownWidth: 1
+    DownDepth: 0
+    LeftWidth: 1
+    LeftDepth: 0
+  ImpactArea:
+    Shape: 0
+    SquareSize: 0
+    DiamondRadius: 0
+    IncludeCenter: 0
+    UpWidth: 1
+    UpDepth: 0
+    RightWidth: 1
+    RightDepth: 0
+    DownWidth: 1
+    DownDepth: 0
+    LeftWidth: 1
+    LeftDepth: 0
+  ImpactAtCaster: 0
+  DisplayName: "Ca\xF1onazo de Orvek"
+  DisplayNameEs: "Ca\xF1onazo de Orvek"
+  DisplayNameEn: Orvek Cannon Shot
+  AutoDisplayNameEs: "Ca\xF1onazo de Orvek"
+  AutoDisplayNameEn: Orvek Cannon Shot
   Description: "Da\xF1o m\xE1gico: {basicDamage}. Alcance: {basicRange}. Cada {basicInterval}
     s."
   Damage: 6
   Range: 4
   Interval: 1.5
-  Windup: 0.3
+  Windup: 1
   Hold: 0.14
   Recovery: 0.26
   ProjectileSpeed: 6
@@ -29,7 +73,10 @@ MonoBehaviour:
     NameEnglish: Slag shot
     NameSpanish: Disparo de escoria
     OverrideSize: 1
-    SizePercent: 36.3
+    ArcHeightInCells: 0
+    OverridePlaybackSpeed: 0
+    PlaybackSpeed: 1
+    SizePercent: 39.9
     LegacyPercent: -1
     LegacyNoteEnglish: 
     LegacyNoteSpanish: 

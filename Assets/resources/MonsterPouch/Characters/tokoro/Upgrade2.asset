@@ -13,22 +13,19 @@ MonoBehaviour:
   m_Name: Upgrade2
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: tokoro-ice-cream
+    EffectId: tokoro-stun-recharge
     Trigger: 0
     EveryAttacks: 0
     Id: tokoro-ice-cream
-    Name: "Helader\xEDa Improvisada"
-    Description: "Al aturdirse, deja helados: curan 10 o hacen recibir +20% de da\xF1o
-      durante 3 s."
+    Name: "Carga de Aturdimiento"
+    NameEs: "Carga de Aturdimiento"
+    AutoNameEs: "Carga de Aturdimiento"
+    NameEn: "Stun Charge"
+    AutoNameEn: "Stun Charge"
+    Description: "Mientras está aturdido:\nEnergía por segundo: {stunEnergy}."
     Parameters:
-    - Key: heal
-      Value: 15
-    - Key: weaknessPercent
-      Value: 20
-    - Key: duration
-      Value: 2
-    - Key: travelDuration
-      Value: 0.9
+    - Key: stunEnergy
+      Value: 1
     Cost: 3
     HealthBonus: 0
     DamageBonus: 0
@@ -38,17 +35,7 @@ MonoBehaviour:
     HealOnHit: 0
     BonusEveryHits: 0
     BonusDamage: 0
-  ProjectileVisuals:
-  - VariantId: flight
-    RendererId: cone
-    NameEnglish: Thrown ice cream
-    NameSpanish: Helado arrojado
-    OverrideSize: 1
-    SizePercent: 30
-    LegacyPercent: -1
-    LegacyNoteEnglish: 
-    LegacyNoteSpanish: 
-    Frames: []
+  ProjectileVisuals: []
   Icon: {fileID: 0}
   Effect: {fileID: 0}
   Sound: {fileID: 0}

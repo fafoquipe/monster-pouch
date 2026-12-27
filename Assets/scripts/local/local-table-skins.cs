@@ -1,5 +1,6 @@
 using System;
 using UnityEngine;
+using MonsterPouch.Gameplay.Match;
 using MonsterPouch.Gameplay.Presentation;
 using UnityEngine.UI;
 
@@ -12,7 +13,15 @@ namespace MonsterPouch.Local
     {
         public const string PreferenceKey="monster-pouch.map-skin";
         // Existing preferences remain exact; new players begin with Naturalis.
-        public static TableStyle Current=>FromMapId(PlayerPrefs.GetString(LocalAccountPreferences.Key(PreferenceKey),"naturalis"));
+        public static TableStyle Current=>FromMapId(SavedMapId());
+        static string SavedMapId()
+        {
+            var map=PlayerPrefs.GetString(LocalAccountPreferences.Key(PreferenceKey),"");
+            if(KnownMap(map))return map;
+            var lobby=PlayerPrefs.GetString(LocalAccountPreferences.Key(LobbyPreferenceKey),"");
+            return KnownMap(lobby)?lobby:"naturalis";
+        }
+        public static void MigrateSelection()=>Select(Current);
         public static string MapId(TableStyle style)
         {
             switch(style)
@@ -49,17 +58,16 @@ namespace MonsterPouch.Local
             style==TableStyle.Geothar||style==TableStyle.Volkanar||style==TableStyle.Aireola;
         public static NationBoardArtwork NationArtwork(TableStyle style)=>
             Resources.Load<NationBoardArtwork>("MonsterPouch/Styles/Nations/"+MapId(style));
-        public static Sprite MiniWorld(TableStyle style)=>NationArtwork(style)?.Miniature??
-            Resources.Load<Sprite>("MonsterPouch/UI/MiniWorlds/"+MapId(style));
-        public static string Name(TableStyle style)=>style==TableStyle.GrandCasaHotel?"GRAND CAS HOTEL":
-            style==TableStyle.CasinoNight?(GameText.Spanish?"CASINO NOCHE":"NIGHT CASINO"):
+        public static Sprite MiniWorld(TableStyle style)=>MapMiniatureArtwork.Get(MapId(style));
+        public static string Name(TableStyle style)=>style==TableStyle.GrandCasaHotel?"CASINO":
+            style==TableStyle.CasinoNight?(GameText.Spanish?"TEMPLO INFINITO":"INFINITE TEMPLE"):
             style==TableStyle.Aireola?"AIREOLA":
             style==TableStyle.CampoReal?(GameText.Spanish?"CAMPO REAL":"ROYAL COURT"):
             style==TableStyle.Naturalis?"NATURALIS":style==TableStyle.Aquarion?"AQUARION":
             style==TableStyle.Geothar?"GEOTHAR":style==TableStyle.Volkanar?"VOLKANAR":
             (GameText.Spanish?"PARQUE DE JUEGOS":"PLAYGROUND");
         public const string LobbyPreferenceKey="monster-pouch.lobby-style";
-        public static TableStyle Lobby=>LobbyThemeSelection.BaseStyle(LobbyThemeSelection.Id);
+        public static TableStyle Lobby=>Current;
         public static void SelectLobby(TableStyle style)=>LobbyThemeSelection.Select(MapId(style));
         public static bool IsLounge=>Lobby==TableStyle.GrandCasaHotel;
         public static bool IsRoyal=>Lobby==TableStyle.CampoReal;
@@ -76,6 +84,7 @@ namespace MonsterPouch.Local
         public static void Select(TableStyle style)
         {
             PlayerPrefs.SetString(LocalAccountPreferences.Key(PreferenceKey),MapId(style));
+            PlayerPrefs.SetString(LocalAccountPreferences.Key(LobbyPreferenceKey),MapId(style));
             PlayerPrefs.Save();
         }
     }
@@ -83,31 +92,113 @@ namespace MonsterPouch.Local
     public sealed partial class LocalGameUI
     {
         TableStyle? renderedArenaStyle,requestedArenaStyle;
+        bool selectingMenuMap;
         MapIrisTransition mapTransition;
+        bool roundMapTransitionPending;
+        int roundMapTransitionGeneration;
+        CanvasGroup mapInputGate;
+        bool mapInputWasInteractive,mapInputWasBlocking;
         public bool MapTransitionActive=>mapTransition!=null&&mapTransition.IsRunning;
-        public TableStyle DisplayedArenaStyle => Match.IsOnline?CardTableTheme.FromMapId(Match.RoundMap):CardTableTheme.Current;
+        void BlockMapTransitionInput()
+        {
+            if(mapInputGate!=null||CanvasRoot==null)return;
+            mapInputGate=CanvasRoot.GetComponent<CanvasGroup>();
+            if(mapInputGate==null)mapInputGate=CanvasRoot.gameObject.AddComponent<CanvasGroup>();
+            mapInputWasInteractive=mapInputGate.interactable;mapInputWasBlocking=mapInputGate.blocksRaycasts;
+            mapInputGate.interactable=false;mapInputGate.blocksRaycasts=false;
+        }
+        void RestoreMapTransitionInput()
+        {
+            if(mapInputGate!=null)
+            {mapInputGate.interactable=mapInputWasInteractive;mapInputGate.blocksRaycasts=mapInputWasBlocking;}
+            mapInputGate=null;
+        }
+        void UpdateMapTransitionInput()
+        {
+            UpdateRoundAnnouncementLifetime();
+            if(MapTransitionActive)return;
+            PresentPendingRoundAnnouncement();
+            if(Match!=null&&Match.RoundIntroductionPending)return;
+            roundMapTransitionPending=false;RestoreMapTransitionInput();
+        }
+        void CancelRoundMapTransitionOnMenu()
+        {
+            if(Match.Phase==MatchPhase.Menu)CancelRoundMapTransition();
+        }
+        void CancelRoundMapTransition()
+        {
+            roundMapTransitionGeneration++;
+            CancelRoundAnnouncement();
+            if(!roundMapTransitionPending)return;
+            roundMapTransitionPending=false;
+            if(mapTransition!=null)mapTransition.Cancel();
+            requestedArenaStyle=renderedArenaStyle;RestoreMapTransitionInput();
+        }
+        void BeginRoundMapTransition(Action complete)
+        {
+            if(complete==null)return;
+            if(this==null||!isActiveAndEnabled||CanvasRoot==null||Match.Phase!=MatchPhase.RoundResult)
+            {complete();return;}
+            if(roundMapTransitionPending)return;
+            CancelRoundAnnouncement();
+            var owner=Match;string session=owner.SessionId;int round=owner.Round;
+            int generation=++roundMapTransitionGeneration;roundMapTransitionPending=true;
+            var style=owner.IsTraining?CardTableTheme.Current:
+                CardTableTheme.FromMapId(((round+1)&1)==1?owner.HostMap:owner.GuestMap);
+            selectingMenuMap=false;requestedArenaStyle=style;
+            StopMenuSlide();boardGesture.Cancel();EndDragPreview();BlockMapTransitionInput();
+            if(mapTransition==null)mapTransition=MapIrisTransition.Create(transform);
+            mapTransition.SetViewport(sceneryCamera.rect);
+            mapTransition.Play(style,()=>
+            {
+                if(!roundMapTransitionPending||generation!=roundMapTransitionGeneration||
+                    Match!=owner||owner.SessionId!=session||owner.Round!=round||owner.Phase!=MatchPhase.RoundResult)return;
+                // The controller alone mutates the round. Changed may rebuild the
+                // page here, but ApplyRoundMap cannot start another iris.
+#if UNITY_ANDROID && DEVELOPMENT_BUILD && !UNITY_EDITOR
+                double qa14RoundChange=UnityEngine.Time.realtimeSinceStartupAsDouble;
+#endif
+                complete();
+                if(!roundMapTransitionPending||generation!=roundMapTransitionGeneration||
+                    Match!=owner||owner.Phase==MatchPhase.Menu)return;
+                SetArenaStyle(DisplayedArenaStyle);RenderPage();
+#if UNITY_ANDROID && DEVELOPMENT_BUILD && !UNITY_EDITOR
+                UnityEngine.Debug.LogFormat(UnityEngine.LogType.Log,UnityEngine.LogOption.NoStacktrace,null,"[EronyaQA] RoundChange {0}ms",
+                    (int)((UnityEngine.Time.realtimeSinceStartupAsDouble-qa14RoundChange)*1000));
+#endif
+                if(owner.SessionId==session&&owner.Round==round+1&&owner.Phase==MatchPhase.Preparation)
+                    QueueRoundAnnouncement(session,owner.Round,generation,DisplayedArenaStyle);
+            });
+        }
+        public TableStyle DisplayedArenaStyle => Match.Phase==MatchPhase.Menu || Match.IsTraining
+            ? CardTableTheme.Current : CardTableTheme.FromMapId(Match.RoundMap);
         void SetArenaStyle(TableStyle style)
         {
             var arena=FindFirstObjectByType<CardTableArena>();
             if(arena!=null)arena.SetTheme(style);
             renderedArenaStyle=style;requestedArenaStyle=style;
+            UpdatePlaygroundAperture(Match.Phase == MatchPhase.Menu);
         }
         void ApplyRoundMap()
         {
+            if(roundMapTransitionPending)return;
             var style=DisplayedArenaStyle;
             if(renderedArenaStyle==null){SetArenaStyle(style);return;}
             // Local selection preferences intentionally still describe the old visible scene.
             // Rebuilds must not replace its pending transition with that old preference.
             if(MapTransitionActive)
-            {if(!Match.IsOnline||requestedArenaStyle==style)return;}
+            {if(requestedArenaStyle==style || (selectingMenuMap && Match.Phase==MatchPhase.Menu))return;}
             else if(renderedArenaStyle==style){requestedArenaStyle=style;return;}
             TransitionMap(style,false);
         }
         void TransitionMap(TableStyle style,bool reopenSelector)=>BeginMapTransition(style,reopenSelector,false);
         void BeginMapTransition(TableStyle style,bool reopenSelector,bool saveSelection)
         {
+            if(MapTransitionActive && requestedArenaStyle==style && selectingMenuMap==saveSelection)return;
+            selectingMenuMap=saveSelection;BlockMapTransitionInput();
             requestedArenaStyle=style;StopMenuSlide();boardGesture.Cancel();EndDragPreview();
             if(mapTransition==null)mapTransition=MapIrisTransition.Create(transform);
+            mapTransition.SetViewport(Match.Phase == MatchPhase.Menu ? new Rect(0, 0, 1, 1) : sceneryCamera.rect);
             mapTransition.Play(style,()=>
             {
                 if(saveSelection)CardTableTheme.Select(style);
@@ -123,71 +214,43 @@ namespace MonsterPouch.Local
         void LoadTableArtwork()
         {
             var style=CardTableTheme.LobbyDefinition;
-            var square=CardTableTheme.NationArtwork(CardTableTheme.Lobby)?.LobbyBackground??
-                (style!=null?style.LobbyBackground:Resources.Load<Sprite>("MonsterPouch/UI/Scenery/"+CardTableTheme.MapId(CardTableTheme.Lobby)+"-square"));
-            homeBackground=Resources.Load<Sprite>("MonsterPouch/UI/home-background");
-            if(CardTableTheme.IsLounge)homeBackground=Resources.Load<Sprite>("MonsterPouch/UI/TableSkins/lounge-home")??homeBackground;
-            if(CardTableTheme.IsRoyal)homeBackground=Resources.Load<Sprite>("MonsterPouch/UI/TableSkins/royal-home")??homeBackground;
-            var original=Resources.Load<Sprite>("MonsterPouch/UI/deck-background-clean")
-                ??Resources.Load<Sprite>("MonsterPouch/UI/deck-background-no-whelp-lights")
-                ??Resources.Load<Sprite>("MonsterPouch/UI/deck-background");
-            deckBackground=CardTableTheme.IsRoyal?Resources.Load<Sprite>("MonsterPouch/UI/TableSkins/royal-deck")??original:CardTableTheme.IsLounge
-                ?Resources.Load<Sprite>("MonsterPouch/UI/TableSkins/lounge-deck")??original:original;
-            if(square!=null){homeBackground=square;deckBackground=square;}
+            // All nine selectable maps own their current artwork in the nation catalog.
+            homeBackground=deckBackground=CardTableTheme.NationArtwork(CardTableTheme.Lobby)?.LobbyBackground;
+            if(homeBackground==null)Debug.LogError("Missing map background: "+CardTableTheme.MapId(CardTableTheme.Lobby));
             blueFrame=CardTableTheme.IsRoyal?new Color(.30f,.13f,.10f):CardTableTheme.IsLounge?new Color(.035f,.19f,.20f):new Color(.03f,.15f,.43f);
             brightBlue=CardTableTheme.IsRoyal?new Color(.56f,.20f,.23f):CardTableTheme.IsLounge?new Color(.035f,.34f,.34f):new Color(.03f,.45f,.87f);
             if(style!=null){blueFrame=style.Panel;brightBlue=style.Accent;}
             paper=style!=null?style.Paper:CardTableTheme.IsRoyal?new Color(1,.96f,.86f):CardTableTheme.IsLounge?new Color(.98f,.95f,.86f):new Color(.87f,.97f,1);
         }
 
-        bool editingLobbyStyle=true;
         static readonly TableStyle[] SelectableStyles={TableStyle.Default,TableStyle.GrandCasaHotel,TableStyle.CampoReal,
             TableStyle.Naturalis,TableStyle.Aquarion,TableStyle.Geothar,TableStyle.Volkanar,TableStyle.CasinoNight,TableStyle.Aireola};
-        public void ShowLobbySkins(){editingLobbyStyle=true;ShowTableSkins();}
-        public void ShowMapSkins(){editingLobbyStyle=false;ShowTableSkins();}
+        // Compatibility entry points all open the one player-facing MAPS gallery.
+        public void ShowLobbySkins()=>ShowTableSkins();
+        public void ShowMapSkins()=>ShowTableSkins();
         public void ShowTableSkins()
         {
-            ReloadGuestAvailability();RefreshTrophyBoardAccess();
-            CloseModal();
-            modal=Panel(CanvasRoot,"Scenario skins",new Rect(0,0,540,960),blueFrame);
-            var tabs=BluePanel(modal,"Styles tabs",MenuRect(new Rect(16,24,508,172),0),paper);
-            RenderCollectionTabs(tabs,true);
-            GameButton(tabs,"×",new Rect(428,12,68,68),OpenDecks,false,30);
-            GameButton(tabs,"LOBBY",new Rect(12,92,236,68),ShowLobbySkins,editingLobbyStyle,19).name="styles-lobby-tab";
-            GameButton(tabs,GameText.Spanish?"MAPA":"MAP",new Rect(260,92,236,68),ShowMapSkins,!editingLobbyStyle,19).name="styles-map-tab";
-            Label(modal,(editingLobbyStyle?(GameText.Spanish?"Tu lobby: ":"Your lobby: "):(GameText.Spanish?"Tu mapa: ":"Your map: "))+
-                (editingLobbyStyle?LobbyThemeSelection.Name(LobbyThemeSelection.Id):CardTableTheme.Name(CardTableTheme.Current)),MenuRect(new Rect(20,204,500,26),0),15,paper);
-            if(!editingLobbyStyle)
-            {
-                RenderMapGallery(modal);
-                modal.gameObject.AddComponent<StyleSelectorTouchTargets>().Refresh();
-                RaiseMenuNavigation();
-                return;
-            }
-            RenderLobbySkinGallery(modal);
-            modal.gameObject.AddComponent<StyleSelectorTouchTargets>().Refresh();
-            RaiseMenuNavigation();
+            if(Match==null||Match.Phase!=MonsterPouch.Gameplay.Match.MatchPhase.Menu)return;
+            ReloadGuestAvailability();RefreshTrophyBoardAccess();CloseModal();
+            modal=Panel(CanvasRoot,"Map gallery",new Rect(0,0,540,960),Color.clear);
+            Panel(modal,"Map gallery surface",MapGalleryVisibleRect(),new Color32(219,224,224,255)).gameObject.AddComponent<MapGalleryBackdrop>();
+            var header=Panel(modal,"Map gallery header",MenuRect(new Rect(16,24,508,100),0),Color.clear,false);
+            RenderCollectionTabs(header,true);
+            GameButton(header,"×",new Rect(428,12,68,68),OpenDecks,false,30);
+            Label(modal,GameText.Spanish?"ELIGE TU MAPA":"CHOOSE YOUR MAP",MenuRect(new Rect(24,110,492,34),0),24,new Color32(37,53,59,255),FontStyle.Bold,TextAnchor.MiddleLeft);
+            RenderMapGallery(modal);modal.gameObject.AddComponent<StyleSelectorTouchTargets>().Refresh();RaiseMenuNavigation();
         }
-
-        public void SelectLobbyStyle(TableStyle style)=>SelectLobbyStyle(CardTableTheme.MapId(style));
+        public void SelectLobbyStyle(TableStyle style)=>SelectTableSkin(style);
         public void SelectLobbyStyle(string id)
         {
-            if(Match.Phase!=MonsterPouch.Gameplay.Match.MatchPhase.Menu||!LobbyThemeIdentity.IsKnown(id)||!CardTableTheme.KnownMap(id))return;
-            var style=LobbyThemeSelection.BaseStyle(id);
-            if(!ReloadGuestAvailability()||!CanSelectTrophyBoard(style))return;
-            StopMenuSlide();boardGesture.Cancel();
-            editingLobbyStyle=true;
-            if(mapTransition==null)mapTransition=MapIrisTransition.Create(transform);
-            mapTransition.Play(style,()=>{LobbyThemeSelection.Select(id);LoadTableArtwork();RenderPage();ShowLobbySkins();});
+            if(CardTableTheme.KnownMap(id))SelectTableSkin(CardTableTheme.FromMapId(id));
         }
-
         public void SelectTableSkin(bool lounge)=>SelectTableSkin(lounge?TableStyle.GrandCasaHotel:TableStyle.Default);
         public void SelectTableSkin(TableStyle style)=>SelectTableSkin(style,true);
         void SelectTableSkin(TableStyle style,bool reopenSelector)
         {
             if(Match.Phase!=MonsterPouch.Gameplay.Match.MatchPhase.Menu)return;
             if(!ReloadGuestAvailability()||!CanSelectTrophyBoard(style))return;
-            editingLobbyStyle=false;
             if(renderedArenaStyle==style&&!MapTransitionActive)
             {CardTableTheme.Select(style);LoadTableArtwork();RenderPage();if(reopenSelector)ShowTableSkins();return;}
             BeginMapTransition(style,reopenSelector,true);

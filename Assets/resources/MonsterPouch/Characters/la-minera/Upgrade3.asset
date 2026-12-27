@@ -17,26 +17,23 @@ MonoBehaviour:
     Trigger: 0
     EveryAttacks: 0
     Id: la-minera-derrumbe
-    Name: Derrumbe
-    Description: "Fractura causa {secondaryDamage} f\xEDsico a los dem\xE1s enemigos
-      en radio {radius} del objetivo; no reduce su ARM."
+    Name: Campo Minado
+    NameEs: Campo Minado
+    AutoNameEs: Campo Minado
+    NameEn: Minefield
+    AutoNameEn: Minefield
+    Description: 'Deja minas al moverse bajo tierra. Explotan al pisarlas un rival o tras {duration} s: {damage} de daño en el área.'
     Parameters:
-    - Key: secondaryDamage
-      Value: 8
-    - Key: radius
-      Value: 1
+    - Key: damage
+      Value: 12
+    - Key: duration
+      Value: 5
+    - Key: triggerDelay
+      Value: 0.3
     Area:
       Shape: 1
       SquareSize: 3
-      IncludeCenter: 0
-      UpWidth: 1
-      UpDepth: 1
-      RightWidth: 1
-      RightDepth: 0
-      DownWidth: 1
-      DownDepth: 0
-      LeftWidth: 1
-      LeftDepth: 0
+      IncludeCenter: 1
     Cost: 3
     HealthBonus: 0
     DamageBonus: 0

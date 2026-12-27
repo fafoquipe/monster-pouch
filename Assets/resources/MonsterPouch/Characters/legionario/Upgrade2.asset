@@ -17,11 +17,17 @@ MonoBehaviour:
     Trigger: 0
     EveryAttacks: 0
     Id: legionario-segunda-marcha
-    Name: Segunda marcha
-    Description: 'Paso ardiente: {duration} s.'
+    Name: Ímpetu Inicial
+    NameEs: Ímpetu Inicial
+    AutoNameEs: Ímpetu Inicial
+    NameEn: Opening Fury
+    AutoNameEn: Opening Fury
+    Description: 'FLASH: velocidad de ataque +{attackSpeed}% durante {boostDuration} s al comenzar la ronda.'
     Parameters:
-    - Key: duration
-      Value: 8
+    - Key: attackSpeed
+      Value: 30
+    - Key: boostDuration
+      Value: 5
     Area:
       Shape: 0
       SquareSize: 0

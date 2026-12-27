@@ -30,14 +30,14 @@ namespace MonsterPouch.Gameplay.Match
             if (!HasEditedArea(source,effect)) return original().ToList();
             var cells = new HashSet<BoardCell>(ResolveAbilityArea(source,effect,origin,Array.Empty<BoardCell>(),excluded,emitEffect:emitEffect));
             // Snapshot recipients once before damage, healing, push or control can move a unit.
-            return EronyaOrder(actors.Where(a=>EronyaValidActor(a) && a.Unit.Side==side &&
+            return EronyaOrder(actors.Where(a=>EronyaValidActor(a) && !a.Unit.IsProtectedDuringJump && a.Unit.Side==side &&
                 (includeSource || a!=source) && (!visibleOnly || !IsInvisible(a.Unit)) && cells.Contains(a.Unit.CurrentCell)),origin).ToList();
         }
 
         IEnumerable<ActorClock> LegacyAbilityNeighbors(ActorClock source, string effect, BoardCell origin, BoardSide side)
         {
             var cells = ResolveAbilityArea(source,effect,origin,AreaCells(origin,1));
-            return actors.Where(a=>a.Unit!=null && a.Unit.IsAlive && a.Unit.Side==side && cells.Contains(a.Unit.CurrentCell)).ToList();
+            return actors.Where(a=>a.Unit!=null && a.Unit.IsAlive && !a.Unit.IsProtectedDuringJump && a.Unit.Side==side && cells.Contains(a.Unit.CurrentCell)).ToList();
         }
     }
 }

@@ -105,13 +105,46 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             simulation.Step(.4f); Assert.AreEqual(0, ally.Shield);
         }
 
-        [Test] public void OpeningTrickCastsAtZeroTimeForFreeAndOnlyOnce()
+        [TestCase(-1f)] [TestCase(.4f)] [TestCase(0f)]
+        public void OpeningTrickPreparesThenCastsForFreeAndOnlyOnce(float editedCast)
         {
-            var suki = Unit(DocumentedRoster.CreateSuki(), 2, 8, BoardSide.Blue, 1, 2); var ally = Ally(2, 7); var enemy = Ally(5, 0, BoardSide.Red);
-            simulation = new CombatSimulation(board); var flights = new List<CombatSimulation.FishShieldFlight>(); simulation.FishShieldLaunched += flights.Add;
-            Begin(suki, ally, enemy); Assert.AreEqual(1, flights.Count); Assert.AreEqual(0, flights[0].StartedAt);
-            Assert.AreEqual(25, suki.Shield); Assert.AreEqual(0, suki.Energy); Assert.AreEqual(0, ally.Shield);
-            simulation.Step(.7f); Assert.AreEqual(25, ally.Shield); simulation.Step(1); Assert.AreEqual(1, flights.Count);
+            var character = Resources.Load<MonsterPouch.Gameplay.Characters.CharacterDefinition>("MonsterPouch/Characters/suki/Character");
+            Assert.IsNotNull(character);
+            var definition = character.CreateRuntimeDefinition();
+            var opening = definition.Tricks.Single(t => t.EffectId == "suka-opening-shield");
+            Assert.AreEqual(.2f, AbilityBalance.Value(opening, "castDuration"), "Authored stock preparation is migrated.");
+            if (editedCast >= 0)
+                opening.Parameters = AbilityBalance.Resolve(opening).Where(p => p.Key != "castDuration")
+                    .Concat(new[] { P("castDuration", editedCast) }).ToArray();
+            int slot = Array.IndexOf(definition.Tricks, opening);
+            var suki = Unit(definition, 2, 8, BoardSide.Blue, slot);
+            var ally = Ally(2, 7); var enemy = Ally(5, 0, BoardSide.Red);
+            simulation = new CombatSimulation(board);
+            var flights = new List<CombatSimulation.FishShieldFlight>();
+            simulation.FishShieldLaunched += flights.Add;
+            Begin(suki, ally, enemy);
+            int preparation = OpeningFlashTiming.PreparationTicks(suki.BaseStats, "suka-opening-shield");
+            float expectedCast = editedCast < 0 ? .2f : editedCast;
+            Assert.AreEqual(expectedCast, suki.BaseStats.AbilityValue("suka-opening-shield", "castDuration", -1));
+            Assert.AreEqual(Mathf.CeilToInt(expectedCast / CombatSimulation.TickDuration - .00001f), preparation);
+            if (preparation > 0)
+            {
+                Assert.IsEmpty(flights); Assert.AreEqual(0, suki.Shield); Assert.AreEqual(0, suki.Energy);
+                Assert.IsTrue(simulation.CaptureActionPreparation(suki).IsOpeningFlash);
+                simulation.Step((preparation - 1) * CombatSimulation.TickDuration);
+                Assert.IsEmpty(flights); Assert.AreEqual(0, suki.Shield); Assert.AreEqual(0, ally.Shield);
+                simulation.Step(CombatSimulation.TickDuration);
+            }
+            Assert.AreEqual(1, flights.Count);
+            Assert.AreEqual(preparation * CombatSimulation.TickDuration, flights[0].StartedAt, .00001f);
+            int shield = Mathf.RoundToInt(AbilityBalance.Value(definition.BaseAbility, "shield"));
+            Assert.Greater(shield, 0);
+            Assert.AreEqual(shield, suki.Shield); Assert.AreEqual(0, suki.Energy); Assert.AreEqual(0, ally.Shield);
+            simulation.Step(AbilityBalance.Value(definition.BaseAbility, "travelDuration"));
+            Assert.AreEqual(shield, ally.Shield);
+            simulation.Step(1); Assert.AreEqual(1, flights.Count, "Opening shield releases only once, including an explicitly edited zero.");
+            Assert.AreEqual(.2f, AbilityBalance.Value(character.CreateRuntimeDefinition().Tricks[slot], "castDuration"),
+                "Editing the runtime clone must leave the authored resource unchanged.");
         }
 
         [TestCase(0)] [TestCase(1)]

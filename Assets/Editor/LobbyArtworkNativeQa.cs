@@ -16,7 +16,7 @@ using Object = UnityEngine.Object;
 // Temporary QA only. Explicit Begin/Capture/Restore; never runs on load.
 public static class LobbyArtworkNativeQa
 {
-    const string Root = "C:/Users/HP VICTUS/OneDrive/Documentos/ChatGPT/monsters-pouch/eronya-lobbies-20261029/separated-nine/evidence/native";
+    static readonly string Root = Path.GetFullPath("Logs/lobby-artwork/native");
     const BindingFlags Any = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static;
     static LocalGameUI UI => Object.FindFirstObjectByType<LocalGameUI>();
     static readonly string[] Styles = { "lounge", "casino-night", "volkanar", "geothar", "naturalis",
@@ -44,7 +44,7 @@ public static class LobbyArtworkNativeQa
     {
         if (phase != "before" && phase != "after") throw new ArgumentException("before or after");
         if (!Status().StartsWith("Ready;")) throw new InvalidOperationException("Isolated preview is not ready.");
-        string folder = Path.Combine("C:/Users/HP VICTUS/OneDrive/Documentos/ChatGPT/monsters-pouch/eronya-lobbies-20261029/coverage-correction/evidence/native", phase);
+        string folder = Path.Combine(Root, "coverage", phase);
         if (Directory.Exists(folder)) throw new InvalidOperationException("Preserve previous coverage evidence.");
         Directory.CreateDirectory(folder);
         UI.StartCoroutine(Guard(RunCoverage(folder, phase == "after"), folder));
@@ -156,7 +156,7 @@ public static class LobbyArtworkNativeQa
                     typeof(LocalGameUI).GetMethod("SelectLobbyStyle", new[] { typeof(string) }).Invoke(UI, new object[] { selected });
                     yield return Settle(MapIrisTransition.Duration + .2f);
                     Check(LobbyThemeSelection.Id == selected && PlayerPrefs.GetString(CardTableTheme.LobbyPreferenceKey) == selected, "Lobby selection did not persist.");
-                    Check(PlayerPrefs.GetString(CardTableTheme.PreferenceKey) == savedMap, "Lobby changed the map preference.");
+                    Check(PlayerPrefs.GetString(CardTableTheme.PreferenceKey) == selected, "Confirmed map and lobby selection did not persist together.");
                     UI.CloseModal(); UI.OpenHome(); yield return Settle(); ValidateArtwork(selected);
                     yield return Shot(folder, dimensions + "-selector-return-" + selected);
                 }

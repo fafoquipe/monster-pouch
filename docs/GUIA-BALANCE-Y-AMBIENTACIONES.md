@@ -33,7 +33,7 @@ El ID interno permanece estable. Cambia `General.DisplayName` para renombrar; no
 
 **Duplicar configuración como borrador** crea assets independientes con ID nuevo, fuera del catálogo activo. Antes de añadir el borrador a `MatchConfig.Characters`, revisa su ataque, tres mejoras, referencias de arte y validación. La duplicación conserva el comportamiento del personaje fuente; un comportamiento de habilidad nuevo requiere código de simulación, descripción y presentación además del asset. Un ID nuevo no adquiere automáticamente el comportamiento especial de otro personaje.
 
-La simulación se organiza en `Assets/scripts/gameplay/match/`, con efectos identificados por `EffectId`; `AbilityBalance` conecta parámetros y descripciones. Mantén los cálculos dentro de la simulación compartida, y los efectos gráficos en presentación. Prueba el comportamiento, el consumo de energía/tiempo, sus tres mejoras y el hash de configuración para ambos clientes. Los campos opcionales de prefab/sonido aún no están conectados a todas las rutas de presentación; ver los pendientes en `REDISENO-INTEGRAL-20261013.md`.
+La simulación en [gameplay/match](../Assets/scripts/gameplay/match) identifica efectos mediante `EffectId`. `AbilityBalance` conecta parámetros y descripciones. Mantén los cálculos en la simulación compartida y los efectos gráficos en presentación. Prueba el consumo de energía y tiempo, las tres mejoras y el hash de configuración en ambos clientes. Verifica que cada ruta de presentación resuelva su prefab y sonido.
 
 ## Cambiar arte de personajes
 
@@ -75,7 +75,7 @@ El nombre online proviene de `OnlineRoom`; el check animado refleja el estado de
 
 `Assets/resources/MonsterPouch/Progression.asset` define XP por partida/victoria, requisitos por nivel y recompensas con ID. `PlayerProgress` guarda el historial y evita conceder dos veces una misma partida. Los desbloqueos configurados aún requieren conectarse al contenido que deba restringirse; no se inventan recompensas nuevas.
 
-Ejecuta EditMode para balance/persistencia y PlayMode para interfaz, combate e integración. Los resultados de esta revisión se guardan en `Logs/local-validation/`; las capturas corresponden a Game View. La medición de FPS/RAM y Relay entre dispositivos requiere hardware conectado y una sesión real.
+Ejecuta EditMode para balance y persistencia, y PlayMode para interfaz, combate e integración. Sigue la [lista de verificación](MonsterPouch/QA_CHECKLIST.md) para registrar resultados y separar las comprobaciones de editor de las de dispositivo.
 
 ### Empaquetado móvil de piezas
 

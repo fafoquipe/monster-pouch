@@ -62,7 +62,7 @@ public sealed class ShieldEffectCardsPlayTests
             yield return null;
             var viewport=ui.CanvasRoot.GetComponentsInChildren<RectTransform>().Single(r=>r.name=="Description viewport");
             string rendered=viewport.GetComponentInChildren<Text>().text;
-            Assert.AreEqual(GameText.AbilityDescription(ability,definition,true),rendered,item[1]);
+            Assert.AreEqual(GameText.AbilityDescription(ability,definition,true),PlayerDescriptionFormatter.WithoutMarkup(rendered),item[1]);
             Assert.IsNotEmpty(rendered);StringAssert.DoesNotContain("{",rendered);StringAssert.DoesNotContain("retirado",rendered);
         }
     }

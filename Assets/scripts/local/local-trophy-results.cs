@@ -22,8 +22,13 @@ namespace MonsterPouch.Local
         readonly HashSet<string> observedTrophyMatches=new HashSet<string>(StringComparer.Ordinal);
         public bool TrophySavePending=>pendingTrophyResults.Count>0;
 
+        // Peer agreement is diagnostic evidence, never a server reward receipt.
+        // Keep this closed until a trusted result/persistence contract is integrated.
+        static bool OnlineResultsHaveServerAuthority => false;
+
         void RecordVerifiedTrophyMatch(VerifiedOnlineMatchResult result)
         {
+            if(!OnlineResultsHaveServerAuthority)return;
             if(result==null||online==null||Match==null||!Match.IsOnline||Match.IsTraining||
                 Match.Phase!=MatchPhase.MatchResult||Match.WinsToWin!=3||result.LocalSessionId!=Match.SessionId||
                 result.PlayerWins!=Match.PlayerWins||result.OpponentWins!=Match.BotWins||
@@ -42,6 +47,7 @@ namespace MonsterPouch.Local
         // awards from XP history, bot wins or a single round, and never import QA.
         public void RetryTrophyResults()
         {
+            if(!OnlineResultsHaveServerAuthority){pendingTrophyResults.Clear();return;}
             if(guestProfileStore==null||pendingTrophyResults.Count==0)return;
             while(pendingTrophyResults.Count>0)
             {

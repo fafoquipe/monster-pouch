@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using MonsterPouch.Gameplay.Match;
+using MonsterPouch.Gameplay.Machines;
 using MonsterPouch.Gameplay.Profiles;
 using MonsterPouch.Local;
 using NUnit.Framework;
@@ -64,12 +65,15 @@ public sealed class DevelopmentAccountModePlayTests
     [UnityTest] public IEnumerator DevelopmentDefaultShowsAllBoardsAndOneHomeDailyCasesRouteInBothLanguages()
     {
         var profile = ReadProfile();
-        Assert.AreEqual(44, profile.GetOwnedCharacterIds().Count);
+        Assert.AreEqual(45, profile.GetOwnedCharacterIds().Count);
+        Assert.IsNotNull(CharacterSkinRuntime.Selection);
+        foreach (var skin in CharacterSkinCatalog.All) Assert.IsTrue(CharacterSkinRuntime.Selection.CanUse(skin), skin.Id);
+        Assert.IsNull(ui.CharacterSkinCommerce, "The isolated visual account must not request canonical purchases.");
         foreach (TableStyle style in Enum.GetValues(typeof(TableStyle))) Assert.IsTrue(ui.CanSelectTrophyBoard(style), style.ToString());
         foreach (bool es in new[] { true, false })
         {
             GameText.SetLanguage(es); ui.RenderPage(); yield return null;
-            Assert.AreEqual("DAILY CASES", Button("Lobby cases").GetComponentInChildren<Text>().text);
+            Assert.AreEqual(es ? "ESTUCHES" : "CASES", Button("Lobby cases").GetComponentInChildren<Text>().text);
             Button("Lobby cases").onClick.Invoke(); yield return null;
             Assert.IsTrue(Has("Pouch room panel")); Button("Close pouch room").onClick.Invoke(); yield return null;
             Button("Lobby settings").onClick.Invoke(); yield return null;
@@ -107,15 +111,72 @@ public sealed class DevelopmentAccountModePlayTests
         Button("Confirm development account change").onClick.Invoke(); yield return WaitForUi();
         var fresh = ReadProfile();
         Assert.AreNotEqual(before, fresh.ProfileId); Assert.AreEqual(DevelopmentAccountMode.Fresh, fresh.DevelopmentMode);
-        Assert.IsTrue(Has("Starter selection")); Assert.IsEmpty(fresh.GetOwnedCharacterIds());
+        Assert.IsFalse(Has("Starter selection"));
+        Assert.AreEqual(1, fresh.StarterSelections.Count);
+        Assert.AreEqual(StarterRoster.QuickReceiptId, fresh.Starter.ReceiptId);
+        Assert.AreEqual("cael", fresh.Starter.Deck.Monster);
+        CollectionAssert.AreEquivalent(new[] { "cael", "arboreo", "guarda-veterano" }, fresh.GetOwnedCharacterIds());
+        Assert.AreEqual(GuestOnboardingStage.Tutorial, fresh.OnboardingStage);
+        Assert.IsTrue(ui.FirstContactTutorialActive);
+        foreach (var skin in CharacterSkinCatalog.All) Assert.IsFalse(CharacterSkinRuntime.Selection?.CanUse(skin) == true, skin.Id);
         Assert.AreEqual(0, fresh.Trophies); Assert.IsFalse(ui.CanSelectTrophyBoard(TableStyle.CampoReal));
         yield return Load();
-        Assert.AreEqual(fresh.ProfileId, ReadProfile().ProfileId); Assert.IsTrue(Has("Starter selection"));
-        Button("Starter development unlock all").onClick.Invoke(); yield return null;
+        var reopened = ReadProfile();
+        Assert.AreEqual(fresh.ProfileId, reopened.ProfileId);
+        Assert.AreEqual(DevelopmentAccountMode.Fresh, reopened.DevelopmentMode);
+        Assert.IsFalse(Has("Starter selection"));
+        Assert.AreEqual(1, reopened.StarterSelections.Count);
+        CollectionAssert.AreEquivalent(fresh.GetOwnedCharacterIds(), reopened.GetOwnedCharacterIds());
+        Assert.IsTrue(ui.FirstContactTutorialActive);
+        Button("Exit first contact tutorial").onClick.Invoke(); yield return null;
+        Assert.AreEqual(MatchPhase.Menu, ui.Match.Phase);
+        Settings(); Button("Development unlock all").onClick.Invoke(); yield return null;
         Assert.IsTrue(Button("Confirm development account change").interactable);
         Button("Confirm development account change").onClick.Invoke(); yield return WaitForUi();
-        Assert.AreEqual(fresh.ProfileId, ReadProfile().ProfileId); Assert.AreEqual(44, ReadProfile().GetOwnedCharacterIds().Count);
+        Assert.AreEqual(fresh.ProfileId, ReadProfile().ProfileId); Assert.AreEqual(45, ReadProfile().GetOwnedCharacterIds().Count);
         Assert.IsFalse(Has("Starter selection")); Assert.IsTrue(ui.CanSelectTrophyBoard(TableStyle.CampoReal));
+        Assert.IsNotNull(CharacterSkinRuntime.Selection);
+        foreach (var skin in CharacterSkinCatalog.All) Assert.IsTrue(CharacterSkinRuntime.Selection.CanUse(skin), skin.Id);
+    }
+
+    [UnityTest] public IEnumerator ResourceSelectorValidatesAddsOnceAndReopensInBothLanguages()
+    {
+        var initial=ReadProfile();
+        var balances=Enum.GetValues(typeof(PermanentCurrency)).Cast<PermanentCurrency>().ToDictionary(c=>c,initial.FreeBalance);
+        foreach(bool es in new[]{true,false})
+        {
+            GameText.SetLanguage(es); ui.RenderPage(); Settings();
+            Assert.AreEqual(es?"AÑADIR RECURSOS":"ADD RESOURCES",Button("Development add resources").GetComponentInChildren<Text>().text);
+            Button("Development add resources").onClick.Invoke(); yield return null;
+            foreach(PermanentCurrency currency in Enum.GetValues(typeof(PermanentCurrency)))
+            {
+                Button("Development resource "+currency).onClick.Invoke(); yield return null;
+                long before=ReadProfile().FreeBalance(currency);
+                var input=ui.CanvasRoot.GetComponentsInChildren<InputField>().Last(i=>i.name=="Development resource amount"&&i.gameObject.activeInHierarchy);
+                Assert.AreEqual(TouchScreenKeyboardType.NumberPad,input.keyboardType);
+                Assert.AreEqual(InputField.CharacterValidation.Integer,input.characterValidation);
+                var confirm=Button("Confirm development resources");
+                foreach(string invalid in new[]{"","0","-2","9999999"})
+                {input.SetTextWithoutNotify(invalid);confirm.onClick.Invoke();Assert.AreEqual(before,ReadProfile().FreeBalance(currency));}
+                input.text="20"; confirm.onClick.Invoke(); confirm.onClick.Invoke(); yield return null;
+                Assert.IsFalse(confirm.interactable); Assert.AreEqual(before+20,ReadProfile().FreeBalance(currency));
+                Assert.IsTrue(ui.CanvasRoot.GetComponentsInChildren<Text>().Any(t=>t.text==(es?"NUEVO SALDO: ":"NEW BALANCE: ")+(before+20)));
+                yield return Capture("development-resource-"+currency+(es?"-es":"-en"));
+                Settings(); Button("Development add resources").onClick.Invoke(); yield return null;
+                Assert.AreEqual(before+20,ReadProfile().FreeBalance(currency));
+            }
+            ui.CloseModal();
+        }
+        yield return Load();
+        foreach(var pair in balances)
+            Assert.AreEqual(pair.Value+40,ReadProfile().FreeBalance(pair.Key),"Scene reload must preserve every resource.");
+        var earned=typeof(LocalGameUI).GetMethod("LobbyEarnedBalance",Private);
+        Assert.AreEqual(balances[PermanentCurrency.Saturncoins]+40,(long?)earned.Invoke(ui,new object[]{DailyGiftCurrency.Saturnkens}),"Local HUD reads earned DEV Saturnkens.");
+        Settings(); Button("Development add resources").onClick.Invoke(); yield return null;
+        typeof(LocalGameUI).GetField("pendingDeckJson",Private).SetValue(ui,"pending-fixture");
+        Button("Development resource "+PermanentCurrency.Saturncoins).onClick.Invoke(); yield return null;
+        Assert.IsFalse(Button("Confirm development resources").interactable);
+        typeof(LocalGameUI).GetField("pendingDeckJson",Private).SetValue(ui,null);
     }
 
     IEnumerator Capture(string name)

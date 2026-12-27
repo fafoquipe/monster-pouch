@@ -17,11 +17,17 @@ MonoBehaviour:
     Trigger: 0
     EveryAttacks: 0
     Id: drayven-escarcha-del-puerto
-    Name: Escarcha del puerto
-    Description: Marea aturde {stunDuration} s al primer enemigo alcanzado.
+    Name: "Lluvia de Bombas"
+    NameEs: "Lluvia de Bombas"
+    AutoNameEs: "Lluvia de Bombas"
+    NameEn: "Bombardment"
+    AutoNameEn: "Bombardment"
+    Description: "Alcance: +{extraRange} casillas. Objetivos: +{extraTargets}."
     Parameters:
-    - Key: stunDuration
+    - Key: extraRange
       Value: 1
+    - Key: extraTargets
+      Value: 3
     Cost: 3
     HealthBonus: 0
     DamageBonus: 0

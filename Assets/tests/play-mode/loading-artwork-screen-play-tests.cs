@@ -116,10 +116,9 @@ public sealed class LoadingArtworkScreenPlayTests
         Assert.AreEqual(6,vertices.Count,"A complete uncut rectangular image uses two triangles.");
         var world=vertices.Select(v=>image.rectTransform.TransformPoint(v.position)).ToArray();
         var rendered=Rect.MinMaxRect(world.Min(v=>v.x),world.Min(v=>v.y),world.Max(v=>v.x),world.Max(v=>v.y));
-        float coveredWidth=Mathf.Min(Screen.width,Screen.height*LobbyArtwork.MaximumCoverAspect);
-        Contains(rendered,new Rect((Screen.width-coveredWidth)*.5f,0,coveredWidth,Screen.height),"Artwork covers the physical display up to 21:9");
+        if(Screen.width<=Screen.height) Contains(rendered,full,"Artwork covers portrait phones");
         var ideal=LoadingArtworkScreen.CoverArtwork(new Vector2(Screen.width,Screen.height),image.sprite.rect.size);
-        float aspect=1330f/1182;
+        float aspect=image.sprite.rect.width/image.sprite.rect.height;
         float left=Mathf.Floor(ideal.xMin),bottom=Mathf.Floor(ideal.yMin);
         float expectedHeight=Mathf.Ceil(Mathf.Max(ideal.yMax-bottom,(ideal.xMax-left)/aspect));
         Assert.That(rendered.xMin,Is.EqualTo(left).Within(.01f));Assert.That(rendered.yMin,Is.EqualTo(bottom).Within(.01f));
@@ -132,14 +131,10 @@ public sealed class LoadingArtworkScreenPlayTests
         var box=Bounds(image.rectTransform);
         foreach(float edge in new[]{box.xMin,box.yMin,box.xMax,box.yMax})
             Assert.That(edge,Is.EqualTo(Mathf.Round(edge)).Within(.01f),"UGUI receives pixel-aligned bounds.");
-        if(Screen.width*9L>Screen.height*21L)
-        {
-            Assert.Greater(rendered.xMin,0);Assert.Less(rendered.xMax,Screen.width);
-            Assert.Less(rendered.width-coveredWidth,2*aspect+.01f,"Extreme margins change only by the pixel alignment guard.");
-        }
         var logo=screen.GetComponentsInChildren<Image>().Single(i=>i.name=="Loading artwork logo");
-        Assert.AreSame(SuppliedBranding.Logo,logo.sprite);Assert.IsTrue(logo.preserveAspect);Assert.IsFalse(logo.raycastTarget);
-        Contains(PortraitViewport.NormalizeSafeArea(new Vector2(Screen.width,Screen.height),Screen.safeArea),Bounds(logo.rectTransform),"Existing logo stays safe and separate from background cropping");
+        Assert.AreSame(Resources.Load<Sprite>(LoadingArtworkScreen.LogoResourcePath),logo.sprite);
+        Assert.IsTrue(logo.preserveAspect);Assert.IsFalse(logo.raycastTarget);
+        Contains(PortraitViewport.NormalizeSafeArea(new Vector2(Screen.width,Screen.height),Screen.safeArea),Bounds(logo.rectTransform),"Illustrated logo stays safe");
         Assert.That(vertices.Min(v=>v.uv0.x),Is.EqualTo(0).Within(.00001f));Assert.That(vertices.Max(v=>v.uv0.x),Is.EqualTo(1).Within(.00001f));
         Assert.That(vertices.Min(v=>v.uv0.y),Is.EqualTo(0).Within(.00001f));Assert.That(vertices.Max(v=>v.uv0.y),Is.EqualTo(1).Within(.00001f));
     }
@@ -342,7 +337,7 @@ public sealed class LoadingArtworkMeshPlayTests
         try
         {
             var sprite=Resources.Load<Sprite>(LoadingArtworkScreen.ResourcePath);
-            Assert.IsNotNull(sprite);Assert.AreEqual(new Rect(0,0,1330,1182),sprite.rect);
+            Assert.IsNotNull(sprite);Assert.AreEqual(new Rect(0,0,1024,1536),sprite.rect);
             root=new GameObject("Loading mesh geometry probe",typeof(RectTransform),typeof(Canvas),typeof(CanvasScaler));
             var canvas=root.GetComponent<Canvas>();canvas.renderMode=RenderMode.ScreenSpaceOverlay;canvas.pixelPerfect=true;
             var scaler=root.GetComponent<CanvasScaler>();scaler.uiScaleMode=CanvasScaler.ScaleMode.ConstantPixelSize;scaler.scaleFactor=1;
@@ -371,20 +366,14 @@ public sealed class LoadingArtworkMeshPlayTests
             Assert.AreEqual(6,vertices.Count);
             var local=vertices.Select(v=>viewport.InverseTransformPoint(image.rectTransform.TransformPoint(v.position))).ToArray();
             var rendered=Rect.MinMaxRect(local.Min(v=>v.x),local.Min(v=>v.y),local.Max(v=>v.x),local.Max(v=>v.y));
-            float coveredWidth=Mathf.Min(width,height*LobbyArtwork.MaximumCoverAspect);
-            Contains(rendered,new Rect((width-coveredWidth)*.5f,0,coveredWidth,height),"Native mesh covers virtual viewport up to 21:9");
+            if(width<=height) Contains(rendered,new Rect(0,0,width,height),"Native mesh covers portrait viewport");
             Contains(rendered,ideal,"Pixel adjustment cannot shrink the ideal frame");
-            float aspect=1330f/1182,left=Mathf.Floor(ideal.xMin),bottom=Mathf.Floor(ideal.yMin);
+            float aspect=sprite.rect.width/sprite.rect.height,left=Mathf.Floor(ideal.xMin),bottom=Mathf.Floor(ideal.yMin);
             float expectedHeight=Mathf.Ceil(Mathf.Max(ideal.yMax-bottom,(ideal.xMax-left)/aspect));
             Assert.That(rendered.xMin,Is.EqualTo(left).Within(.01f));Assert.That(rendered.yMin,Is.EqualTo(bottom).Within(.01f));
             Assert.That(rendered.width,Is.EqualTo(expectedHeight*aspect).Within(.01f));Assert.That(rendered.height,Is.EqualTo(expectedHeight).Within(.01f));
             Assert.That(rendered.width/rendered.height,Is.EqualTo(aspect).Within(.00001f));
             Assert.Less(rendered.height-ideal.height,2.01f);Assert.Less(rendered.width-ideal.width,2*aspect+.01f);
-            if(width*9L>height*21L)
-            {
-                Assert.Greater(rendered.xMin,0);Assert.Less(rendered.xMax,width);
-                Assert.Less(rendered.width-coveredWidth,2*aspect+.01f);
-            }
             Assert.That(vertices.Min(v=>v.uv0.x),Is.EqualTo(0).Within(.00001f));Assert.That(vertices.Max(v=>v.uv0.x),Is.EqualTo(1).Within(.00001f));
             Assert.That(vertices.Min(v=>v.uv0.y),Is.EqualTo(0).Within(.00001f));Assert.That(vertices.Max(v=>v.uv0.y),Is.EqualTo(1).Within(.00001f));
         }

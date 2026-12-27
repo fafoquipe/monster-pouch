@@ -39,7 +39,7 @@ public sealed class NewWhelpPreparationPlayTests
     }
     static void Sample(UnitPresentation view,float time)
     {
-        typeof(UnitPresentation).GetField("idleElapsed",Private).SetValue(view,time);
+        typeof(UnitPresentation).GetField("idlePoseElapsed",Private).SetValue(view,time);
         typeof(UnitPresentation).GetMethod("AdvancePresentation",Private).Invoke(view,new object[]{0f});
     }
     void Capture(string name)
@@ -64,10 +64,10 @@ public sealed class NewWhelpPreparationPlayTests
         Assert.AreEqual(3,actors.Length);
         var views=actors.Select(a=>a.GetComponent<UnitPresentation>()).ToArray();
         var positions=actors.Select(a=>a.transform.position).ToArray();var cells=actors.Select(a=>a.CurrentCell).ToArray();
-        foreach(var view in views){view.enabled=false;view.Face(0,1);Sample(view,.65f);}
+        foreach(var view in views){view.enabled=false;view.Face(0,1);Sample(view,view.IdlePose.Pause+view.IdlePose.Duration*.5f);}
         var inhale=views.Select(v=>v.VisualRoot.localScale).ToArray();
         Capture("preparation-inhale");yield return null;yield return null;
-        foreach(var view in views)Sample(view,1.95f);
+        foreach(var view in views)Sample(view,0);
         for(int i=0;i<views.Length;i++)
         {
             Assert.Greater(inhale[i].y,views[i].VisualRoot.localScale.y);
@@ -76,7 +76,7 @@ public sealed class NewWhelpPreparationPlayTests
         }
         Capture("preparation-exhale");yield return null;yield return null;
         // A player's normally deployed figures face north; verify the rear view too.
-        foreach(var view in views){view.Face(0,-1);Sample(view,.65f);view.enabled=true;}
+        foreach(var view in views){view.Face(0,-1);Sample(view,view.IdlePose.Pause+view.IdlePose.Duration*.5f);view.enabled=true;}
         Capture("preparation-deployed");yield return null;yield return null;
         match.Pause(true);yield return null;
         var paused=views.Select(v=>v.VisualRoot.localScale).ToArray();

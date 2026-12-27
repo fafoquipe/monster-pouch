@@ -13,17 +13,23 @@ MonoBehaviour:
   m_Name: Upgrade3
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: hymay-backstep
+    EffectId: hymal-long-backstep
     Trigger: 0
     EveryAttacks: 0
     Id: hymay-backstep
-    Name: "Tir\xF3n Acrob\xE1tico"
-    Description: Tras atraer al enemigo, retrocede 1 casilla.
+    Name: Tirón acrobático
+    NameEs: Tirón acrobático
+    AutoNameEs: Tirón acrobático
+    NameEn: Acrobatic Pull
+    AutoNameEn: Acrobatic Pull
+    Description: Al usar el súper, retrocede hasta {distance} casillas y aumenta el aturdimiento a {stunDuration} s.
     Parameters:
     - Key: distance
+      Value: 5
+    - Key: stunDuration
       Value: 3
     - Key: travelDuration
-      Value: 0.3
+      Value: 0.7
     Cost: 2
     HealthBonus: 0
     DamageBonus: 0

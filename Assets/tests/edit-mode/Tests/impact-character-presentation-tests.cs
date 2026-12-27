@@ -124,7 +124,7 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             Configure("atong");
             view.Attack(Vector3.right,false,.2f);
             view.AdvancePresentation(.2f);
-            view.UseAbility("atong-critical");
+            view.UseAbility("robtron-alternating-critical");
             Assert.IsFalse(view.IsUsingAbility,"Critical damage must not replace the jaw's contact pose with a generic special animation.");
             view.AdvancePresentation(.01f);
             Assert.IsTrue(view.VisualRoot.Find("hammer-jaw").GetComponent<SpriteRenderer>().enabled);

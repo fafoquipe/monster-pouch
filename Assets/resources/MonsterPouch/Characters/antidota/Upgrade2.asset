@@ -13,18 +13,43 @@ MonoBehaviour:
   m_Name: Upgrade2
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: antidota-ciclo-fertil
+    EffectId: nidra-poisoned-petal
     Trigger: 0
     EveryAttacks: 0
     Id: antidota-ciclo-fertil
-    Name: "Ciclo f\xE9rtil"
-    Description: "Regeneraci\xF3n de Brote: {duration} s."
+    Name: "P\xE9talo T\xF3xico"
+    NameEs: "P\xE9talo T\xF3xico"
+    NameEn: Toxic Petal
+    AutoNameEs: "P\xE9talo T\xF3xico"
+    AutoNameEn: Toxic Petal
+    Description: "El p\xE9talo envenena: {damage} de da\xF1o cada {interval} s durante
+      {duration} s."
     Parameters:
+    - Key: damage
+      Value: 2
     - Key: duration
-      Value: 5
+      Value: 3
+    - Key: interval
+      Value: 0.5
+    - Key: antiHealPercent
+      Value: 0
+    RangeArea:
+      Shape: 0
+      SquareSize: 0
+      DiamondRadius: 0
+      IncludeCenter: 0
+      UpWidth: 1
+      UpDepth: 0
+      RightWidth: 1
+      RightDepth: 0
+      DownWidth: 1
+      DownDepth: 0
+      LeftWidth: 1
+      LeftDepth: 0
     Area:
       Shape: 0
       SquareSize: 0
+      DiamondRadius: 0
       IncludeCenter: 0
       UpWidth: 1
       UpDepth: 0

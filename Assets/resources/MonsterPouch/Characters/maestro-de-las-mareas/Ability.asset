@@ -13,29 +13,53 @@ MonoBehaviour:
   m_Name: Ability
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: maestro-de-las-mareas-oleaje
+    EffectId: tamar-pushing-tide
     Trigger: 1
     EveryAttacks: 0
     Id: maestro-de-las-mareas-oleaje
-    Name: Oleaje
-    Description: "Una ola de {width} casillas de ancho recorre hasta {length} casillas
-      a {waveSpeed} casillas/s. Atraviesa enemigos: {damage} de da\xF1o y aturdimiento
-      {stunDuration} s una vez a cada uno. Termina al completar el recorrido o tocar
-      el borde."
+    Name: Ola de Marea
+    NameEs: Ola de Marea
+    NameEn: Tidal Wave
+    AutoNameEs: Ola de Marea
+    AutoNameEn: Tidal Wave
+    Description: "Lanza una ola delante suyo: {damage} de da\xF1o y empuje de {push}
+      casilla. Alcance: {length}. \xC1rea en cruz."
     Parameters:
     - Key: damage
-      Value: 6
-    - Key: width
       Value: 3
-    - Key: stunDuration
-      Value: 0.8
-    - Key: waveSpeed
-      Value: 4
+    - Key: push
+      Value: 1
     - Key: length
       Value: 8
+    - Key: waveSpeed
+      Value: 7
+    - Key: rechargePerTarget
+      Value: 2
+    - Key: castDuration
+      Value: 0.3
+    - Key: holdDuration
+      Value: 0.1
+    - Key: recoveryDuration
+      Value: 0.2
+    - Key: pushTravelSeconds
+      Value: 0.5
+    RangeArea:
+      Shape: 0
+      SquareSize: 0
+      DiamondRadius: 0
+      IncludeCenter: 0
+      UpWidth: 1
+      UpDepth: 0
+      RightWidth: 1
+      RightDepth: 0
+      DownWidth: 1
+      DownDepth: 0
+      LeftWidth: 1
+      LeftDepth: 0
     Area:
       Shape: 0
       SquareSize: 0
+      DiamondRadius: 0
       IncludeCenter: 0
       UpWidth: 1
       UpDepth: 0

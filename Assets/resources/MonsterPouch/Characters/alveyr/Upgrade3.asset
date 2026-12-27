@@ -17,9 +17,20 @@ MonoBehaviour:
     Trigger: 0
     EveryAttacks: 0
     Id: alveyr-circulo-de-calma
-    Name: "C\xEDrculo de calma"
-    Description: Al lanzar la ulti limpia los estados negativos de los aliados adyacentes.
-    Parameters: []
+    Name: "Antídoto Radial"
+    NameEs: "Antídoto Radial"
+    AutoNameEs: "Antídoto Radial"
+    NameEn: "Antidote Ring"
+    AutoNameEn: "Antidote Ring"
+    Description: "Al usar su habilidad aplica Antídoto a los aliados del área."
+    Parameters:
+    - Key: radius
+      Value: 2
+    Area:
+      Shape: 3
+      SquareSize: 5
+      DiamondRadius: 2
+      IncludeCenter: 1
     Cost: 3
     HealthBonus: 0
     DamageBonus: 0

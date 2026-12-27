@@ -8,17 +8,21 @@ using UnityEngine;
 
 namespace MonsterPouch.Gameplay.Profiles
 {
-    public enum GuestWalletEventKind { FreeCredit = 0, MachineDraw = 1, AbilityPurchase = 2 }
+    // Serialized values are append-only. Historical wallet receipts retain their meaning.
+    public enum GuestWalletEventKind { FreeCredit = 0, MachineDraw = 1, AbilityPurchase = 2, ShopPurchase = 3, MapPurchase = 4, ChallengeRestart = 5, FirstWeek = 6, CharacterSkinPurchase = 7 }
     [Serializable] public sealed class GuestWalletEvent
     {
         public string Id,SourceId,TimestampUtc;
         public GuestWalletEventKind Kind;
         public PlayerMachineAmount[] Amounts;
         public string MachineId;
+        public string MapId;
+        public string SkinId,SkinProfileId;
         public string CharacterId,AbilityId;
         public int PermanentPolicyVersion;
         public MachineOwnership OwnershipBefore;
         public MachineDrawReceipt Draw;
+        public GuestShopReceipt ShopReceipt;
     }
     [Serializable] public sealed class GuestVendingMachine
     {
@@ -30,7 +34,7 @@ namespace MonsterPouch.Gameplay.Profiles
         // Earned/local-test credits only. No paid or QA-origin import path exists.
         public List<GuestWalletEvent> WalletEvents=new List<GuestWalletEvent>();
         public List<GuestVendingMachine> VendingMachines=new List<GuestVendingMachine>();
-        public long FreeBalance(PermanentCurrency currency)=>WalletEvents
+        public long FreeBalance(PermanentCurrency currency)=>CanonicalGeneralShopBalance(currency)??WalletEvents
             .SelectMany(e=>e.Amounts).Where(a=>a.Currency==currency).Aggregate(0L,(sum,a)=>checked(sum+a.Amount));
 
         internal static string VendingUnlockId(string requestId)=>"vending:"+requestId;
@@ -67,15 +71,29 @@ namespace MonsterPouch.Gameplay.Profiles
                 if(entry==null||string.IsNullOrWhiteSpace(entry.Id)||entry.Id.Length>120||!ids.Add(entry.Id)||
                     string.IsNullOrWhiteSpace(entry.SourceId)||entry.SourceId.Length>160||!Enum.IsDefined(typeof(GuestWalletEventKind),entry.Kind)||
                     !DateTime.TryParse(entry.TimestampUtc,CultureInfo.InvariantCulture,DateTimeStyles.RoundtripKind,out _)||
-                    entry.Amounts==null||entry.Amounts.Length==0||entry.Amounts.Any(a=>a==null||!Enum.IsDefined(typeof(PermanentCurrency),a.Currency))||
+                    entry.Amounts==null||entry.Amounts.Length==0&&entry.Kind!=GuestWalletEventKind.FirstWeek||entry.Amounts.Any(a=>a==null||!Enum.IsDefined(typeof(PermanentCurrency),a.Currency))||
                     entry.Amounts.Select(a=>a.Currency).Distinct().Count()!=entry.Amounts.Length)
                     throw new InvalidDataException("Invalid local wallet receipt.");
-                if(entry.Kind==GuestWalletEventKind.FreeCredit)
+                GuestMatchVictoryReward.ValidateReceipt(entry);
+                ValidateChallengeWallet(entry,balances);
+                if(entry.Kind!=GuestWalletEventKind.CharacterSkinPurchase &&
+                    (!string.IsNullOrEmpty(entry.SkinId)||!string.IsNullOrEmpty(entry.SkinProfileId)||
+                    GuestCharacterSkins.Reserved(entry.Id)||GuestCharacterSkins.KnownApproval(entry.SourceId)))
+                    throw new InvalidDataException("Skin identifiers require their own purchase receipt.");
+                if(entry.Kind!=GuestWalletEventKind.MapPurchase && entry.Kind!=GuestWalletEventKind.FirstWeek && (!string.IsNullOrEmpty(entry.MapId) || GuestPremiumMaps.Reserved(entry.Id) || entry.SourceId==GuestPremiumMaps.Approval))
+                    throw new InvalidDataException("Map identifiers cannot be used for rewards or other purchases.");
+                if(entry.Kind==GuestWalletEventKind.CharacterSkinPurchase)
+                    ValidateCharacterSkinPurchase(entry,balances);
+                else if(entry.Kind==GuestWalletEventKind.MapPurchase)
+                    ValidateMapPurchase(entry,balances);
+                else if(entry.Kind==GuestWalletEventKind.FreeCredit)
                 {
                     if(entry.Amounts.Any(a=>a.Amount<=0)||HasMachinePayload(entry)||
                         !string.IsNullOrEmpty(entry.CharacterId)||!string.IsNullOrEmpty(entry.AbilityId))
                         throw new InvalidDataException("Free credits must be positive and cannot describe machine draws.");
                 }
+                else if(entry.Kind==GuestWalletEventKind.ShopPurchase)
+                    ValidateShopReceipt(entry,balances);
                 else if(entry.Kind==GuestWalletEventKind.AbilityPurchase)
                     ValidateAbilityPurchase(entry,balances);
                 else if(entry.Kind==GuestWalletEventKind.MachineDraw)
@@ -129,7 +147,9 @@ namespace MonsterPouch.Gameplay.Profiles
                     if(after<0)throw new InvalidDataException("Negative local currency balance.");balances[amount.Currency]=after;
                 }
             }
+            ValidateFirstWeek();
             ValidatePermanentEconomyReceipts();
+            ValidateShopLedger();
             foreach(var pair in machines)
                 if(states[pair.Key].DrawCount==0||JsonUtility.ToJson(states[pair.Key])!=JsonUtility.ToJson(pair.Value.State))
                     throw new InvalidDataException("Machine state differs from its confirmed wallet transactions.");

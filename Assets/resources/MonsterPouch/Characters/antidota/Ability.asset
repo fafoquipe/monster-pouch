@@ -13,31 +13,37 @@ MonoBehaviour:
   m_Name: Ability
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: antidota-brote-vital
+    EffectId: nidra-healing-petal
     Trigger: 1
     EveryAttacks: 0
     Id: antidota-brote-vital
-    Name: Brote vital
-    Description: "Al aliado m\xE1s herido a {range} casillas: Vida +{heal}; regenera
-      {regen}/s, {duration} s. Man\xE1: {manaCost}."
+    Name: "P\xE9talo Sanador"
+    NameEs: "P\xE9talo Sanador"
+    NameEn: Healing Petal
+    AutoNameEs: "P\xE9talo Sanador"
+    AutoNameEn: Healing Petal
+    Description: "Lanza un p\xE9talo hacia el aliado m\xE1s lejano. Cura el {missingHealthPercent}
+      % de la vida faltante a los aliados a su paso y a {unit}. Anchura: {width}.
+      Recupera {energyPerAlly} de energ\xEDa por aliado curado."
     Parameters:
-    - Key: heal
-      Value: 15
-    - Key: regen
-      Value: 5
-    - Key: duration
-      Value: 3
-    - Key: range
+    - Key: missingHealthPercent
+      Value: 50
+    - Key: width
+      Value: 4
+    - Key: energyPerAlly
+      Value: 1
+    - Key: projectileSpeed
       Value: 6
+    - Key: castDuration
+      Value: 0.7
     - Key: holdDuration
       Value: 0.2
     - Key: recoveryDuration
       Value: 0.2
-    - Key: castDuration
-      Value: 0.7
     Area:
       Shape: 0
       SquareSize: 0
+      DiamondRadius: 0
       IncludeCenter: 0
       UpWidth: 1
       UpDepth: 0
@@ -56,7 +62,27 @@ MonoBehaviour:
     HealOnHit: 0
     BonusEveryHits: 0
     BonusDamage: 0
-  ProjectileVisuals: []
+  ProjectileVisuals:
+  - VariantId: flight
+    RendererId: healing-rose
+    NameEnglish: Healing petal
+    NameSpanish: "Pétalo curativo"
+    OverrideSize: 0
+    ArcHeightInCells: 0
+    OverridePlaybackSpeed: 0
+    PlaybackSpeed: 1
+    SizePercent: 50
+    LegacyPercent: -1
+    LegacyNoteEnglish: Original flight appearance is retained until custom size is enabled.
+    LegacyNoteSpanish: El vuelo conserva su aspecto original hasta activar el tamaño personalizado.
+    Frames:
+    - Sprite: {fileID: 21300000, guid: 7ea88fa2e1731a446b919b03e5a55088, type: 3}
+      VisibleRect:
+        serializedVersion: 2
+        x: 0
+        y: 0
+        width: 1
+        height: 1
   Icon: {fileID: 21300000, guid: 5a79e8b87c1c5665904d52b565a78291, type: 3}
   Effect: {fileID: 0}
   Sound: {fileID: 0}

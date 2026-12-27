@@ -10,6 +10,7 @@ namespace MonsterPouch.Gameplay.Board
         [SerializeField] private Vector2 boardOffset = Vector2.zero;
 
         public bool Flipped { get; set; }
+        public Vector2 UprightArtScale { get; set; } = Vector2.one;
         public BoardManager BoardManager => boardManager;
         public Vector2 CellSize => cellSize;
         public Vector2 BoardOffset => boardOffset;

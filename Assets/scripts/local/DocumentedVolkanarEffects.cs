@@ -39,29 +39,36 @@ namespace MonsterPouch.Local
             while(timing.Waiting&&Current(timing.Simulation)&&timing.CanLaunch)yield return null;
             if(!Current(timing.Simulation)||!timing.CanLaunch||timing.Elapsed>=timing.Duration)yield break;
             var simulation = timing.Simulation;
-            Vector3 start = actor.transform.position + Vector3.up * .5f;
-            Vector3 end = target.transform.position + Vector3.up * .5f;
+            Vector3 start = new ProjectileVisualTarget(actor,Vector3.up*.5f).Sample();
+            var endpoint=ProjectileVisualTarget.Center(target);
+            var heading=new ProjectileFlightHeading();
+            Vector3 end = endpoint.Sample();
             var shot = Box("volkanar-" + (bomb ? "crater-bomb" : "slag-shot"), layer, Vector2.one, Color.white);
             shot.preserveAspect = true;
-            float tile = VolkanarTilePixels(start);
-            StartCoroutine(VolkanarBurst(VolkanarArt.OrvekMuzzle, start, .42f, .12f, simulation));
-            float visualElapsed=timing.Elapsed,visualDelta=0;
+            StartCoroutine(VolkanarBurst(VolkanarArt.OrvekMuzzle, start, .42f, .12f, simulation,"canonero-del-orvek",bomb?"special":"attack","activation",end-start));
+
             // Core owns arrival and damage. This view reads its captured release/travel schedule.
             try
             {
-                while (timing.Elapsed < timing.Duration && Current(simulation) && actor != null && target != null &&
-                    actor.CombatResetVersion == emission.SourceResetVersion && target.CombatResetVersion == emission.TargetResetVersion)
+                while (timing.Elapsed < timing.Duration && Current(simulation) && actor != null && endpoint.IsCurrent &&
+                    actor.CombatResetVersion == emission.SourceResetVersion)
                 {
-                    visualElapsed=ProjectileFlightRendering.VisualElapsed(visualElapsed,timing.Elapsed,visualDelta,timing.Duration,CombatSimulation.TickDuration);
+                    float visualElapsed=timing.VisualElapsed;
                     float t = Mathf.Clamp01(visualElapsed / timing.Duration);
-                    end = target.transform.position + Vector3.up * .5f;
-                    Vector2 delta = Point(end) - Point(start);
-                    var pose=VolkanarFlightRendering.Sample(frames,slot,t,tile,bomb,Mathf.Atan2(delta.y,delta.x)*Mathf.Rad2Deg);
-                    pose.Apply(shot);shot.rectTransform.anchoredPosition = Vector2.Lerp(Point(start), Point(end), t);
-                    SizeProjectile(shot, slot, pose.Size); // Same sampled frame as the real-art preview.
+                    end = endpoint.Sample();
+                    Vector3 position = Vector3.Lerp(start, end, t);
+                    Vector2 from = Point(start), to = Point(end);
+                    float tile = ContactCellPixels(position);
+                    float height = ProjectileFlightRendering.LobHeight(from, to, (slot?.ArcHeight ?? 0) * VolkanarTilePixels(start));
+                    var projected = Point(position) + Vector2.up * (Mathf.Sin(t * Mathf.PI) * height);
+                    var pose = VolkanarFlightRendering.Sample(frames, slot, t, tile, bomb, heading.Sample(projected,to-from+Vector2.up*(Mathf.PI*height*Mathf.Cos(t*Mathf.PI))));
+                    pose.Apply(shot);
+                    shot.rectTransform.anchoredPosition = projected;
+                    ProjectileVisualSizing.Apply(shot, slot, tile, pose.Size); // Same sampled frame as the real-art preview.
                     shot.rectTransform.anchoredPosition+=ProjectileVisualSizing.CenterOffset(shot,slot);
+                    OwnAttackFxRuntime.ApplyBound(shot,actor.BaseStats.DefinitionId,bomb?"special":"attack","flight",heading.Direction,t,slot,source:actor);
                     yield return null;
-                    visualDelta=EffectDelta;
+
                 }
             }
             finally { if (shot != null) Destroy(shot.gameObject); }
@@ -71,6 +78,10 @@ namespace MonsterPouch.Local
             kind == "serya-avance-de-la-llama" || kind == "serya-conquista" ||
             kind == "legionario-tajo-de-forja" || kind == "dagata-doble-ascua" ||
             kind == "dagata-entrada-entre-humo" || kind == "canonero-del-orvek-bomba-de-crater";
+
+        CombatSimulation volkanarContactSimulation;
+        float volkanarContactAt=-1;
+        readonly HashSet<(BattleUnit,BoardCell)> volkanarBombContacts=new HashSet<(BattleUnit,BoardCell)>();
 
         private bool TryVolkanarArea(BattleUnit source, string kind, BoardCell[] cells)
         {
@@ -85,16 +96,21 @@ namespace MonsterPouch.Local
                 case "dagata-entrada-entre-humo": frames = VolkanarArt.DagataSmoke; size = .38f; duration = .3f; break;
                 default: frames = VolkanarArt.OrvekImpact; duration = .27f; break;
             }
+            bool bomb=kind=="canonero-del-orvek-bomba-de-crater";
+            if(bomb&&(volkanarContactSimulation!=match.Simulation||volkanarContactAt!=match.Simulation.Elapsed))
+            {
+                volkanarContactSimulation=match.Simulation;volkanarContactAt=match.Simulation.Elapsed;volkanarBombContacts.Clear();
+            }
             var seen = new HashSet<BoardCell>();
-            foreach (var cell in cells) if (cell != null && seen.Add(cell))
-                StartCoroutine(VolkanarBurst(frames, match.Mapper.GetWorldPosition(cell) + Vector3.up * .35f, size, duration, match.Simulation));
+            foreach (var cell in cells) if (cell != null && seen.Add(cell)&&(!bomb||volkanarBombContacts.Add((source,cell))))
+                StartCoroutine(VolkanarBurst(frames, match.Mapper.GetWorldPosition(cell) + Vector3.up * .35f, size, duration, match.Simulation,source.BaseStats.DefinitionId,kind=="dagata-entrada-entre-humo"?"passive":source.BaseStats.DefinitionId=="dagata"||source.BaseStats.DefinitionId=="legionario"?"attack":"special",kind=="dagata-entrada-entre-humo"?"activation":"impact",match.Mapper.GetWorldPosition(cell)-source.transform.position));
             return true;
         }
 
         private float VolkanarTilePixels(Vector3 origin) =>
             Vector2.Distance(Point(origin), Point(origin + Vector3.right * match.Mapper.CellSize.x));
 
-        private IEnumerator VolkanarBurst(Sprite[] frames, Vector3 world, float tiles, float duration, CombatSimulation simulation)
+        private IEnumerator VolkanarBurst(Sprite[] frames, Vector3 world, float tiles, float duration, CombatSimulation simulation,string ownUnit=null,string ownAction=null,string ownLayer=null,Vector3 ownDirection=default)
         {
             if (frames == null || frames.Length == 0) yield break;
             var image = Box("volkanar-impact", layer, Vector2.one * VolkanarTilePixels(world) * tiles, Color.white);
@@ -105,6 +121,9 @@ namespace MonsterPouch.Local
                 while (elapsed < duration && Current(simulation))
                 {
                     image.sprite = frames[Mathf.Min(frames.Length - 1, Mathf.FloorToInt(elapsed / duration * frames.Length))];
+                    image.rectTransform.sizeDelta=Vector2.one*VolkanarTilePixels(world)*tiles;
+                    // Orvek's authored slag/bomb rupture keeps its actual material.
+                    if(ownUnit!=null&&!(ownUnit=="canonero-del-orvek"&&ownLayer=="impact"))OwnAttackFxRuntime.ApplyBound(image,ownUnit,ownAction,ownLayer,ownDirection,elapsed/duration);
                     elapsed += EffectDelta; yield return null;
                 }
             }

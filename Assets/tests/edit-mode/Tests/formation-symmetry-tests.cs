@@ -55,7 +55,7 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
         [TestCase("anuik", 9)]
         [TestCase("bugaloo", 5)]
         [TestCase("popow", 5)]
-        [TestCase("tauris", 5)]
+        [TestCase("tauris", 6)]
         public void HeroDefaultsUseTheirOwnDepthAndOppositeCentralColumns(string heroId, int blueRow)
         {
             var blue = new PouchState(config, 17, heroId, BoardSide.Blue);
@@ -70,7 +70,7 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
         [TestCase("bugaloo")]
         [TestCase("popow")]
         [TestCase("tauris")]
-        public void InitialOpponentKeepsItsOwnDefaultAgainstEveryOtherHero(string playerId)
+        public void PrivateRivalKeepsItsOwnDefaultAgainstEveryOtherHero(string playerId)
         {
             root = new GameObject("formation-symmetry-match");
             var board = root.AddComponent<BoardManager>();
@@ -78,6 +78,7 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             mapper.Configure(board, root.transform, new Vector2(1, -1), Vector2.zero);
             var match = root.AddComponent<MatchController>();
             match.Configure(config, board, mapper);
+            match.CurrentLocalTrophies = () => 1500; // This fixture explicitly covers every arena hero.
 
             foreach (var rival in config.Units.Where(u => u.IsMonster && u.Id != playerId))
             {
@@ -89,12 +90,12 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
 
                 Assert.AreEqual(expectedPlayer, match.Player.Monster.Deployment, playerId + " vs " + rival.Id);
                 Assert.AreEqual(expectedOpponent, match.Bot.Monster.Deployment, rival.Id + " must use its own formation.");
-                Assert.IsNotNull(match.InitialOpponent);
-                Assert.AreEqual(rival.Id, match.InitialOpponent.UnitId);
-                Assert.AreEqual(expectedOpponent, match.InitialOpponent.Position,
-                    "The visible first-round preview must preserve the rival's own default.");
+                Assert.NotNull(match.InitialOpponent);Assert.AreEqual(0,match.InitialOpponent.Round);
+                Assert.AreEqual(expectedOpponent,match.InitialOpponent.Position);
+                Assert.AreEqual(expectedOpponent,match.InspectOpponent(rival.Id).Deployment);
+                Assert.IsFalse(match.InspectOpponent(rival.Id).Tricks.Any(t=>t));
                 if (rival.Formation != config.Get(playerId).Formation)
-                    Assert.AreNotEqual(Rotate(expectedPlayer), match.InitialOpponent.Position,
+                    Assert.AreNotEqual(Rotate(expectedPlayer), match.Bot.Monster.Deployment,
                         "A back-row rival must not inherit a front-row player's position, or vice versa.");
             }
         }
@@ -102,14 +103,15 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
         int SeedForRival(string playerId, string rivalId)
         {
             for (int seed = 1; seed <= 1024; seed++)
-                if (BotPouchGenerator.Create(config, seed ^ 0x45fa1, playerId).MonsterId == rivalId)
+                if (BotPouchGenerator.CreateForTrophies(config, seed ^ 0x45fa1, 1500, playerId).MonsterId == rivalId)
                     return seed;
             Assert.Fail("No seed generated the requested mixed roster: " + playerId + " vs " + rivalId);
             return 0;
         }
 
         static Vector2Int BlueDefault(UnitDefinition hero) => new Vector2Int(2,
-            hero.Formation == FormationPreference.Back ? 9 : hero.Formation == FormationPreference.Front ? 5 : 7);
+            hero.Formation == FormationPreference.Back ? 9 : hero.Formation == FormationPreference.Front ? 5 :
+            hero.Formation == FormationPreference.FrontMiddle ? 6 : hero.Formation == FormationPreference.BackMiddle ? 8 : 7);
         static Vector2Int Rotate(Vector2Int p) => new Vector2Int(5 - p.x, 9 - p.y);
     }
 }

@@ -1,5 +1,6 @@
 using System;
 using MonsterPouch.Gameplay.Match;
+using MonsterPouch.Gameplay.Machines;
 
 namespace MonsterPouch.Gameplay.Profiles
 {
@@ -37,6 +38,19 @@ namespace MonsterPouch.Gameplay.Profiles
 
     public sealed partial class LocalGuestProfileStore
     {
+        // Called only while DevelopmentAccountStore holds the active generation lock.
+        internal GuestVendingResult CreditDevelopmentResources(string expectedProfileId, string generation,
+            string requestId, PermanentCurrency currency, long amount)
+        {
+            string generationDirectory = Path.GetDirectoryName(directory);
+            if (Path.GetFileName(directory) != "GuestProfile" || Path.GetFileName(generationDirectory) != generation ||
+                Path.GetFileName(Path.GetDirectoryName(generationDirectory)) != "Generations" ||
+                Path.GetFileName(Path.GetDirectoryName(Path.GetDirectoryName(generationDirectory))) != DevelopmentAccountStore.FolderName)
+                return new GuestVendingResult { Status = GuestVendingStatus.InvalidRequest };
+            return CreditFreeCurrencyCore("dev-resources:" + requestId, "dev-resources:" + generation,
+                currency, amount, expectedProfileId);
+        }
+
         internal LocalGuestProfile InitializeDevelopmentAccount()
         {
             using (Lock())
@@ -62,6 +76,27 @@ namespace MonsterPouch.Gameplay.Profiles
     public sealed class DevelopmentAccountStore
     {
         public const string FolderName = "DevelopmentAccounts-v1";
+        public const long MaximumResourceGrant = 1000000;
+
+        // No profile creation, catalogue grants or remote calls occur on this path.
+        public GuestVendingResult CreditResources(string expectedGeneration, string expectedProfileId,
+            string requestId, PermanentCurrency currency, long amount)
+        {
+            RequireId(expectedGeneration); RequireId(expectedProfileId); RequireId(requestId);
+            if (amount <= 0 || amount > MaximumResourceGrant || !Enum.IsDefined(typeof(PermanentCurrency), currency))
+                return new GuestVendingResult { Status = GuestVendingStatus.InvalidRequest };
+            using (LockAccount())
+            {
+                var active = ReadPointer() ?? throw new InvalidOperationException("No development account is open.");
+                if (active.GenerationId != expectedGeneration)
+                    throw new InvalidOperationException("The active development account changed. Reopen settings.");
+                current = active;
+                var store = new LocalGuestProfileStore(Path.Combine(AccountDirectory, "GuestProfile"));
+                var result = store.CreditDevelopmentResources(expectedProfileId, expectedGeneration, requestId, currency, amount);
+                if (result.Profile != null) Profile = result.Profile;
+                return result;
+            }
+        }
         [Serializable] sealed class Pointer { public int Version = 1; public string GenerationId, PreviousGenerationId, BackupId; }
         [Serializable] sealed class Envelope { public int Version = 1; public string Payload, Sha256; }
         [Serializable] sealed class BackupManifest { public int Version = 1; public string GenerationId, RequestId; public BackupEntry[] Files; }

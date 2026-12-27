@@ -28,7 +28,7 @@ namespace MonsterPouch.Gameplay.Match
         }
         void QueueMoonkenDelivery(BattleUnit actor,int amount)
         {
-            float shine=AbilityTiming.Duration(actor.BaseStats,"blotan-income",.72f);
+            float shine=AbilityTiming.Duration(actor.BaseStats,actor.BaseStats.HasEffect("blotun-moonken-generation")?"blotun-moonken-generation":"blotan-income",.72f);
             var delivery=new MoonkenDelivery { Source=actor, Recipient=actor.Side==LocalSide?Player:Bot,
                 Amount=amount,ShineDuration=shine>0?shine:.72f,TravelDuration=.58f };
             moonkenDeliveries.Add(delivery);

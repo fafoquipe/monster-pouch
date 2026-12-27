@@ -194,10 +194,12 @@ namespace MonsterPouch.Gameplay.Board
         public bool TryRepositionUnit(IBoardUnit unit, BoardCell destination)
         {
             if (unit == null || destination == null || !IsManagedCell(destination)) return false;
+            if (unit is MonsterPouch.Gameplay.Units.BattleUnit protectedUnit && protectedUnit.IsProtectedDuringJump) return false;
             if (ReferenceEquals(unit.CurrentCell, destination)) return true;
             if (!destination.CanBeOccupiedBy(unit)) return false;
             if (unit.CurrentCell != null &&
-                (!IsManagedCell(unit.CurrentCell) || !ReferenceEquals(unit.CurrentCell.OccupiedBy, unit)))
+                (!IsManagedCell(unit.CurrentCell) || (!ReferenceEquals(unit.CurrentCell.OccupiedBy, unit) &&
+                    !(unit is MonsterPouch.Gameplay.Units.BattleUnit rider && rider.HasValidMikoAttachment(this)))))
                 return false;
             ReleaseUnit(unit);
             return TryOccupyCell(unit, destination);

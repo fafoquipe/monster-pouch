@@ -172,26 +172,30 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
         }
 
         [TestCase(false)] [TestCase(true)]
-        public void SlowIQKeepsItsReplacementWhenAnuikReturnsDuringReaction(bool documented)
+        public void SlowIQRecomparesProximityWhenAnuikReturnsDuringReaction(bool documented)
         {
             var definition = Definition("actor", documented, 1);
             definition.TargetPolicy = TargetPolicy.LowestHealth;
             var actor = Unit(definition, 2, 8, BoardSide.Blue);
             var anuik = Target("anuik", 2, 7, true); var next = Target("z-next", 5, 0);
             Begin(actor, anuik, next);
-            // LowestHealth deliberately considers reachable enemies outside range. Give
-            // Anuik the unique lowest health before this troop chooses its first target.
+            // The first target is nearest. Give it lower health as well, without
+            // making health the reason a farther opponent can win acquisition.
             anuik.ApplyDamage(1); simulation.Step(.1f);
             CollectionAssert.AreEqual(new[] { anuik }, attacked);
-            Assert.IsTrue(board.TryRepositionUnit(next, board.GetCell(3, 8)));
+            Assert.IsTrue(board.TryRepositionUnit(next, board.GetCell(3, 7)));
             anuik.ApplyDamage(anuik.CurrentHealth); simulation.Step(.1f);
             simulation.Step(.9f);
             Assert.IsTrue(anuik.IsAlive); Assert.AreEqual(1, attacked.Count);
             simulation.Step(.1f);
-            CollectionAssert.AreEqual(new[] { anuik, next }, attacked,
-                "The revived, lower-health enemy must not steal the replacement selected during reaction.");
-            simulation.Step(.8f);
-            Assert.AreEqual(993, next.CurrentHealth); Assert.AreEqual(500, anuik.CurrentHealth);
+            CollectionAssert.AreEqual(new[] { anuik, anuik }, attacked,
+                "After the complete IQ delay, the returned nearer enemy wins a fresh basic decision.");
+            Assert.AreEqual(1, resets, "Reacquisition must not repeat the death cancellation.");
+            Assert.AreEqual(500, anuik.CurrentHealth, "The abandoned windup must not become the new hit.");
+            simulation.Step(.7f);
+            Assert.AreEqual(500, anuik.CurrentHealth, "The replacement attack needs its complete windup.");
+            simulation.Step(.1f);
+            Assert.AreEqual(1000, next.CurrentHealth); Assert.AreEqual(493, anuik.CurrentHealth);
         }
 
         [Test] public void SteinCancelsItsUnreleasedSuperWhenItsPrimaryDies()

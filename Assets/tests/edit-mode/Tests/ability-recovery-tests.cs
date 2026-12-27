@@ -61,8 +61,8 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             definition.EnergyPerSecond = definition.EnergyPerAttack = definition.EnergyOnDamage = 0;
             Parameter(definition.BaseAbility, "castDuration", .1f);
             Parameter(definition.BaseAbility, "holdDuration", 0); Parameter(definition.BaseAbility, "recoveryDuration", 0);
-            Parameter(definition.BaseAbility, "pullDuration", .2f); Parameter(definition.BaseAbility, "postArrivalStun", 0);
-            Parameter(definition.BaseAbility, "damageOverride", 0);
+            Parameter(definition.BaseAbility, "pullDuration", .2f); Parameter(definition.BaseAbility, "stunDuration", 0); Parameter(definition.Tricks[2], "stunDuration", 0);
+            Parameter(definition.BaseAbility, "damage", 0);
             Parameter(definition.Tricks[2], "travelDuration", travel); Parameter(definition.Tricks[2], "distance", 1);
             var actor = Unit(definition, 2, 5, BoardSide.Blue, 2); var target = Enemy(3);
             Begin(actor, target); actor.AddEnergy(actor.BaseStats.EnergyMax);
@@ -121,7 +121,7 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             simulation.CurrencyEarned += (side, amount) => { if (side == BoardSide.Blue) income += amount; };
             simulation.Step(.1f); Assert.AreEqual(1, Attacks(clock));
             simulation.Step(.3f); Assert.AreEqual(1, income);
-            Assert.That(AbilityTiming.Duration(actor.BaseStats, "blotan-income", 0), Is.EqualTo(.72f).Within(.001f));
+            Assert.That(AbilityTiming.Duration(actor.BaseStats, "blotun-moonken-generation", 0), Is.EqualTo(.72f).Within(.001f));
             simulation.Step(.7f); Assert.AreEqual(1, Attacks(clock)); Assert.AreEqual(10000, target.CurrentHealth);
             simulation.Step(.1f); Assert.AreEqual(2, Attacks(clock)); Assert.AreEqual(1, income);
             simulation.Step(.9f); Assert.AreEqual(10000, target.CurrentHealth);

@@ -1,4 +1,8 @@
+using System;
 using System.Collections;
+using System.Text;
+using MonsterPouch.Gameplay.Units;
+using Object=UnityEngine.Object;
 using System.Linq;
 using MonsterPouch.Local;
 using MonsterPouch.Gameplay.Match;
@@ -58,8 +62,86 @@ public class SeptemberUIPlayTests
         sepora.AddEnergy(sepora.BaseStats.EnergyMax);
         ui.Match.Simulation.Step(AbilityTiming.Cast(sepora.BaseStats,"sepora-super")+CombatSimulation.TickDuration);
         Assert.IsTrue(ui.CanvasRoot.GetComponentsInChildren<RectTransform>().Any(t=>t.name=="instant-ray-sepora"));
-        Assert.IsTrue(ui.CanvasRoot.GetComponentsInChildren<Image>().Any(i=>i.name=="ray-contact"));
+        var rayContact=ui.CanvasRoot.GetComponentsInChildren<Image>().First(i=>i.name=="ray-contact");
+        Assert.IsNotNull(rayContact.sprite);
+        Assert.AreEqual("fx-pixel-ray-contact",rayContact.sprite.texture.name);
+        Assert.Less(rayContact.color.g,.85f);
         Assert.IsFalse(ui.CanvasRoot.GetComponentsInChildren<Image>().Any(i=>i.name=="documented-projectile-sepora"));
+    }
+    [UnityTest] public IEnumerator SeloraBasicHitsShowATransparentSparkOnTheEnemy()
+    {
+        Assert.IsTrue(ui.Match.StartMatch("sepora",new[]{"trimol"},145));
+        // Isolate Selora's ordinary basic from the seeded bot's purchased Tricks and attacks.
+        foreach(var owned in ui.Match.Bot.Owned.Values)Array.Clear(owned.Tricks,0,owned.Tricks.Length);
+        ui.Match.Ready();
+        var selora=ui.Match.Actors[ui.Match.Player.Monster];
+        var rival=ui.Match.Actors[ui.Match.Bot.Monster];
+        foreach(var actor in ui.Match.Actors.Values)if(actor!=selora)
+            typeof(BattleUnit).GetProperty("IsPassiveTrainingTarget").GetSetMethod(true).Invoke(actor,new object[]{true});
+        Assert.IsFalse(selora.IsPassiveTrainingTarget);
+        Assert.IsTrue(ui.Match.Board.TryRepositionUnit(selora,ui.Match.Board.GetCell(5,5)));
+        Assert.IsTrue(ui.Match.Board.TryRepositionUnit(rival,ui.Match.Board.GetCell(5,4)));
+        selora.transform.position=ui.Match.Mapper.GetWorldPosition(selora.CurrentCell);
+        rival.transform.position=ui.Match.Mapper.GetWorldPosition(rival.CurrentCell);
+        // The menu had disabled the FX layer. Normal play runs LateUpdate before a basic lands.
+        // Advancing ten simulated seconds synchronously in the menu's frame skipped that lifecycle.
+        yield return null;
+        var effects=ui.GetComponent<DocumentedBattleEffects>();
+        Assert.IsNotNull(effects);Assert.IsTrue(effects.isActiveAndEnabled);
+        Assert.IsTrue(ui.CanvasRoot.gameObject.activeInHierarchy);
+        var layer=ui.CanvasRoot.GetComponentsInChildren<RectTransform>(true).Single(t=>t.name=="Documented battle effects");
+        Assert.IsTrue(layer.gameObject.activeInHierarchy,"The normal combat FX parent must be active before querying visible children.");
+        var trace=new StringBuilder("Selora fixture: bot="+rival.BaseStats.DefinitionId+", layer="+layer.gameObject.activeInHierarchy);
+        int launches=0,impacts=0;Image spark=null;CombatImpactPresentationSnapshot landed=null;
+        Action<BattleUnit,BattleUnit,bool> launched=(source,target,projectile)=>{
+            if(source!=selora)return;var shot=ui.Match.CurrentAttackPresentation;
+            trace.Append("\nlaunch t=").Append(ui.Match.Simulation.Elapsed).Append(" target=").Append(target?.UnitId).Append(" ability=").Append(shot?.IsAbility);
+            if(shot!=null&&!shot.IsAbility)launches++;
+        };
+        Action<BattleUnit,BattleUnit,int> hit=(source,target,amount)=>{
+            if(source!=selora)return;impacts++;var contact=ui.Match.Simulation.CurrentImpactPresentation;
+            var all=ui.CanvasRoot.GetComponentsInChildren<Image>(true);
+            trace.Append("\nimpact t=").Append(ui.Match.Simulation.Elapsed).Append(" amount=").Append(amount)
+                .Append(" basic=").Append(contact?.IsBasic).Append(" ability=").Append(contact?.IsAbility).Append(" applied=").Append(contact?.Applied)
+                .Append(" target=").Append(target.UnitId).Append(" allSparks=").Append(all.Count(i=>i.name=="ray-contact"))
+                .Append(" activeSparks=").Append(all.Count(i=>i.name=="ray-contact"&&i.gameObject.activeInHierarchy));
+            if(contact==null||!contact.IsBasic||contact.IsAbility||!contact.Applied)return;
+            landed=contact;spark=all.FirstOrDefault(i=>i.name=="ray-contact"&&i.gameObject.activeInHierarchy);
+        };
+        ui.Match.Attacked+=launched;ui.Match.Impacted+=hit;
+        try
+        {
+            for(int i=0;i<240&&landed==null&&ui.Match.Phase==MatchPhase.Combat;i++)
+            {ui.Match.Advance(.025f);if(landed==null)yield return null;}
+            trace.Append("\nfinal phase=").Append(ui.Match.Phase).Append(" launches=").Append(launches).Append(" impacts=").Append(impacts)
+                .Append(" sourceHP=").Append(selora.CurrentHealth).Append(" sourceState=").Append(selora.State)
+                .Append(" sourceCell=").Append(selora.CurrentCell?.Coordinates).Append(" targetHP=").Append(rival.CurrentHealth)
+                .Append(" targetCell=").Append(rival.CurrentCell?.Coordinates).Append(" layerActive=").Append(layer.gameObject.activeInHierarchy);
+            Debug.Log(trace.ToString());
+            Assert.Greater(launches,0,trace.ToString());Assert.IsNotNull(landed,"A real settled basic is required.\n"+trace);
+            Assert.AreSame(rival,landed.Target);Assert.AreEqual(rival.CurrentCell,landed.Cell);
+            Assert.IsNotNull(spark,"The applied basic must draw an active impact.\n"+trace);
+            Assert.IsTrue(spark.enabled&&spark.gameObject.activeInHierarchy);Assert.IsNotNull(spark.sprite);
+            Vector2 expected;RectTransformUtility.ScreenPointToLocalPointInRectangle(layer,
+                ui.GameCamera.WorldToScreenPoint(landed.Position+Vector3.up*.5f),null,out expected);
+            Assert.That(Vector2.Distance(spark.rectTransform.anchoredPosition,new Vector2(Mathf.Round(expected.x),Mathf.Round(expected.y))),Is.LessThan(1.1f));
+            var src=spark.sprite.texture;var previous=RenderTexture.active;
+            var rt=RenderTexture.GetTemporary(src.width,src.height,0,RenderTextureFormat.ARGB32);
+            var pixels=new Texture2D(src.width,src.height,TextureFormat.RGBA32,false);
+            try
+            {
+                Graphics.Blit(src,rt);RenderTexture.active=rt;
+                pixels.ReadPixels(new Rect(0,0,src.width,src.height),0,0);pixels.Apply();
+                foreach(var corner in new[]{new Vector2Int(0,0),new Vector2Int(src.width-1,0),new Vector2Int(0,src.height-1),new Vector2Int(src.width-1,src.height-1)})
+                    Assert.Less(pixels.GetPixel(corner.x,corner.y).a,.01f,"Open corner "+corner);
+                Assert.Less(pixels.GetPixel(src.width/2,src.height/2).a,.01f,"The enemy must show through the centre.");
+                Assert.That(pixels.GetPixels32().Count(pixel=>pixel.a>128),Is.InRange(1,src.width*src.height/3));
+                Assert.That(spark.color.g,Is.LessThan(spark.color.b));
+            }
+            finally{RenderTexture.active=previous;RenderTexture.ReleaseTemporary(rt);Object.Destroy(pixels);}
+        }
+        finally{ui.Match.Attacked-=launched;ui.Match.Impacted-=hit;}
+        yield return null;
     }
     [UnityTest] public IEnumerator HomeDeckAndCollectionUseCompleteDocumentedRoster()
     {
@@ -77,8 +159,10 @@ public class SeptemberUIPlayTests
     }
     [UnityTest] public IEnumerator HeroCardPreviewsThenBuysOnlyOneAndIconsAreImported()
     {
-        foreach(string id in new[]{"figuras","brief","guia","sonido","batalla"})
+        foreach(string id in new[]{"brief","batalla"})
             Assert.IsNotNull(Resources.Load<Sprite>("MonsterPouch/UI/MenuItems/"+id));
+        foreach(string id in new[]{"figuras","guia","sonido"})
+            Assert.IsNull(Resources.Load<Sprite>("MonsterPouch/UI/MenuItems/"+id),"Retired menu art must stay outside Resources: "+id);
         Assert.IsTrue(ui.Match.StartMatch("anuik",new[]{"trimol"}));ui.Match.Player.AddCombatCoins(30);
         var hero=ui.Match.Player.Monster;ui.ShowInspection(hero,false);yield return null;
         int coins=ui.Match.Player.Coins;

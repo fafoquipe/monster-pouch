@@ -83,10 +83,9 @@ namespace MonsterPouch.Local
             for (int index = first; index < count && index * RowStride < offset + viewportHeight; index++)
             {
                 if (!Intersects(index * RowStride, RowHeight, offset, viewportHeight)) continue;
-                LobbySkinCell cell = cells.Find(c => c.Index == index);
-                if (cell == null)
+                var cell = FindRowOrFreeCell(index);
+                if (cell.Index < 0)
                 {
-                    cell = cells.Find(c => c.Index < 0);
                     cell.Index = index; cell.Attempted = false;
                     LocalGameUI.SetRect(cell.Root, new Rect(0, index * RowStride, scroll.viewport.rect.width, RowHeight));
                     bind(cell, index); cell.Root.gameObject.SetActive(true);
@@ -100,6 +99,19 @@ namespace MonsterPouch.Local
                 loading = true;
                 loader = StartCoroutine(LoadVisible());
             }
+        }
+
+        LobbySkinCell FindRowOrFreeCell(int index)
+        {
+            // The pool already has room for every visible row. Prefer an existing
+            // binding even if a free cell occurs earlier in the list.
+            LobbySkinCell free = null;
+            foreach (var cell in cells)
+            {
+                if (cell.Index == index) return cell;
+                if (cell.Index < 0 && free == null) free = cell;
+            }
+            return free;
         }
 
         static bool NeedsPreview(LobbySkinCell cell) => cell.Index >= 0 && cell.PreviewVisible && !cell.Attempted;
@@ -155,7 +167,6 @@ namespace MonsterPouch.Local
         public RectTransform Root, Use;
         public Image Art, Threshold;
         public Text Title, Caption;
-        public Image[] Swatches;
         public Button Button;
         public StyleSelectorTouchTargets TouchTargets;
     }

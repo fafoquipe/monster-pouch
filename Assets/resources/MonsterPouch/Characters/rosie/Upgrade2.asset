@@ -13,16 +13,19 @@ MonoBehaviour:
   m_Name: Upgrade2
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: rosie-shield
+    EffectId: rosie-steadfast-bloom
     Trigger: 0
     EveryAttacks: 0
     Id: rosie-shield
-    Name: Abrazo de Espinas
-    Description: "La rosa otorga un escudo del 10% de vida m\xE1xima, tambi\xE9n
-      a Rosie."
+    Name: "Rosa Protectora"
+    NameEs: "Rosa Protectora"
+    NameEn: "Protective Rose"
+    AutoNameEs: "Rosa Protectora"
+    AutoNameEn: "Protective Rose"
+    Description: "La rosa da Inamovible durante {duration} s."
     Parameters:
-    - Key: shieldHealthPercent
-      Value: 20
+    - Key: duration
+      Value: 5
     Cost: 3
     HealthBonus: 0
     DamageBonus: 0

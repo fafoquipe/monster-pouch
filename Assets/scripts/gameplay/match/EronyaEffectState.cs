@@ -24,6 +24,8 @@ namespace MonsterPouch.Gameplay.Match
         public bool ApplyPermanent(string effectId,string sourceId,int sourceVersion,decimal magnitude,int now,long instanceId) =>
             Apply(effectId,sourceId,sourceVersion,magnitude,now,int.MaxValue,instanceId);
         public void Clear() { if(EffectId!=null)ApplicationRevision++;EffectId=SourceId=null;SourceVersion=AppliedTick=Until=0;Magnitude=0m;InstanceId=0; }
+        internal void ScaleMagnitude(decimal factor, decimal maximum = decimal.MaxValue) => Magnitude = Math.Min(maximum, Magnitude * factor);
+        internal void RetimeExpiry(int until) => Until = until;
         public void Expire(int now) { if(Until<=now)Clear(); }
     }
 
@@ -32,6 +34,12 @@ namespace MonsterPouch.Gameplay.Match
         public int RootUntil { get; private set; }
         public int StunUntil { get; private set; }
         public int StunImmuneUntil { get; private set; }
+        internal void RetimeExpiry(Func<int, int> expiry)
+        {
+            RootUntil = expiry(RootUntil);
+            StunUntil = expiry(StunUntil);
+            StunImmuneUntil = expiry(StunImmuneUntil);
+        }
         public bool Rooted(int now) => RootUntil>now;
         public bool Stunned(int now) => StunUntil>now;
         public bool ApplyRoot(int now,int duration,bool immune)
@@ -54,6 +62,8 @@ namespace MonsterPouch.Gameplay.Match
             if(StunUntil>now)StunImmuneUntil=Math.Max(StunImmuneUntil,checked(now+EronyaMechanics.StunImmunityTicks));
             StunUntil=0;
         }
+        public void ClearRoot() { RootUntil=0; }
+        public void ClearStun(int now) { if(StunUntil>now)StunImmuneUntil=Math.Max(StunImmuneUntil,checked(now+EronyaMechanics.StunImmunityTicks));StunUntil=0; }
         public void Reset() { RootUntil=StunUntil=StunImmuneUntil=0; }
     }
 
@@ -78,6 +88,10 @@ namespace MonsterPouch.Gameplay.Match
             if(!Preparing)return;
             DueTick=0;Preparing=false;RetryTick=Math.Max(checked(now+EronyaMechanics.InterruptedRetryTicks),controlUntil);
             if(alive)mana.Add(mana.Capacity);
+        }
+        internal void RetimeInterruptedStun(int previous, int current, int minimumRetry)
+        {
+            if (RetryTick == previous) RetryTick = Math.Max(minimumRetry, current);
         }
         public void LostTarget(EronyaManaLedger mana,int now=-1)
         { if(!Preparing)return;DueTick=0;Preparing=false;if(now>=0)RetryTick=Math.Max(RetryTick,checked(now+EronyaMechanics.InterruptedRetryTicks));mana.Add(mana.Capacity); }

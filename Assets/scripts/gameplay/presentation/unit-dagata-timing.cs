@@ -46,7 +46,16 @@ namespace MonsterPouch.Gameplay.Presentation
                 mapper!=null&&sample.From!=null&&sample.To!=null;
             if(!valid)
             {
-                if(displacementTimedDagata){SnapToCell();ResetPose();AnimateIdle();}
+                if(displacementTimedDagata)
+                {
+                    // Complete/cancel to the actual cell with a short visible return.
+                    // Control/death are captured before this reader runs.
+                    var ground=VisibleGroundWorldPosition;
+                    ClearDisplacementPresentation();
+                    transform.position=ground;
+                    if(unit!=null && mapper!=null && mapper.TryGetWorldPosition(unit.CurrentCell,out var target))
+                        BeginVisibleRecovery(target);
+                }
                 dagataJump=default;return;
             }
             dagataJump=sample;
@@ -61,17 +70,26 @@ namespace MonsterPouch.Gameplay.Presentation
         {
             var sample=dagataJump;
             if(!sample.Active)return;
-            float flight=sample.Timing.TravelProgress(sample.Tick);
+            float tick=sample.Tick;
+            if(dagataElapsedSource!=null&&!float.IsNaN(dagataLastElapsed)&&!float.IsInfinity(dagataLastElapsed))
+                tick=Mathf.Clamp(dagataLastElapsed/CombatSimulation.TickDuration,tick,tick+1f);
+            float flight=sample.Timing.TravelProgress(tick);
             Vector3 ground=Vector3.Lerp(displacementFrom,displacementTo,Mathf.SmoothStep(0,1,flight));
             displacementGroundWorldPosition=ground;displacementGroundY=ground.y;
             Vector3 offset=transform.InverseTransformVector(ground-transform.position);
-            float arc=Mathf.Sin(flight*Mathf.PI)*Mathf.Abs(mapper.CellSize.y)*TileHopProfile.For(art.Id).Height;
+            float height=Mathf.Max(0,unit.BaseStats.AbilityValue("dagata-entrada-entre-humo","jumpHeight",.5f));
+            float arc=Mathf.Sin(flight*Mathf.PI)*Mathf.Abs(mapper.CellSize.y)*height;
             var clip=art.Animation(facing);
             var poses=clip?.OpeningJump;
             if(poses==null||poses.Length<3)poses=clip?.HopLeft;
-            if(poses!=null&&poses.Length>=3)ShowFrame(poses[sample.Timing.Pose(sample.Tick)],clip);
+            if(poses!=null&&poses.Length>=3)
+            {
+                float whole=(tick-sample.Timing.Start)/Mathf.Max(1,sample.Timing.End-sample.Timing.Start);
+                ShowFrame(poses[NativeEightFrameAnimation.Complete(poses)?NativeEightFrameAnimation.SequenceFrame(whole):sample.Timing.Pose(sample.Tick)],clip);
+            }
+            displacementLift=arc;
             visualRoot.localPosition=offset+transform.InverseTransformVector(Vector3.up*arc);
-            shadow.transform.localPosition=offset+new Vector3(0,-.035f,.02f);
+            shadow.transform.localPosition=offset+Vector3.forward*.02f;
             float air=Mathf.Sin(flight*Mathf.PI);
             shadow.transform.localScale*=1-air*.09f;
             shadow.color=new Color(.015f,.025f,.035f,ShadowOpacity-air*.05f);

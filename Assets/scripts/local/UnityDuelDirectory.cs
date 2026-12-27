@@ -111,7 +111,6 @@ namespace MonsterPouch.Local
                     var filters = new List<QueryFilter> {
                         Filter(QueryFilter.FieldOptions.S1, Mode),
                         Filter(QueryFilter.FieldOptions.S2, compatibility),
-                        Filter(QueryFilter.FieldOptions.S3, PlayerId, QueryFilter.OpOptions.NE),
                         Filter(QueryFilter.FieldOptions.MaxPlayers, "2"),
                         Filter(QueryFilter.FieldOptions.AvailableSlots, "1"),
                         Filter(QueryFilter.FieldOptions.IsLocked, "false"),
@@ -143,7 +142,6 @@ namespace MonsterPouch.Local
                 Data = new Dictionary<string, DataObject> {
                     ["mode"] = new DataObject(DataObject.VisibilityOptions.Public, Mode, DataObject.IndexOptions.S1),
                     ["compatibility"] = new DataObject(DataObject.VisibilityOptions.Public, compatibility, DataObject.IndexOptions.S2),
-                    ["owner"] = new DataObject(DataObject.VisibilityOptions.Public, PlayerId, DataObject.IndexOptions.S3),
                     ["trophies"] = new DataObject(DataObject.VisibilityOptions.Public, trophies.ToString(CultureInfo.InvariantCulture), DataObject.IndexOptions.N1)
                 }
             }), token);

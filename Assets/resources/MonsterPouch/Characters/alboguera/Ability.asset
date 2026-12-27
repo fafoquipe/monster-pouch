@@ -13,38 +13,25 @@ MonoBehaviour:
   m_Name: Ability
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: alboguera-compas-ascendente
-    Trigger: 1
+    EffectId: alvora-resounding-note
+    Trigger: 0
     EveryAttacks: 0
     Id: alboguera-compas-ascendente
-    Name: "Comp\xE1s ascendente"
-    Description: "Elige al aliado con mayor DA\xD1O dentro de alcance 4; \xE9l y
-      los aliados a radio 1 ganan +20 % de velocidad de ataque durante 4 s."
+    Name: "Nota Resonante"
+    NameEs: "Nota Resonante"
+    AutoNameEs: "Nota Resonante"
+    NameEn: "Resonant Note"
+    AutoNameEn: "Resonant Note"
+    Description: "Cada {every} ataques, lanza una nota de {width} casillas de anchura que inflige {damage} de daño y cura {heal} PV a los aliados."
     Parameters:
-    - Key: range
-      Value: 4
-    - Key: radius
-      Value: 1
-    - Key: attackSpeed
-      Value: 0.3
-    - Key: duration
-      Value: 4
-    - Key: recoveryDuration
-      Value: 0.3
-    - Key: holdDuration
-      Value: 0.5
-    Area:
-      Shape: 1
-      SquareSize: 3
-      IncludeCenter: 0
-      UpWidth: 1
-      UpDepth: 0
-      RightWidth: 1
-      RightDepth: 0
-      DownWidth: 1
-      DownDepth: 0
-      LeftWidth: 1
-      LeftDepth: 0
+    - Key: every
+      Value: 3
+    - Key: width
+      Value: 3
+    - Key: damage
+      Value: 8
+    - Key: heal
+      Value: 8
     Cost: 0
     HealthBonus: 0
     DamageBonus: 0
@@ -54,7 +41,48 @@ MonoBehaviour:
     HealOnHit: 0
     BonusEveryHits: 0
     BonusDamage: 0
-  ProjectileVisuals: []
+  ProjectileVisuals:
+  - VariantId: flight
+    RendererId: aireola-note
+    NameEnglish: Large note
+    NameSpanish: "Nota grande"
+    OverrideSize: 0
+    ArcHeightInCells: 0
+    OverridePlaybackSpeed: 0
+    PlaybackSpeed: 1
+    SizePercent: 50
+    LegacyPercent: -1
+    LegacyNoteEnglish: Original flight appearance is retained until custom size is enabled.
+    LegacyNoteSpanish: El vuelo conserva su aspecto original hasta activar el tamaño personalizado.
+    Frames:
+    - Sprite: {fileID: 21300000, guid: bd1195de08ac5ecdb9ade4b7ccaf28fa, type: 3}
+      VisibleRect:
+        serializedVersion: 2
+        x: 0.171875
+        y: 0.21875
+        width: 0.70703125
+        height: 0.421875
+    - Sprite: {fileID: 21300000, guid: 367b6e8d1ef75d50a08209f312d2fb8f, type: 3}
+      VisibleRect:
+        serializedVersion: 2
+        x: 0.1484375
+        y: 0.21484375
+        width: 0.7109375
+        height: 0.4375
+    - Sprite: {fileID: 21300000, guid: bce4f5473fc05b569ec8c697d966b42b, type: 3}
+      VisibleRect:
+        serializedVersion: 2
+        x: 0.14453125
+        y: 0.2109375
+        width: 0.72265625
+        height: 0.4765625
+    - Sprite: {fileID: 21300000, guid: 0d0cf99d3fda5e6cae2219bec4974d7c, type: 3}
+      VisibleRect:
+        serializedVersion: 2
+        x: 0.1640625
+        y: 0.1875
+        width: 0.7109375
+        height: 0.5390625
   Icon: {fileID: 21300000, guid: c14376ea94c85c30a7e22ff71c969c40, type: 3}
   Effect: {fileID: 0}
   Sound: {fileID: 0}

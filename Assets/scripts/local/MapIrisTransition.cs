@@ -7,7 +7,8 @@ namespace MonsterPouch.Local
     // Independent of page rebuilds and of the combat clock (including online rounds).
     public sealed class MapIrisTransition : MonoBehaviour
     {
-        public const float CloseSeconds=.38f, HoldSeconds=.64f, OpenSeconds=.44f;
+        internal const int CanvasOrder = 30000;
+        public const float CloseSeconds=.38f, HoldSeconds=.6f, OpenSeconds=.44f;
         public const float CoveredBeforeSwapSeconds=.12f;
         public const float Duration=CloseSeconds+HoldSeconds+OpenSeconds;
         IrisCurtain curtain;
@@ -25,9 +26,11 @@ namespace MonsterPouch.Local
         {
             var root=new GameObject("Map circular transition",typeof(RectTransform),typeof(Canvas),typeof(CanvasScaler),typeof(GraphicRaycaster));
             root.transform.SetParent(parent,false);
-            var canvas=root.GetComponent<Canvas>();canvas.renderMode=RenderMode.ScreenSpaceOverlay;canvas.sortingOrder=30000;
+            var canvas=root.GetComponent<Canvas>();canvas.renderMode=RenderMode.ScreenSpaceOverlay;canvas.sortingOrder=CanvasOrder;
             var scaler=root.GetComponent<CanvasScaler>();scaler.uiScaleMode=CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution=new Vector2(540,960);scaler.matchWidthOrHeight=0;
+            // Keep the diorama's portrait scale on whichever screen dimension is shorter.
+            scaler.referenceResolution=new Vector2(540,540);
+            scaler.screenMatchMode=CanvasScaler.ScreenMatchMode.Expand;
             var view=root.AddComponent<MapIrisTransition>();
             var mask=new GameObject("Circular curtain",typeof(RectTransform),typeof(CanvasRenderer),typeof(IrisCurtain));
             mask.transform.SetParent(root.transform,false);var rect=mask.GetComponent<RectTransform>();
@@ -41,6 +44,15 @@ namespace MonsterPouch.Local
             var go=new GameObject(name,typeof(RectTransform),typeof(CanvasRenderer),typeof(Image));go.transform.SetParent(parent,false);
             var rect=go.GetComponent<RectTransform>();rect.anchorMin=rect.anchorMax=rect.pivot=new Vector2(.5f,.5f);rect.sizeDelta=new Vector2(260,260);
             var image=go.GetComponent<Image>();image.preserveAspect=true;image.raycastTarget=false;return image;
+        }
+        internal void SetViewport(Rect normalized)
+        {
+            var rect = curtain.rectTransform;
+            rect.anchorMin = normalized.min;
+            rect.anchorMax = normalized.max;
+            rect.offsetMin = rect.offsetMax = Vector2.zero;
+            newWorld.rectTransform.anchorMin = newWorld.rectTransform.anchorMax = normalized.center;
+            newWorld.rectTransform.anchoredPosition = Vector2.zero;
         }
         public void Play(TableStyle to,Action apply)=>Play(to,apply,null);
         public void Play(TableStyle to,Action apply,Sprite preview)

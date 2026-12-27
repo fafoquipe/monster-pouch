@@ -23,7 +23,33 @@ namespace MonsterPouch.Gameplay.Profiles
     public static class GuestTrophyLadder
     {
         public const string PolicyId="local-online.ladder.2026-10-25";
-        public static TrophyLadderPolicy CreatePolicy()=>new TrophyLadderPolicy {
+#if ERONYA_BOT_BETA
+        public const string BotPolicyId="eronya.offline-bot-beta.duel.v1";
+        public const long BotTrophyCeiling=long.MaxValue;
+#else
+        public const string BotPolicyId="local-bot.5-until-aireola.v1";
+        public const long BotTrophyCeiling=1200;
+#endif
+        public static TrophyLadderPolicy CreatePolicy() {
+#if ERONYA_BOT_BETA
+            // Distinct replay signature. Reuse Duelo's stage losses and flat victory gain.
+            var policy=CreateRoadV4Policy();
+            policy.PolicyId=BotPolicyId;
+            policy.Version=1;
+            policy.LocalBotRule=new TrophyLocalBotRule {SourceModeId="bot",WinGain=policy.DifferenceBands[0].WinGain,TrophyCeiling=BotTrophyCeiling};
+#else
+            var policy=CreateRoadV4Policy();policy.Version=5;
+            policy.LocalBotRule=new TrophyLocalBotRule {SourceModeId="bot",WinGain=5,TrophyCeiling=BotTrophyCeiling};
+#endif
+            return policy;
+        }
+        internal static TrophyLadderPolicy CreateRoadV4Policy() {
+            var policy=CreateRoadV3Policy();policy.Version=4;
+            int[] losses={0,5,10,15,20,30};
+            for(int i=0;i<policy.Stages.Length;i++)policy.Stages[i].DefeatLossOverride=losses[i];
+            return policy;
+        }
+        internal static TrophyLadderPolicy CreateRoadV3Policy()=>new TrophyLadderPolicy {
             PolicyId=PolicyId,Version=3,InitialTrophies=0,MinimumTrophies=0,MinimumRule=TrophyMinimumRule.ClampToMinimum,
             DifferenceBands=new[] {new TrophyDifferenceBand {WinGain=30,LossAmount=5}},
             Stages=new[] {
@@ -82,7 +108,12 @@ namespace MonsterPouch.Gameplay.Profiles
         };
         public static TrophyLadderEngine CreateEngine()
         {
-            if(!TrophyLadderEngine.TryCreate(CreatePolicy(),CreateCatalogue(),out var engine,out var error,CreatePreviousEngine()))
+#if ERONYA_BOT_BETA
+            // The demonstration has no predecessor and cannot import a competitive history.
+            if(!TrophyLadderEngine.TryCreate(CreatePolicy(),CreateCatalogue(),out var engine,out var error))
+#else
+            if(!TrophyLadderEngine.TryCreate(CreatePolicy(),CreateCatalogue(),out var engine,out var error,CreateRoadV4Engine()))
+#endif
                 throw new InvalidOperationException(error);
             return engine;
         }
@@ -91,15 +122,31 @@ namespace MonsterPouch.Gameplay.Profiles
             var preview=CreateEngine().PreviewStage(state);
             if(preview.Status!=TrophyLadderStatus.Ready)return Array.Empty<string>();
             var ids=preview.ReachedStages.Select(s=>s.BoardId).Distinct(StringComparer.Ordinal).ToList();
+#if !ERONYA_BOT_BETA
             // Before this road, Aireola was a cosmetic sharing royal's 600-cup
             // gate. Keep that already-earned access when migrating old histories.
-            long historicalEnd=state.HistoricalSegments.LastOrDefault()?.EndMatchIndex??0;
+            string v1=CreateLegacyEngine().CreateState(state.PlayerId).PolicySignature;
+            string v2=CreatePreviousEngine().CreateState(state.PlayerId).PolicySignature;
+            long historicalEnd=state.HistoricalSegments.Where(s=>s.PolicySignature==v1||s.PolicySignature==v2).LastOrDefault()?.EndMatchIndex??0;
             if(historicalEnd>0&&state.Matches.Take((int)historicalEnd).Any(m=>m.TrophiesAfter>=600)&&!ids.Contains("aireola"))ids.Add("aireola");
+#endif
             return ids.ToArray();
         }
         internal static TrophyLadderEngine CreatePreviousEngine()
         {
             if(!TrophyLadderEngine.TryCreate(CreatePreviousPolicy(),CreatePreviousCatalogue(),out var engine,out var error,CreateLegacyEngine()))
+                throw new InvalidOperationException(error);
+            return engine;
+        }
+        internal static TrophyLadderEngine CreateRoadV4Engine()
+        {
+            if(!TrophyLadderEngine.TryCreate(CreateRoadV4Policy(),CreateCatalogue(),out var engine,out var error,CreateRoadV3Engine()))
+                throw new InvalidOperationException(error);
+            return engine;
+        }
+        internal static TrophyLadderEngine CreateRoadV3Engine()
+        {
+            if(!TrophyLadderEngine.TryCreate(CreateRoadV3Policy(),CreateCatalogue(),out var engine,out var error,CreatePreviousEngine()))
                 throw new InvalidOperationException(error);
             return engine;
         }
@@ -113,6 +160,31 @@ namespace MonsterPouch.Gameplay.Profiles
     internal static class GuestTrophyRules
     {
         internal const string OnlineMode="online";
+        internal const string BotMode="bot",BotOpponent="local-bot";
+#if ERONYA_BOT_BETA
+        internal static string BotEvidence(string matchId,int wins,int opponentWins)=>
+            GuestTrophyLadder.BotPolicyId+":"+matchId+":"+wins.ToString(CultureInfo.InvariantCulture)+":"+opponentWins.ToString(CultureInfo.InvariantCulture);
+#else
+        internal static string BotEvidence(string matchId,int opponentWins)=>"local-bot-v1:"+matchId+":3:"+opponentWins.ToString(CultureInfo.InvariantCulture);
+#endif
+        internal static bool ValidBotReceipt(TrophyMatchReceipt receipt)
+        {
+#if ERONYA_BOT_BETA
+            if(receipt.SourceModeId!=BotMode||receipt.OpponentPlayerId!=BotOpponent||receipt.OpponentTrophiesBefore!=0||
+                receipt.Eligibility!=TrophyMatchEligibility.ApprovedLocalBot||!ValidMatchId(receipt.MatchId)||
+                receipt.MatchId!=receipt.MatchId.ToLowerInvariant())return false;
+            var parts=receipt.EligibilityEvidenceId?.Split(':');
+            if(parts==null||parts.Length!=4||parts[0]!=GuestTrophyLadder.BotPolicyId||parts[1]!=receipt.MatchId||
+                parts[2].Length!=1||parts[3].Length!=1)return false;
+            int player=parts[2][0]-'0',opponent=parts[3][0]-'0';
+            return CompleteScore(player,opponent)&&receipt.Outcome==(player==3?TrophyMatchOutcome.Victory:TrophyMatchOutcome.Defeat);
+#else
+            if(receipt.SourceModeId!=BotMode||receipt.OpponentPlayerId!=BotOpponent||
+                receipt.OpponentTrophiesBefore!=0||receipt.Outcome!=TrophyMatchOutcome.Victory||
+                receipt.Eligibility!=TrophyMatchEligibility.ApprovedLocalBot||!ValidMatchId(receipt.MatchId))return false;
+            return Enumerable.Range(0,3).Any(losses=>receipt.EligibilityEvidenceId==BotEvidence(receipt.MatchId,losses));
+#endif
+        }
         internal static bool ValidMatchId(string id)=>Guid.TryParseExact(id,"N",out _);
         internal static bool ValidOpponent(string id)=>!string.IsNullOrWhiteSpace(id)&&id.Length<=160&&
             id==id.Trim()&&!id.Any(char.IsControl);

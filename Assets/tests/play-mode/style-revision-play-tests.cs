@@ -9,19 +9,19 @@ using UnityEngine.TestTools;
 using UnityEngine.UI;
 public sealed class StyleRevisionPlayTests
 {
- [UnityTest]public IEnumerator MapAndLobbyButtonsPersistIndependentlyAndHotelRemainsVisible()
+ [UnityTest]public IEnumerator ConfirmedMapSelectionPersistsForMapAndLobbyAndHotelRemainsVisible()
  {
+  using var account=new EronyaMapTestAccount(wins:50);
   string[] keys={CardTableTheme.PreferenceKey,CardTableTheme.LobbyPreferenceKey,"monster-pouch.language"};
   var existed=keys.Select(PlayerPrefs.HasKey).ToArray();var values=keys.Select(PlayerPrefs.GetString).ToArray();bool language=GameText.Spanish;
   try {
    CardTableTheme.Select(TableStyle.Default);CardTableTheme.SelectLobby(TableStyle.CampoReal);GameText.SetLanguage(false);
    yield return SceneManager.LoadSceneAsync("Assets/Scenes/main-scene.unity");yield return null;yield return null;
    var ui=Object.FindFirstObjectByType<LocalGameUI>();ui.Match.enabled=false;ui.ShowLobbySkins();yield return null;
-   ui.CanvasRoot.GetComponentsInChildren<Button>().Single(b=>b.name=="styles-map-tab").onClick.Invoke();yield return null;
-   ui.CanvasRoot.GetComponentsInChildren<Button>().Single(b=>b.name=="use-style-GrandCasaHotel").onClick.Invoke();
+   MapGalleryTestAccess.Inspect(ui,TableStyle.GrandCasaHotel).onClick.Invoke();
    yield return new WaitForSecondsRealtime(MapIrisTransition.Duration+.2f);
-   Assert.AreEqual(TableStyle.GrandCasaHotel,CardTableTheme.Current);Assert.AreEqual(TableStyle.CampoReal,CardTableTheme.Lobby);
-   Assert.IsTrue(ui.CanvasRoot.GetComponentsInChildren<Text>().Any(t=>t.text=="MAP"));
+   Assert.AreEqual(TableStyle.GrandCasaHotel,CardTableTheme.Current);Assert.AreEqual(TableStyle.GrandCasaHotel,CardTableTheme.Lobby);
+   Assert.IsTrue(ui.CanvasRoot.GetComponentsInChildren<Text>().Any(t=>t.text=="MAPS"));
    var arena=Object.FindFirstObjectByType<CardTableArena>();Assert.IsTrue(arena.LoungeEnabled);
    var sprites=Object.FindObjectsByType<SpriteRenderer>(FindObjectsInactive.Include,FindObjectsSortMode.None);
    foreach(string name in new[]{"table-frame","table-surface","clown-tower","shuffler-cart"}) {
@@ -32,11 +32,11 @@ public sealed class StyleRevisionPlayTests
    Assert.AreEqual("grand-cas-hotel",hotel.name);hotel.gameObject.SetActive(false);
    arena.SetTheme(TableStyle.GrandCasaHotel);Assert.IsTrue(hotel.gameObject.activeInHierarchy);
    ui.ShowLobbySkins();yield return null;
-   ui.CanvasRoot.GetComponentsInChildren<Button>().Single(b=>b.name=="use-style-Default").onClick.Invoke();
+   MapGalleryTestAccess.Inspect(ui,TableStyle.Default).onClick.Invoke();
    yield return new WaitForSecondsRealtime(MapIrisTransition.Duration+.2f);
-   Assert.AreEqual(TableStyle.GrandCasaHotel,CardTableTheme.Current);Assert.AreEqual(TableStyle.Default,CardTableTheme.Lobby);
+   Assert.AreEqual(TableStyle.Default,CardTableTheme.Current);Assert.AreEqual(TableStyle.Default,CardTableTheme.Lobby);
    yield return SceneManager.LoadSceneAsync("Assets/Scenes/main-scene.unity");yield return null;yield return null;
-   Assert.IsTrue(Object.FindFirstObjectByType<CardTableArena>().LoungeEnabled);Assert.AreEqual(TableStyle.Default,CardTableTheme.Lobby);
+   Assert.IsFalse(Object.FindFirstObjectByType<CardTableArena>().LoungeEnabled);Assert.AreEqual(TableStyle.Default,CardTableTheme.Lobby);
    foreach(var id in new[]{"classic","lounge","royal"}) {
     var skin=Resources.Load<LobbyFurnitureDefinition>("MonsterPouch/Styles/Furniture/"+id);Assert.AreEqual(1,skin.Saturation);
    }

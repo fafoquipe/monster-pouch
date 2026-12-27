@@ -25,6 +25,7 @@ namespace MonsterPouch.Gameplay.Match
         sealed class HealingRose
         {
             public ActorClock Caster;
+            public bool HitsEnemies;public Action<ActorClock> Hit;
             public HealingRoseFlight Flight;
             public Vector2 Start, Direction;
             public float Length, Travelled;
@@ -36,7 +37,7 @@ namespace MonsterPouch.Gameplay.Match
 
         static Vector2 RoseCell(BoardCell cell) => new Vector2(cell.X, cell.Y);
         static bool RoseRecipient(ActorClock actor) => actor.Unit != null && actor.Unit.IsAlive &&
-            actor.Unit.isActiveAndEnabled && !actor.Unit.IsReviving && !actor.Unit.IsFlying && actor.Unit.CurrentCell != null;
+            actor.Unit.isActiveAndEnabled && !actor.Unit.IsReviving && !actor.Unit.IsFlying && !actor.Unit.IsProtectedDuringJump && actor.Unit.CurrentCell != null;
 
         void LaunchHealingRose(ActorClock caster)
         {
@@ -45,22 +46,19 @@ namespace MonsterPouch.Gameplay.Match
             if (origin == null) return;
             // Select among OTHER allies, otherwise self would always win the nearest selection.
             // A stable tie-break keeps online simulations deterministic.
-            bool backRow = origin.Y == (unit.Side == BoardSide.Blue ? BoardManager.Height - 1 : 0);
             var allies = actors.Where(a => a != caster && RoseRecipient(a) && a.Unit.Side == unit.Side);
-            var ordered = backRow
-                ? allies.OrderBy(a => Distance(origin, a.Unit.CurrentCell)).ThenBy(a => RingDistance(origin, a.Unit.CurrentCell))
-                : allies.OrderByDescending(a => Distance(origin, a.Unit.CurrentCell)).ThenByDescending(a => RingDistance(origin, a.Unit.CurrentCell));
+            var ordered = allies.OrderBy(a => Distance(origin,a.Unit.CurrentCell)).ThenBy(a => RingDistance(origin,a.Unit.CurrentCell));
             var target = ordered.ThenBy(a => a.Unit.UnitId, StringComparer.Ordinal).FirstOrDefault();
             var destination = target?.Unit.CurrentCell ?? board.GetCell(origin.X, unit.Side == BoardSide.Blue ? 0 : BoardManager.Height - 1);
             Vector2 start = RoseCell(origin), delta = RoseCell(destination) - start;
             Vector2 direction = delta.sqrMagnitude > .0001f ? delta.normalized : Vector2.up * Forward(unit);
-            float width = Mathf.Clamp(V(caster, "rosie-healing-rose", "width", 3), 1, BoardManager.Width);
+            float width = Mathf.Clamp(V(caster, "rosie-healing-bloom", "width", 2) + (Has(caster,"rosie-wider-bloom")?V(caster,"rosie-wider-bloom","widthBonus",1):0), 1, BoardManager.Width);
             float length = RoseExitDistance(start, direction, width * .5f);
             var flight = new HealingRoseFlight
             {
                 Source = unit, Origin = origin, Destination = destination,
                 End = start + direction * length, Width = width,
-                Duration = Mathf.Max(TickDuration, ToTicks(length / Mathf.Max(.1f, V(caster, "rosie-healing-rose", "projectileSpeed", 3))) * TickDuration),
+                Duration = Mathf.Max(TickDuration, ToTicks(length / Mathf.Max(.1f, V(caster, "rosie-healing-bloom", "projectileSpeed", 3))) * TickDuration),
                 StartedAt = Elapsed
             };
             var rose = new HealingRose
@@ -107,7 +105,7 @@ namespace MonsterPouch.Gameplay.Match
         {
             foreach (var ally in actors)
             {
-                if (!RoseRecipient(ally) || ally.Unit.Side != rose.Flight.Source.Side || rose.Reached.Contains(ally.Unit)) continue;
+                if (!RoseRecipient(ally) || !rose.HitsEnemies&&ally.Unit.Side != rose.Flight.Source.Side || rose.Reached.Contains(ally.Unit)) continue;
                 Vector2 offset = RoseCell(ally.Unit.CurrentCell) - rose.Start;
                 float forward = Vector2.Dot(offset, rose.Direction);
                 // Sweep the same circular footprint shown by the moving aura.
@@ -116,53 +114,23 @@ namespace MonsterPouch.Gameplay.Match
                 float radius = rose.Flight.Width * .5f;
                 if ((offset - closest).sqrMagnitude > radius * radius + .0001f) continue;
                 rose.Reached.Add(ally.Unit);
-                ApplyHealingRose(rose.Caster, ally);
+                if(rose.Hit!=null)rose.Hit(ally);else ApplyHealingRose(rose.Caster, ally);
             }
         }
 
         void ApplyHealingRose(ActorClock caster, ActorClock recipient)
         {
-            float percent = Mathf.Clamp(V(caster, "rosie-healing-rose", "healPercent", 25), 0, 100);
-            Heal(recipient, Mathf.RoundToInt(recipient.Unit.BaseStats.MaxHealth * percent / 100));
-            if (Has(caster, "rosie-shield"))
-                recipient.Unit.AddShield(Mathf.RoundToInt(recipient.Unit.BaseStats.MaxHealth * Mathf.Max(0, V(caster, "rosie-shield", "shieldHealthPercent", 10)) / 100));
-            if (Has(caster, "rosie-control-immunity"))
-            {
-                recipient.RoseControlUntil = Mathf.Max(recipient.RoseControlUntil,
-                    tick + AbilityTiming.Ticks(V(caster, "rosie-control-immunity", "duration", 3)));
-                if (recipient.RoseControlUntil > tick) ClearRoseControl(recipient);
+            RosieHeal(caster,recipient,Mathf.Max(0,Mathf.RoundToInt(V(caster,"rosie-healing-bloom","heal",25))));
+            if(Has(caster,"rosie-steadfast-bloom"))recipient.RoseControlUntil=Mathf.Max(recipient.RoseControlUntil,tick+FrenzyDuration(RuleEffectId.Immovable, EffectDurationTicks(V(caster,"rosie-steadfast-bloom","duration",5))));
+            if(Has(caster,"rosie-swift-bloom")) {
+                float duration=V(caster,"rosie-swift-bloom","duration",3);
+                if(duration>0)ApplyRulePayload(caster,recipient,new EffectPayload{Effect=RuleEffectId.Enrage,Amount=V(caster,"rosie-swift-bloom","attackSpeed",50),SecondaryAmount=V(caster,"rosie-swift-bloom","moveSpeed",50),DurationSeconds=duration},"rosie-swift-bloom");
             }
-            if (Has(caster, "rosie-haste"))
-            {
-                ApplyAttackSpeed(recipient, Mathf.Max(0, V(caster, "rosie-haste", "speedPercent", 30)) / 100,
-                    tick + AbilityTiming.Ticks(V(caster, "rosie-haste", "duration", 3)), "rose-haste");
-            }
-            if (recipient.Unit.CurrentCell != null) AreaEffect?.Invoke(caster.Unit, "rosie-heal", new[] { recipient.Unit.CurrentCell });
+            if(recipient.Unit.CurrentCell!=null)AreaEffect?.Invoke(caster.Unit,"rosie-heal",new[]{recipient.Unit.CurrentCell});
         }
 
         void ClearRoseControl(ActorClock actor)
-        {
-            var unit = actor.Unit;
-            int blockedUntil = actor.StunUntil;
-            // Stop incoming hooks only; healing must not cancel this ally's own dash or Super.
-            foreach (var pull in hookPulls.Where(p => p.Target == actor).ToList())
-                FinishHookPull(pull, false);
-            unit.EndPull();
-            actor.StunUntil = actor.PopowStunUntil = actor.ElectricStunUntil = actor.RootUntil = 0;
-            unit.IsStunned = unit.IsPopowStunned = unit.IsElectrocuted = unit.IsRooted = false;
-            gumRootVersions.Remove(unit);
-            actor.ChocolateSource = null; actor.ChocolateNext = actor.ChocolateStacks = 0;
-            tiles.RemoveAll(tile => tile.Kind == "trap" && tile.Captured == unit);
-            ClearTaunt(actor, true);
-            bool slowed = actor.AttackSpeedMultiplier < 1;
-            actor.AttackSpeedMultiplier = Mathf.Max(1, actor.AttackSpeedMultiplier);
-            unit.IsSlowed = false; unit.SlowEffectId = null;
-            // A removed stun must not leave its movement lock running invisibly.
-            if (blockedUntil > tick && actor.NextMove <= blockedUntil)
-                actor.NextMove = Mathf.Max(tick, actor.AbilityMotionUntil, actor.SuperRecoveryUntil,
-                    actor.OpeningRecoveryUntil, actor.DashUntilTick, actor.PullUntilTick);
-            if (slowed) RetimeRoseAttack(actor);
-        }
+        { ApplyRuleAntidote(actor,ruleGlobals.Blocks); }
 
         void RetimeRoseAttack(ActorClock actor)
         {

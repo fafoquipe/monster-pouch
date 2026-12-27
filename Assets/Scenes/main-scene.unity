@@ -3593,6 +3593,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 3909f0d0cfdc98f4288737b0010ac91d, type: 3}
   m_Name: 
   m_EditorClassIdentifier: MonsterPouch.Local::MonsterPouch.Local.LocalGameUI
+  googlePlayConfigured: 1
   MoonIcon: {fileID: 21300000, guid: 5102f79e0e074e7b97b9bd70d4194b73, type: 3}
   RerollIcon: {fileID: 21300000, guid: 07e51fef47644794b92028db1036292c, type: 3}
   BriefArt: {fileID: 21300000, guid: 14d130f17bf04234ea02322082b1d785, type: 3}
@@ -3634,7 +3635,6 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 1318373527}
-  - component: {fileID: 2000000002}
   m_Layer: 0
   m_Name: units-root
   m_TagString: Untagged
@@ -4208,33 +4208,6 @@ MonoBehaviour:
   boardOrigin: {fileID: 900031}
   cellSize: {x: 1.2774138, y: -1.1745076}
   boardOffset: {x: -3.215127, y: 5.160671}
---- !u!114 &2000000002
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1318373526}
-  m_Enabled: 0
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 5a18c40801513424d94d35e5f65b6a24, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::MonsterPouch.Gameplay.Board.PrototypeUnitSpawner
-  boardManager: {fileID: 1014678596}
-  worldMapper: {fileID: 2000000001}
-  unitsRoot: {fileID: 1318373527}
-  bugalooHeroSprite: {fileID: 8480814696381554301, guid: a07e50150bb83884e9dc0974521bbb70, type: 3}
-  popowHeroSprite: {fileID: 5773575346420894240, guid: 9b704c46df194be45ae3d7feabdf670b, type: 3}
-  dummyWhelpSprite: {fileID: 5787174906269829709, guid: 7235664f0558da043853fd211b0d338f, type: 3}
-  buguiWhelpSprite: {fileID: -519487869909017673, guid: 6a27deb94003b0e4a8c74c6d7ed8d3f9, type: 3}
-  bugalooHeroCell: {x: 2, y: 8}
-  popowHeroCell: {x: 3, y: 1}
-  dummyWhelpCell: {x: 1, y: 7}
-  buguiWhelpCell: {x: 4, y: 2}
-  heroScale: {x: 0.12, y: 0.12, z: 1}
-  whelpScale: {x: 0.1, y: 0.1, z: 1}
-  unitSortingOrder: 20
-  unitMaterialSource: {fileID: 900032}
 --- !u!1 &2039611413
 GameObject:
   m_ObjectHideFlags: 0

@@ -309,7 +309,7 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
         }
 
         [Test]
-        public void ResolveMovement_ResolvesConflict_CellValueWins()
+        public void ResolveMovement_ResolvesConflict_CenterWins()
         {
             FakeBoardUnit unitA = CreateAndOccupy("a", BoardSide.Red, 1, 0, 0);
             FakeBoardUnit unitB = CreateAndOccupy("b", BoardSide.Red, 1, 2, 0);
@@ -325,11 +325,11 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
                 BoardMovementResolver.ResolveMovement(boardManager, intents);
 
             Assert.AreEqual(2, results.Count);
-            Assert.AreEqual(BoardMovementStatus.Moved, results[0].Status);
-            Assert.AreEqual(BoardMovementStatus.ReservationRejected, results[1].Status);
-            Assert.AreSame(destination, unitA.CurrentCell);
-            Assert.AreSame(boardManager.GetCell(2, 0), unitB.CurrentCell);
-            Assert.AreSame(unitA, destination.OccupiedBy);
+            Assert.AreEqual(BoardMovementStatus.ReservationRejected, results[0].Status);
+            Assert.AreEqual(BoardMovementStatus.Moved, results[1].Status);
+            Assert.AreSame(destination, unitB.CurrentCell);
+            Assert.AreSame(boardManager.GetCell(0, 0), unitA.CurrentCell);
+            Assert.AreSame(unitB, destination.OccupiedBy);
         }
     }
 }

@@ -17,13 +17,16 @@ MonoBehaviour:
     Trigger: 0
     EveryAttacks: 0
     Id: drayven-juramento-de-skeldris
-    Name: Juramento de Skeldris
-    Description: 'Marea da escudo: {shield} durante {duration} s a Drayven y aliados
-      adyacentes.'
+    Name: "Marea Ralentizadora"
+    NameEs: "Marea Ralentizadora"
+    AutoNameEs: "Marea Ralentizadora"
+    NameEn: "Slowing Tide"
+    AutoNameEn: "Slowing Tide"
+    Description: "Ralentización del súper: +{extraSlowPercent} %. Duración: +{extraDuration} s."
     Parameters:
-    - Key: shield
+    - Key: extraSlowPercent
       Value: 20
-    - Key: duration
+    - Key: extraDuration
       Value: 2
     Cost: 3
     HealthBonus: 0

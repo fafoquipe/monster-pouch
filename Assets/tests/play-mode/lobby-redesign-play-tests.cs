@@ -5,6 +5,8 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using MonsterPouch.Gameplay.Profiles;
+using MonsterPouch.Gameplay.Progression;
+using MonsterPouch.Gameplay.Machines;
 using MonsterPouch.Gameplay.Match;
 using MonsterPouch.Gameplay.Board;
 using MonsterPouch.Gameplay.Presentation;
@@ -79,12 +81,16 @@ public sealed class LobbyRedesignPlayTests
         string dir=Environment.GetEnvironmentVariable("MONSTER_POUCH_LOBBY_CAPTURES");
         if(string.IsNullOrEmpty(dir))
         {if(!required)yield break;dir=Path.Combine(Path.GetDirectoryName(Application.dataPath),"Logs","local-validation","pouch-room");}
-        Directory.CreateDirectory(dir);string p=Path.Combine(dir,name+".png");ScreenCapture.CaptureScreenshot(p);
+        Directory.CreateDirectory(dir);string p=Path.Combine(dir,name+".png");
+        if(required&&File.Exists(p))p=Path.Combine(dir,name+"-"+Path.GetFileName(root)+".png");
+        ScreenCapture.CaptureScreenshot(p);
         for(int f=0;f<30;f++){yield return null;if(f>=2&&File.Exists(p)&&new FileInfo(p).Length>24)break;}
         if(required)Assert.IsTrue(File.Exists(p)&&new FileInfo(p).Length>24,"The native pouch-room capture must be written.");
     }
     [UnityTearDown] public IEnumerator Cleanup()
     {
+        // Unity may abort a nested coroutine before the enclosing using finishes.
+        lockedGuest?.Dispose();lockedGuest=null;
         // Stop the old scene before restoring directory overrides or deleting its
         // account. Resize() also uses this field before loading the next scene.
         var previousUI=ui;ui=null;
@@ -104,6 +110,118 @@ public sealed class LobbyRedesignPlayTests
         string prefix=Path.GetFullPath(Path.Combine(Path.GetTempPath(),"MonsterPouchLobbyRedesignTests"))+Path.DirectorySeparatorChar;
         string target=Path.GetFullPath(root);Assert.IsTrue(target.StartsWith(prefix,StringComparison.OrdinalIgnoreCase));if(Directory.Exists(target))Directory.Delete(target,true);
     }
+    [UnityTest] public IEnumerator RebornClipsLoadAndUserActionsProduceOneSound()
+    {
+        yield return LoadEstablishedAccount();
+        var flags=BindingFlags.Instance|BindingFlags.NonPublic;
+        var bank=(Dictionary<string,AudioClip>)typeof(LocalGameUI).GetField("sounds",flags).GetValue(ui);
+        var sequence=typeof(LocalGameUI).GetField("soundSequence",flags);
+        int Count()=>(int)sequence.GetValue(ui);
+        var clips=Resources.LoadAll<AudioClip>("MonsterPouch/Sfx/Reborn");
+        Assert.AreEqual(43,clips.Count(c=>c.name.StartsWith("UI_",StringComparison.Ordinal)));
+        var revised=Resources.LoadAll<AudioClip>("MonsterPouch/Sfx/UiRevised");
+        CollectionAssert.AreEquivalent(new[]{"UI_mini_mejorar","UI_reroll","UI_listo","UI_listo_cancelar"},revised.Select(c=>c.name));
+        foreach(var clip in revised){Assert.AreSame(clip,bank[clip.name]);Assert.AreEqual(48000,clip.frequency);Assert.AreEqual(AudioClipLoadType.DecompressOnLoad,clip.loadType);}
+        Assert.That(bank["UI_mini_mejorar"].length,Is.EqualTo(.38f).Within(.002f));
+        Assert.That(bank["UI_reroll"].length,Is.EqualTo(.23f).Within(.002f));
+        Assert.That(bank["UI_listo"].length,Is.EqualTo(1.2f).Within(.002f));
+        Assert.That(bank["UI_listo_cancelar"].length,Is.EqualTo(1.2f).Within(.002f));
+        foreach(var clip in clips)
+        {
+            Assert.AreSame(revised.FirstOrDefault(c=>c.name==clip.name)??clip,bank[clip.name]);
+            Assert.AreEqual(1,clip.channels,clip.name);
+            Assert.Greater(clip.samples,0,clip.name);
+        }
+        for(int i=1;i<=5;i++)Assert.IsTrue(bank.ContainsKey("KO_"+i.ToString("00")));
+        int before=Count();
+        Button("Lobby settings").onClick.Invoke();
+        Assert.AreEqual(before+1,Count());
+        Button("Open settings").onClick.Invoke();
+        Assert.AreEqual(before+2,Count());
+        ui.CloseModal();
+        ui.ShowBattleModes();
+        int beforeMode=Count();
+        Button("mode-friend").onClick.Invoke();
+        Assert.AreEqual(beforeMode+1,Count());
+        Assert.AreEqual("friend",ui.SelectedLobbyMode);
+
+        Assert.IsTrue(ui.Match.StartMatch("bugaloo",new[]{"tsu"},417));
+        ui.RenderPage();
+        float readyDeadline=Time.realtimeSinceStartup+15;
+        while(!ui.BriefReady&&Time.realtimeSinceStartup<readyDeadline)yield return null;
+        Assert.IsTrue(ui.BriefReady);
+        var events=new List<string>();
+        ui.Match.Sound+=events.Add;
+        try
+        {
+            before=Count();
+            Button("LISTO").onClick.Invoke();
+            CollectionAssert.AreEqual(new[]{"UI_listo"},events);
+            Assert.AreEqual(before+1,Count(),"A semantic confirmation must replace the generic tap.");
+            Button("LISTO").onClick.Invoke();
+            CollectionAssert.AreEqual(new[]{"UI_listo","UI_listo_cancelar"},events);
+            Assert.AreEqual(before+2,Count());
+        }
+        finally { ui.Match.Sound-=events.Add; }
+    }
+
+    [UnityTest] public IEnumerator MatchEffectsHoldMusicDownAndOnlyKnockoutsReplaceOneAnother()
+    {
+        yield return LoadEstablishedAccount();
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var play = typeof(LocalGameUI).GetMethod("PlaySound",flags);
+        var effects = (AudioSource)typeof(LocalGameUI).GetField("audioSource",flags).GetValue(ui);
+        var ko = (AudioSource)typeof(LocalGameUI).GetField("koSource",flags).GetValue(ui);
+        var music = ui.GetComponent<EronyaMusicPlayer>();
+        var voice = ui.transform.Find("Music").GetComponent<AudioSource>();
+        void Play(string id) => play.Invoke(ui,new object[]{id});
+        music.SetMusicVolume(1f);
+        typeof(LocalGameUI).GetMethod("SetVolume",flags).Invoke(ui,new object[]{1f});
+        Assert.IsTrue(ui.Match.StartMatch("bugaloo",new[]{"tsu"},417,"classic","classic"));
+        ui.Match.Ready();
+        float deadline = Time.realtimeSinceStartup + 65;
+        while (music.CurrentFile != "Playground_01_Preparacion_LOOP_V2" && Time.realtimeSinceStartup < deadline) yield return null;
+        Assert.AreEqual("Playground_01_Preparacion_LOOP_V2",music.CurrentFile,
+            $"phase={ui.Match.Phase} map={ui.Match.RoundMap} paused={ui.Match.Paused} active={music.isActiveAndEnabled}");
+        yield return new WaitForSecondsRealtime(1f);
+        float baseline = voice.volume;
+        Assert.That(baseline,Is.InRange(.25f,.35f));
+        var selection = (AudioSource)typeof(LocalGameUI).GetField("selectionSource",flags).GetValue(ui);
+        foreach (string id in new[]{"UI_mini_seleccionar","UI_heroe_seleccionar","UI_mini_seleccionar"})
+        {
+            Play(id);
+            Assert.IsTrue(selection.isPlaying);
+            Assert.IsFalse(effects.isPlaying);
+            yield return null;
+            Assert.That(voice.volume,Is.InRange(baseline*.899f,baseline+.001f),"Selection keeps the music close to its resting level.");
+        }
+        Play("KO_01");
+        Play("UI_partida_buscar");
+        yield return new WaitForSecondsRealtime(.15f);
+        Assert.IsTrue(effects.isPlaying && ko.isPlaying);
+        Assert.AreEqual("KO_01",ko.clip.name);
+        Assert.That(voice.volume,Is.EqualTo(baseline*.35f).Within(.01f));
+        Play("UI_heroe_seleccionar");
+        yield return null;
+        Assert.That(voice.volume,Is.EqualTo(baseline*.35f).Within(.01f),"A selection must not release an active KO's attenuation.");
+        Play("KO_02");
+        Play("hit");
+        Assert.AreEqual("KO_02",ko.clip.name);
+        yield return new WaitForSecondsRealtime(.22f);
+        Assert.IsTrue(effects.isPlaying,"The longer UI effect should continue after both the KO and the short hit.");
+        Assert.IsTrue(ko.isPlaying);
+        while (ko.isPlaying) yield return null;
+        yield return new WaitForSecondsRealtime(.15f);
+        Assert.That(voice.volume,Is.EqualTo(baseline*.35f).Within(.01f));
+        Play("hit");
+        yield return new WaitForSecondsRealtime(.3f);
+        Assert.That(voice.volume,Is.EqualTo(baseline*.35f).Within(.01f));
+        yield return new WaitForSecondsRealtime(.5f);
+        Assert.That(voice.volume,Is.InRange(baseline*.4f,baseline*.95f));
+        yield return new WaitForSecondsRealtime(.8f);
+        Assert.That(voice.volume,Is.EqualTo(baseline).Within(.01f));
+    }
+
     [UnityTest] public IEnumerator FooterTouchesScreenEdgeAndOriginalPedestalRemainsAtPhoneSizes()
     {
         yield return Load();
@@ -149,8 +267,24 @@ public sealed class LobbyRedesignPlayTests
         Assert.AreEqual(LocalGuestProfileStore.SelectionResult.Selected,store.ChooseStarter(config,"popow"));
         foreach(string module in GuestTutorialModules.OrderedIds.Take(6))Assert.AreEqual(LocalGuestProfileStore.TutorialStepResult.Completed,store.CompleteTutorialModule(module));
         Object.Destroy(config);yield return Load(false);
-        ui.ShowProfileAvatars();yield return null;Assert.IsFalse(Button("Player avatar pokrak").interactable);Assert.IsFalse(ui.SelectProfileAvatar("pokrak"));
+        ui.ShowProfileAvatars();yield return null;
+        Assert.IsTrue(Button("Player avatar pokrak").interactable,"Locked icons remain inspectable.");
+        Assert.IsFalse(ui.SelectProfileAvatar("pokrak"),"A missing character cannot be equipped.");
+        Button("Player avatar pokrak").onClick.Invoke();yield return null;
+        Assert.IsNotNull(Rect("Avatar requirement"));ui.CloseModal();
         Assert.AreEqual(LocalGuestProfileStore.UnlockResult.Unlocked,store.UnlockCharacter(ui.Match.Config,"test:cosmetic-unlock","pokrak",GuestUnlockSource.NormalPouch));
+        var tricks=ui.Match.Config.Get("pokrak").Tricks;Assert.AreEqual(3,tricks.Length);
+        for(int owned=0;owned<3;owned++)
+        {
+            ui.ShowProfileAvatars();yield return null;
+            Assert.IsTrue(Button("Player avatar pokrak").interactable,"Locked icons remain inspectable with "+owned+" Tricks.");
+            Assert.IsFalse(ui.SelectProfileAvatar("pokrak"),"Selection must remain blocked with "+owned+" permanent Tricks.");
+            Assert.AreEqual(LobbyAvatarSelection.DefaultId,ui.SelectedProfileAvatar);
+            Button("Player avatar pokrak").onClick.Invoke();yield return null;
+            Assert.IsNotNull(Rect("Avatar requirement"));ui.CloseModal();
+            Assert.AreEqual(LocalGuestProfileStore.UnlockResult.Unlocked,
+                store.UnlockAbility(ui.Match.Config,"test:cosmetic-trick-"+owned,"pokrak",tricks[owned].Id,GuestUnlockSource.NormalPouch));
+        }
         // Settle the existing inventory normalizer before measuring cosmetic-only changes.
         ui.RenderPage();yield return null;
         ui.ShowProfileAvatars();yield return null;Assert.IsTrue(Button("Player avatar pokrak").interactable);
@@ -190,7 +324,10 @@ public sealed class LobbyRedesignPlayTests
         var gifts=new LocalDailyGiftStore(Path.Combine(GuestDirectory,"DailyGifts"));var earned=gifts.Read(identity);
         Assert.AreEqual(1,earned.Receipts.Count);
         Assert.AreEqual("+"+earned.Receipts[0].Amount,Rect("Daily gift reward amount").GetComponent<Text>().text);
-        Assert.AreEqual(earned.Receipts[0].Currency.ToString(),Rect("Daily gift reward currency").GetComponent<Text>().text);
+        var currencyIcon=Resources.Load<Sprite>("MonsterPouch/UI/Lobby/Header/"+earned.Receipts[0].Currency.ToString().ToLowerInvariant().TrimEnd('s'));
+        Assert.IsNotNull(currencyIcon);
+        Assert.IsTrue(Rect("Daily gift reward").GetComponentsInChildren<Image>().Any(i=>i.sprite==currencyIcon));
+        Assert.IsFalse(Rect("Daily gift reward").GetComponentsInChildren<Text>().Any(t=>new[]{"earthkens","sunkens","saturnkens"}.Any(n=>t.text.IndexOf(n,StringComparison.OrdinalIgnoreCase)>=0)));
         Button("Close daily gift reward").onClick.Invoke();yield return null;
         Button("Lobby resource Earthkens").onClick.Invoke();yield return null;
         Assert.IsFalse(Button("Claim daily gift").interactable);Assert.IsFalse(Button("Gift artwork").interactable);
@@ -211,15 +348,55 @@ public sealed class LobbyRedesignPlayTests
         yield return Load();Button("Lobby resource Earthkens").onClick.Invoke();yield return null;Assert.IsFalse(Button("Claim daily gift").interactable);
         Assert.AreEqual(1,Store.OpenOrCreate(true).WalletEvents.Count,"Reloading imports the same receipt without granting again.");
     }
+    FileStream lockedGuest;
+    IEnumerator CaseTap(string name)=>CaseRoomTestGuest.Tap(Button(name));
+    IEnumerator LoadCaseAccount()
+    {
+        var store=Store;identity=store.OpenOrCreate(false).ProfileId;
+        var config=Resources.Load<MatchConfig>("MonsterPouch/MatchConfig").CreateRuntimeConfig();
+        try
+        {
+            Assert.AreEqual(LocalGuestProfileStore.SelectionResult.Selected,store.ChooseStarter(config,"cael"));
+            foreach(string module in new[]{GuestTutorialModules.FirstContact,GuestTutorialModules.SimpleCombat})
+                Assert.AreEqual(LocalGuestProfileStore.TutorialStepResult.Completed,store.CompleteTutorialModule(module,config));
+            // Keep both the historical mascot and the hidden Monster available for their fixtures.
+            var profile=store.Reload();
+            profile.QuickTutorialRewardOrder=new List<string>{"antidota","flo","rosie","kayon","anuik"};
+            typeof(LocalGuestProfileStore).GetMethod("Save",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(store,new object[]{profile});
+            CaseRoomTestGuest.FinishTutorial(store,config);
+        }
+        finally{Object.Destroy(config);}
+        yield return Load(false);
+        ui.Match.Menu();ui.CloseModal();ui.RenderPage();yield return null;
+    }
+
+    void CheckInert(int index,bool spent)
+    {
+        var slot=Rect("Pouch room slot "+index);
+        Assert.IsEmpty(slot.GetComponentsInChildren<Button>(true));
+        Assert.IsEmpty(slot.GetComponentsInChildren<Text>(true));
+        Assert.IsNotNull(slot.Find((spent?"Pouch room spent ":"Pouch room empty ")+index));
+        Assert.IsNull(slot.Find("Pouch room artwork "+index));
+        Assert.IsNull(slot.Find("Case probabilities "+index));
+    }
+
+    IEnumerator ContinueCaseReward(string name="Continue after pouch reward")
+    {
+        float deadline=Time.realtimeSinceStartup+8;
+        while(!Button(name).interactable&&Time.realtimeSinceStartup<deadline)yield return null;
+        Assert.IsTrue(Button(name).interactable);
+        yield return CaseTap(name);
+    }
+
     [UnityTest] public IEnumerator PouchRoomOpensFiveEmptySlotsSafelyAndClosesWithoutChangingTheAccount()
     {
-        yield return LoadEstablishedAccount();ui.RenderPage();yield return null;
+        yield return LoadCaseAccount();ui.RenderPage();yield return null;
         // The first read starts today's empty cycle. It grants no currency or character.
-        var before=Store.Reload();Button("Lobby cases").onClick.Invoke();yield return null;
+        var before=Store.Reload();yield return CaseTap("Lobby cases");
         var initialized=Store.Reload();Assert.AreEqual(before.WalletEvents.Count,initialized.WalletEvents.Count);
         foreach(PermanentCurrency currency in Enum.GetValues(typeof(PermanentCurrency)))Assert.AreEqual(before.FreeBalance(currency),initialized.FreeBalance(currency));
         Assert.AreEqual(before.CharacterUnlocks.Count,initialized.CharacterUnlocks.Count);Assert.AreEqual(before.Starter.Deck.Monster,initialized.Starter.Deck.Monster);
-        Button("Close pouch room").onClick.Invoke();yield return null;
+        yield return CaseTap("Close pouch room");
         var savedFiles=Directory.GetFiles(root,"*.json",SearchOption.AllDirectories).ToDictionary(p=>p,File.ReadAllText);
         foreach(var size in new[]{new Vector2Int(320,568),new Vector2Int(393,852),new Vector2Int(1280,720)})
         {
@@ -228,8 +405,8 @@ public sealed class LobbyRedesignPlayTests
             typeof(LocalGameUI).GetMethod("ApplyViewportLayout",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(ui,new object[]{safe});
             ui.RenderPage();yield return null;
             var entry=Button("Lobby cases");
-            Assert.AreEqual("DAILY CASES",entry.GetComponentInChildren<Text>().text);
-            entry.onClick.Invoke();yield return null;Canvas.ForceUpdateCanvases();
+            Assert.AreEqual(GameText.Spanish?"ESTUCHES":"CASES",entry.GetComponentInChildren<Text>().text);
+            yield return CaseRoomTestGuest.Tap(entry);Canvas.ForceUpdateCanvases();
             var room=Rect("Pouch room panel");
             var slots=room.GetComponentsInChildren<RectTransform>().Where(r=>r.name.StartsWith("Pouch room slot ",StringComparison.Ordinal)).ToArray();
             Assert.AreEqual(5,slots.Length);
@@ -237,7 +414,7 @@ public sealed class LobbyRedesignPlayTests
             {
                 var slot=slots.Single(s=>s.name=="Pouch room slot "+index);
                 Assert.IsEmpty(slot.GetComponentsInChildren<Button>(),"Empty containers cannot spend or open an invented reward.");
-                Assert.AreEqual(GameText.Spanish?"VACÍO":"EMPTY",slot.GetComponentInChildren<Text>().text);
+                CheckInert(index,false);
             }
             foreach(var control in slots.Concat(new[]{(RectTransform)Button("Close pouch room").transform}))
             {
@@ -246,7 +423,7 @@ public sealed class LobbyRedesignPlayTests
                 Assert.GreaterOrEqual(bounds.yMin,safe.yMin-1,control.name);Assert.LessOrEqual(bounds.yMax,safe.yMax+1,control.name);
             }
             yield return Capture("pouch-room-"+size.x+"x"+size.y,true);
-            Button("Close pouch room").onClick.Invoke();yield return null;
+            yield return CaseTap("Close pouch room");
             Assert.IsFalse(ui.CanvasRoot.GetComponentsInChildren<RectTransform>().Any(r=>r.name=="Pouch room panel"&&r.gameObject.activeInHierarchy));
             Assert.IsNotNull(Button("Lobby settings"));
         }
@@ -256,7 +433,7 @@ public sealed class LobbyRedesignPlayTests
     }
     [UnityTest] public IEnumerator FullMatchVictoryUnlocksOnePouchAndOpeningsKeepTheirSlotsAndCommittedRewards()
     {
-        yield return LoadEstablishedAccount();
+        yield return LoadCaseAccount();
         yield return CompletePouchMatch(true);
         var earned=Store.Reload();Assert.AreEqual(1,earned.Pouches.Count);Assert.AreEqual(GuestPouchKind.Blue,earned.Pouches[0].Kind);
         Assert.AreEqual(ui.Match.SessionId,earned.PouchVictories.Single().MatchId);
@@ -264,33 +441,41 @@ public sealed class LobbyRedesignPlayTests
         ui.Match.Pause(true);ui.Match.Pause(false);yield return null;
         Assert.AreEqual(1,Store.Reload().Pouches.Count,"Repeated result notifications cannot grant another opportunity.");
         ui.Match.Menu();ui.RenderPage();yield return null;
-        Button("Lobby cases").onClick.Invoke();yield return null;
-        var open=Button("Pouch room slot 0");open.onClick.Invoke();open.onClick.Invoke();yield return null;
+        yield return CaseTap("Lobby cases");
+        yield return CaseTap("Pouch room slot 0");yield return CaseRoomTestGuest.AwaitSingleTap(ui);
         var opened=Store.Reload();Assert.AreEqual(1,opened.PouchOpenings.Count);Assert.AreEqual(1,opened.Pouches.Count);
-        var receipt=opened.PouchOpenings.Single();Assert.AreEqual(GuestPouchRewardKind.Resources,receipt.RewardKind);
-        var reward=receipt.Amounts.Single();Assert.AreEqual(earned.FreeBalance(reward.Currency)+reward.Amount,opened.FreeBalance(reward.Currency));
-        Assert.AreEqual("+"+reward.Amount,Rect("Pouch room reward amount").GetComponent<Text>().text);
-        yield return Capture("pouch-room-resource-reward-393x852",true);
-        Button("Continue after pouch reward").onClick.Invoke();yield return null;
-        Assert.IsEmpty(Rect("Pouch room slot 0").GetComponentsInChildren<Button>());
-        Assert.AreEqual("VACÍO",Rect("Pouch room slot 1").GetComponentInChildren<Text>().text);
+        var receipt=opened.PouchOpenings.Single();
+        if(receipt.RewardKind==GuestPouchRewardKind.Resources)
+        {
+            var reward=receipt.Amounts.Single();Assert.AreEqual(earned.FreeBalance(reward.Currency)+reward.Amount,opened.FreeBalance(reward.Currency));
+            Assert.AreEqual("+"+reward.Amount,Rect("Pouch room reward amount").GetComponent<Text>().text);
+        }
+        else
+        {
+            Assert.IsTrue(opened.OwnsCharacter(receipt.CharacterId));
+            Assert.IsNotNull(Rect("Pouch room reward character"));
+        }
+        yield return Capture("pouch-room-fresh-reward-393x852",true);
+        yield return ContinueCaseReward();
+        CheckInert(0,true);CheckInert(1,false);
 
         // Synthetic completed victories only control rare art/prize selection in this
         // isolated fixture; the first opportunity above uses the real BO5 callback.
-        GrantFixturePouch("fixture-room-two",0);GrantFixturePouch("fixture-room-three",0);
-        GrantFixturePouch("fixture-room-character",7500,0,0,0);GrantFixturePouch("fixture-room-five",0,0);
-        ui.CloseModal();Button("Lobby cases").onClick.Invoke();yield return null;
+        GrantFixturePouch("fixture-room-two");GrantFixturePouch("fixture-room-three");
+        GrantFixturePouch("fixture-room-character",true);GrantFixturePouch("fixture-room-five");
+        ui.CloseModal();yield return CaseTap("Lobby cases");
         var full=Store.Reload();Assert.AreEqual(5,full.Pouches.Count);
-        var dedicated=full.Pouches.Single(p=>p.SlotIndex==3);Assert.AreEqual(GuestPouchKind.Character,dedicated.Kind);
-        Assert.IsFalse(full.OwnsCharacter(dedicated.CharacterId));
-        var expected=Resources.Load<Sprite>("MonsterPouch/Pouches/Artwork/"+dedicated.CharacterId);
+        var dedicated=full.Pouches.Single(p=>p.SlotIndex==3);Assert.AreEqual(GuestPouchKind.Faction,dedicated.Kind);
+
+        var expected=Resources.Load<Sprite>("MonsterPouch/Cases/Artwork/"+dedicated.WorldId);
         Assert.IsNotNull(expected);Assert.IsTrue(Rect("Pouch room artwork 3").GetComponentsInChildren<Image>().Any(i=>i.sprite==expected));
         yield return Capture("pouch-room-earned-five-393x852",true);
-        yield return Resize(1280,720);Button("Lobby cases").onClick.Invoke();yield return null;
+        yield return CaseTap("Close pouch room");yield return Resize(1280,720);yield return CaseTap("Lobby cases");
         yield return Capture("pouch-room-earned-five-1280x720",true);
-        Button("Pouch room slot 3").onClick.Invoke();yield return null;
-        Assert.AreEqual(ui.Match.Config.Get(dedicated.CharacterId).DisplayName,Rect("Pouch room reward character").GetComponent<Text>().text);
-        Assert.IsTrue(Store.Reload().OwnsCharacter(dedicated.CharacterId));Assert.AreEqual(2,Store.Reload().PouchOpenings.Count);
+        yield return CaseTap("Pouch room slot 3");yield return CaseRoomTestGuest.AwaitSingleTap(ui);
+        var characterReceipt=Store.Reload().PouchOpenings.Single(o=>o.PouchId==dedicated.Id);
+        Assert.AreEqual(ui.Match.Config.Get(characterReceipt.CharacterId).DisplayName,Rect("Pouch room reward character").GetComponent<Text>().text);
+        Assert.IsTrue(Store.Reload().OwnsCharacter(characterReceipt.CharacterId));Assert.AreEqual(2,Store.Reload().PouchOpenings.Count);
         yield return Capture("pouch-room-character-reward-1280x720",true);
         yield return Load(false);
         Assert.AreEqual(5,Store.Reload().Pouches.Count);Assert.AreEqual(2,Store.Reload().PouchOpenings.Count);
@@ -299,75 +484,97 @@ public sealed class LobbyRedesignPlayTests
     }
     [UnityTest,Platform("Win")] public IEnumerator FailedPouchVictoryAndOpeningRetryWithoutLosingOrDuplicatingTheReceipt()
     {
-        yield return LoadEstablishedAccount();
+        yield return LoadCaseAccount();
         int walletEventsBefore=Store.Reload().WalletEvents.Count;
         string primary=Path.Combine(GuestDirectory,"guest-profile.json"),before=File.ReadAllText(primary);
-        using(new FileStream(primary,FileMode.Open,FileAccess.Read,FileShare.Read))
+        using(lockedGuest=new FileStream(primary,FileMode.Open,FileAccess.Read,FileShare.Read))
         {
             yield return CompletePouchMatch(true);ui.Match.Menu();yield return null;
             Assert.AreEqual(before,File.ReadAllText(primary));
         }
-        ui.RenderPage();Button("Lobby cases").onClick.Invoke();yield return null;
+        ui.RenderPage();yield return CaseTap("Lobby cases");
         Assert.AreEqual(1,Store.Reload().Pouches.Count);Assert.AreEqual(1,Store.Reload().PouchVictories.Count);
+        // The wallet and pouch have separate retry queues. Let the fixed
+        // victory credit settle first so that a later file lock tests only
+        // the extra reward from opening this specific case.
+        var victoryId=GuestMatchVictoryReward.ReceiptId(Store.Reload().PouchVictories.Single().MatchId);
+        var deadline=Time.realtimeSinceStartup+12;
+        while(!Store.Reload().WalletEvents.Any(entry=>entry.Id==victoryId)&&Time.realtimeSinceStartup<deadline)
+            yield return new WaitForSecondsRealtime(.15f);
+        var afterVictory=Store.Reload();
+        var fixedCredit=afterVictory.WalletEvents.Single(entry=>entry.Id==victoryId);
+        Assert.AreEqual(GuestMatchVictoryReward.ApprovalId,fixedCredit.SourceId);
+        Assert.AreEqual(2,fixedCredit.Amounts.Length);
+        foreach(var currency in new[]{PermanentCurrency.Earthcoins,PermanentCurrency.Suncoins})
+            Assert.AreEqual(20,fixedCredit.Amounts.Single(amount=>amount.Currency==currency).Amount);
+        Assert.AreEqual(walletEventsBefore+1,afterVictory.WalletEvents.Count);
+        int beforeOpening=afterVictory.WalletEvents.Count;
         string granted=File.ReadAllText(primary);
-        using(new FileStream(primary,FileMode.Open,FileAccess.Read,FileShare.Read))
+        using(lockedGuest=new FileStream(primary,FileMode.Open,FileAccess.Read,FileShare.Read))
         {
-            Button("Pouch room slot 0").onClick.Invoke();yield return null;
-            Assert.IsNotNull(Rect("Lobby notice"));Assert.AreEqual(granted,File.ReadAllText(primary));
-            Assert.IsEmpty(Store.Reload().PouchOpenings);Assert.AreEqual(walletEventsBefore,Store.Reload().WalletEvents.Count);
+            yield return CaseTap("Pouch room slot 0");
+            Assert.IsFalse(ui.CanvasRoot.GetComponentInChildren<CaseOpeningController>().Committed);
+            Assert.IsTrue(Button("Tap selected case").interactable);
+            Assert.AreEqual(granted,File.ReadAllText(primary));
+            Assert.IsEmpty(Store.Reload().PouchOpenings);Assert.AreEqual(beforeOpening,Store.Reload().WalletEvents.Count);
         }
-        ui.CloseModal();Button("Lobby cases").onClick.Invoke();yield return null;
-        Button("Pouch room slot 0").onClick.Invoke();yield return null;
-        Assert.AreEqual(1,Store.Reload().PouchOpenings.Count);Assert.AreEqual(walletEventsBefore+1,Store.Reload().WalletEvents.Count);
-        Button("Continue after pouch reward").onClick.Invoke();yield return null;
-        Assert.IsEmpty(Rect("Pouch room slot 0").GetComponentsInChildren<Button>());
+        yield return CaseTap("Tap selected case");yield return CaseRoomTestGuest.AwaitSingleTap(ui);
+        var paid=Store.Reload();
+        Assert.AreEqual(1,paid.PouchOpenings.Count);
+        var openedReward=paid.PouchOpenings.Single();
+        Assert.AreEqual(beforeOpening+(openedReward.RewardKind==GuestPouchRewardKind.Resources?1:0),paid.WalletEvents.Count);
+        Assert.AreEqual(1,paid.WalletEvents.Count(entry=>entry.Id==victoryId));
+        if(openedReward.RewardKind==GuestPouchRewardKind.Resources)
+        {
+            var prize=openedReward.Amounts.Single();
+            Assert.AreEqual(afterVictory.FreeBalance(prize.Currency)+prize.Amount,paid.FreeBalance(prize.Currency));
+        }
+        else Assert.IsTrue(paid.OwnsCharacter(openedReward.CharacterId));
+        yield return ContinueCaseReward();CheckInert(0,true);
         yield return Load(false);Assert.AreEqual(1,Store.Reload().Pouches.Count);Assert.AreEqual(1,Store.Reload().PouchOpenings.Count);
     }
-    [UnityTest] public IEnumerator PouchRoomPagesReachEveryAccumulatedRewardAndKeepTheCurrentPageAfterOpening()
+    [UnityTest] public IEnumerator Qa34ExtraCasesPageIndependentlyAndDisappearOnlyWhenOpened()
     {
-        yield return LoadEstablishedAccount();
-        for(int i=0;i<12;i++)
-            if(i%5<3)GrantFixturePouch("page-win-"+i,0);else GrantFixturePouch("page-win-"+i,0,0);
-        Assert.AreEqual(12,Store.Reload().Pouches.Count);
-        Button("Lobby cases").onClick.Invoke();yield return null;
+        yield return LoadCaseAccount();
+        var grant=Store.GrantEconomyReward(ui.Match.Config,GuestEconomyConfig.LoadDefault(),"test-extra",
+            Array.Empty<PlayerMachineAmount>(),new[]{new GuestEconomyPouchSpec{ProductId="general",Count=12}},DateTime.UtcNow);
+        Assert.AreEqual(GuestPouchRoomStatus.Granted,grant.Status);
+        string id=grant.Profile.EconomyPouches[10].Instance.Id;
+        yield return CaseTap("Lobby cases");
+        for(int i=0;i<5;i++)CheckInert(i,false);
         string primary=Path.Combine(GuestDirectory,"guest-profile.json"),before=File.ReadAllText(primary);
+        yield return CaseTap("Pouch room other rewards");
         for(int page=0;page<3;page++)
         {
-            Canvas.ForceUpdateCanvases();var room=Rect("Pouch room panel");
-            Assert.AreEqual("PÁGINA "+(page+1)+" / 3",Rect("Pouch room page number").GetComponent<Text>().text);
-            var slots=room.GetComponentsInChildren<RectTransform>().Where(t=>t.name.StartsWith("Pouch room slot ",StringComparison.Ordinal)).ToArray();
-            Assert.AreEqual(5,slots.Length);
-            for(int row=0;row<5;row++)Assert.IsTrue(slots.Any(t=>t.name=="Pouch room slot "+(page*5+row)));
-            Assert.AreEqual(page>0,Button("Pouch room previous page").interactable);
-            Assert.AreEqual(page<2,Button("Pouch room next page").interactable);
-            Assert.IsFalse(room.GetComponentsInChildren<Text>().Any(t=>t.text.Contains("%")),"The room never displays prize probabilities.");
-            foreach(var control in slots.Concat(new[]{(RectTransform)Button("Pouch room next page").transform,(RectTransform)Button("Pouch room previous page").transform}))
-            {
-                var bounds=Bounds(control);Assert.GreaterOrEqual(bounds.xMin,-1);Assert.LessOrEqual(bounds.xMax,Screen.width+1);
-                Assert.GreaterOrEqual(bounds.yMin,-1);Assert.LessOrEqual(bounds.yMax,Screen.height+1);
-            }
-            if(page<2){Button("Pouch room next page").onClick.Invoke();yield return null;}
+            var room=Rect("Other case rewards");
+            var cases=room.GetComponentsInChildren<Button>().Where(b=>b.name.StartsWith("Economy pouch ep-",StringComparison.Ordinal)).ToArray();
+            Assert.AreEqual(page<2?5:2,cases.Length);
+            Assert.IsTrue(cases.All(b=>b.GetComponentsInChildren<Text>(true).Length==0));
+            Assert.AreEqual(page>0,Button("Other rewards previous").interactable);
+            Assert.AreEqual(page<2,Button("Other rewards next").interactable);
+            if(page<2){yield return CaseTap("Other rewards next");}
         }
         Assert.AreEqual(before,File.ReadAllText(primary),"Pagination cannot change the inventory or pay rewards.");
-        yield return Capture("pouch-room-infinite-page-three-393x852",true);
-        var open=Button("Pouch room slot 10");open.onClick.Invoke();open.onClick.Invoke();yield return null;
-        Assert.AreEqual(1,Store.Reload().PouchOpenings.Count);
-        Assert.AreEqual(Store.Reload().Pouches.Single(p=>p.SlotIndex==10).Id,Store.Reload().PouchOpenings.Single().PouchId);
-        Button("Continue after pouch reward").onClick.Invoke();yield return null;
-        Assert.AreEqual("PÁGINA 3 / 3",Rect("Pouch room page number").GetComponent<Text>().text);
-        Assert.IsEmpty(Rect("Pouch room slot 10").GetComponentsInChildren<Button>());
-        Button("Pouch room previous page").onClick.Invoke();yield return null;
-        Button("Pouch room slot 5").onClick.Invoke();yield return null;
-        Assert.AreEqual(2,Store.Reload().PouchOpenings.Count);
-        yield return Load(false);Assert.AreEqual(12,Store.Reload().Pouches.Count);Assert.AreEqual(2,Store.Reload().PouchOpenings.Count);
-        Button("Lobby cases").onClick.Invoke();yield return null;
-        Assert.AreEqual("PÁGINA 1 / 3",Rect("Pouch room page number").GetComponent<Text>().text);
-        Assert.IsNotNull(Button("Pouch room slot 0"));
+        var opening=Button("Economy pouch "+id);
+        yield return CaseRoomTestGuest.Tap(opening,staleCallback:true);
+        Assert.IsNotNull(Rect("Claimed case opening"));
+        yield return CaseRoomTestGuest.AwaitSingleTap(ui);
+        Assert.AreEqual(id,Store.Reload().EconomyOpenings.Single().PouchId);
+        Assert.IsNotNull(Rect("Economy committed reward"));
+        yield return ContinueCaseReward("Close economy reward");
+        Assert.IsFalse(Rect("Other case rewards").GetComponentsInChildren<Button>().Any(b=>b.name=="Economy pouch "+id));
+        Assert.IsTrue(Button("Other rewards previous").interactable);
+        Assert.IsFalse(Button("Other rewards next").interactable);
+        string saved=File.ReadAllText(primary);
+        typeof(LocalGameUI).GetMethod("OpenEconomyRewardPouch",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(ui,new object[]{id});
+        yield return null;
+        Assert.IsFalse(ui.CanvasRoot.GetComponentsInChildren<RectTransform>().Any(t=>t.name=="Economy committed reward"||t.name=="Claimed case opening"));
+        Assert.AreEqual(saved,File.ReadAllText(primary));
     }
 
-    [UnityTest] public IEnumerator PouchHookRequiresACompleteBestOfFiveAndAcceptsBothBotAndOnlineVictories()
+    [UnityTest] public IEnumerator PouchHookRequiresACompleteBestOfFiveAndIgnoresClientOnlineVictories()
     {
-        yield return LoadEstablishedAccount();
+        yield return LoadCaseAccount();
         var match=ui.Match;match.StartMatch("bugaloo",StarterRoster.Whelps.ToArray(),20261025);
         var capture=typeof(LocalGameUI).GetMethod("UpdatePouchRoomVictory",BindingFlags.Instance|BindingFlags.NonPublic);
         var roundUI=match.Config.RoundUI;int oldWins=roundUI.maxRoundsToWin;
@@ -389,8 +596,13 @@ public sealed class LobbyRedesignPlayTests
                 SetPouchMatchProperty("IsOnline",online);state(MatchPhase.MatchResult,3,2,false);
                 capture.Invoke(ui,new object[]{true});
             }
-            var profile=Store.Reload();Assert.AreEqual(2,profile.Pouches.Count);
-            CollectionAssert.AreEquivalent(new[]{"bot","online"},profile.PouchVictories.Select(r=>r.SourceModeId));
+            var profile=Store.Reload();
+#if ERONYA_BOT_BETA
+            Assert.IsEmpty(profile.Pouches,"The beta journal owns the result.");
+#else
+            Assert.AreEqual(1,profile.Pouches.Count);
+            CollectionAssert.AreEquivalent(new[]{"bot"},profile.PouchVictories.Select(r=>r.SourceModeId));
+#endif
         }
         finally{roundUI.maxRoundsToWin=oldWins;SetPouchMatchProperty("IsOnline",false);match.Menu();}
         yield return null;
@@ -404,11 +616,21 @@ public sealed class LobbyRedesignPlayTests
     IEnumerator CompletePouchMatch(bool won)
     {
         var match=ui.Match;int before=Store.Reload().Pouches.Count;
+        // BeginRound rejects callbacks on disabled controllers. Keep its real map
+        // transition and introduction alive while advancing the combat clock.
+        match.enabled=true;
         match.StartMatch("bugaloo",StarterRoster.Whelps.ToArray(),20261024);yield return null;
         Assert.AreEqual(3,match.WinsToWin);
         for(int round=1;round<=match.WinsToWin;round++)
         {
+            float deadline=Time.realtimeSinceStartup+15;
+            while((match.Phase==MatchPhase.RoundResult||match.RoundTransitionPending||match.RoundIntroductionPending||
+                ui.MapTransitionActive||ui.AreRoundArrivalsInProgress)&&Time.realtimeSinceStartup<deadline)yield return null;
+            Assert.AreEqual(MatchPhase.Preparation,match.Phase);
+            Assert.AreEqual(round,match.Round);
+            Assert.IsFalse(match.RoundIntroductionPending||match.RoundTransitionPending||ui.MapTransitionActive);
             match.Ready();
+            Assert.AreEqual(MatchPhase.Combat,match.Phase);
             for(int tick=0;tick<200&&match.Phase==MatchPhase.Combat;tick++)
             {
                 var losingSide=won?match.RivalSide:match.LocalSide;
@@ -426,14 +648,132 @@ public sealed class LobbyRedesignPlayTests
         }
         Assert.AreEqual(MatchPhase.MatchResult,match.Phase);
     }
-    void GrantFixturePouch(string id,params int[] values)
+    [UnityTest] public IEnumerator Qa34SelectedOddsAreReadOnlyAndOneTapCommitsOnlyTheChosenCase()
     {
-        var rolls=new Queue<int>(values);Func<int,int> sample=maximum=>rolls.Count>0?rolls.Dequeue():0;
-        var config=(GuestPouchRoomConfiguration)typeof(LocalGameUI).GetMethod("PouchRoomConfiguration",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(ui,null);
-        var utc=DateTime.UtcNow;var request=new GuestPouchVictoryRequest{MatchId=id,SourceModeId="bot",Completed=true,Won=true,CompletedUtc=utc};
-        var result=(GuestPouchRoomResult)typeof(LocalGuestProfileStore).GetMethod("RecordPouchVictoryCore",BindingFlags.Instance|BindingFlags.NonPublic)
+        yield return LoadCaseAccount();GrantFixturePouch("case-touch-selected");GrantFixturePouch("case-touch-other");
+        yield return CaseTap("Lobby cases");
+        var selected=Store.Reload().Pouches.First();string primary=Path.Combine(GuestDirectory,"guest-profile.json");
+        string before=File.ReadAllText(primary);var expected=GuestCaseOdds.ForSelected(Store.Reload(),ui.Match.Config,selected.Id);
+        yield return CaseTap("Case probabilities 0");
+        var odds=Rect("Selected case probabilities").GetComponentsInChildren<Text>(true);
+        var expectedPercentages=expected.Rows.Where(r=>r.Group==GuestCaseOddsGroup.Resources)
+            .GroupBy(r=>new{r.Currency,r.Amount}).Select(g=>g.Sum(r=>r.Percentage)).ToList();
+        if(expected.CharacterPercentage>0)expectedPercentages.Add(expected.CharacterPercentage);
+        CollectionAssert.AreEquivalent(expectedPercentages.Select(p=>p.ToString("0.####",System.Globalization.CultureInfo.InvariantCulture)+"%"),
+            odds.Where(t=>t.text.EndsWith("%",StringComparison.Ordinal)).Select(t=>t.text));
+        Assert.AreEqual(before,File.ReadAllText(primary));yield return CaseTap("Close case probabilities");
+        yield return CaseRoomTestGuest.Tap(Button("Pouch room slot 0"),staleCallback:true);
+        var flow=ui.CanvasRoot.GetComponentInChildren<CaseOpeningController>();
+        Assert.IsTrue(flow.Committed);
+        yield return CaseRoomTestGuest.AwaitSingleTap(ui);
+        var after=Store.Reload();Assert.AreEqual(selected.Id,after.PouchOpenings.Single().PouchId);
+        Assert.AreEqual(2,after.Pouches.Count);string committed=File.ReadAllText(primary);
+        yield return ContinueCaseReward();CheckInert(0,true);
+        Assert.IsNotNull(Button("Case probabilities 1"));
+        Assert.IsFalse(ui.CanvasRoot.GetComponentsInChildren<RectTransform>().Any(t=>t.name=="Pouch room reward"));
+        Assert.AreEqual(committed,File.ReadAllText(primary));
+        yield return Load(false);yield return CaseTap("Lobby cases");
+        CheckInert(0,true);Assert.AreEqual(committed,File.ReadAllText(primary));
+    }
+    [UnityTest] public IEnumerator Qa34RoadBasicAndFactionCasesUseTheSameOneTouchInventoryFlow()
+    {
+        yield return LoadCaseAccount();
+        // Seed the isolated trophy history directly. A client victory report is
+        // deliberately ineligible for a fresh competitive reward.
+        var store=Store;var profile=store.Reload();
+        for(int i=0;i<5;i++)
+        {
+            string match=Guid.NewGuid().ToString("N");
+            var fixture=new TrophyMatchReceipt{
+                PlayerId=profile.ProfileId,OpponentPlayerId="online-peer:case-fixture",MatchId=match,SourceModeId="online",
+                PlayerTrophiesBefore=profile.Trophies,OpponentTrophiesBefore=0,
+                EligibilityEvidenceId="local-online:"+match+":3:0:"+new string('A',64),
+                Outcome=TrophyMatchOutcome.Victory,Eligibility=TrophyMatchEligibility.ApprovedCompetitive};
+            var result=GuestTrophyLadder.CreateEngine().Record(profile.TrophyLadder,fixture,profile.TrophyLadder.Revision);
+            Assert.AreEqual(TrophyLadderStatus.Applied,result.Status);
+            profile.TrophyLadder=result.State;
+        }
+        profile.Revision++;profile.Validate();
+        typeof(LocalGuestProfileStore).GetMethod("Save",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(store,new object[]{profile});
+        var configuration=(GuestPouchRoomConfiguration)typeof(LocalGameUI).GetMethod("PouchRoomConfiguration",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(ui,null);
+        foreach(string milestone in new[]{"road-v1-0050","road-v1-0150"})
+            Assert.AreEqual(GuestProgressionStatus.Claimed,Store.ClaimProgressionMilestone(ui.Match.Config,configuration,milestone,DateTime.UtcNow).Status);
+        yield return CaseTap("Lobby cases");
+        yield return CaseTap("Pouch room other rewards");
+        for(int index=0;index<2;index++)
+        {
+            var pouch=Store.Reload().EconomyPouches[index];
+            string slot="Economy pouch "+pouch.Instance.Id;
+            string before=File.ReadAllText(Path.Combine(GuestDirectory,"guest-profile.json"));
+            yield return CaseRoomTestGuest.Tap(Button(slot).GetComponentsInChildren<Button>().Single(b=>b.name=="Economy pouch probabilities"));
+            var odds=Rect("Economy pouch odds");
+            Assert.IsTrue(odds.GetComponentsInChildren<Text>(true).Any(t=>t.text.Contains("%")));
+            Assert.AreEqual(before,File.ReadAllText(Path.Combine(GuestDirectory,"guest-profile.json")));
+            yield return CaseRoomTestGuest.Tap(odds.GetComponentInChildren<Button>());
+            yield return CaseTap(slot);
+            var picture=ui.CanvasRoot.GetComponentInChildren<CasePouchGraphic>();
+            var expected=Resources.Load<Sprite>("MonsterPouch/Cases/Artwork/"+(index==0?"blue":pouch.Instance.WorldId));
+            Assert.IsNotNull(expected);Assert.AreSame(expected,picture.Artwork);
+            yield return CaseRoomTestGuest.AwaitSingleTap(ui);Assert.AreEqual(index+1,Store.Reload().EconomyOpenings.Count);
+            Assert.IsEmpty(Store.Reload().PouchOpenings);yield return ContinueCaseReward("Close economy reward");
+            Assert.IsFalse(Rect("Other case rewards").GetComponentsInChildren<Button>().Any(b=>b.name==slot));
+        }
+        string persisted=File.ReadAllText(Path.Combine(GuestDirectory,"guest-profile.json"));
+        yield return Load(false);Assert.AreEqual(persisted,File.ReadAllText(Path.Combine(GuestDirectory,"guest-profile.json")));
+    }
+    [UnityTest] public IEnumerator Qa34HistoricalCharacterArtIsShownBeforeOpeningAndThenTheSlotIsInert()
+    {
+        yield return LoadCaseAccount();for(int i=0;i<4;i++)GrantFixturePouch("historical-case-"+i);
+        var profile=Store.Reload();var old=profile.Pouches[3];
+        old.Configuration=HistoricalCaseConfiguration();
+        // A hidden Monster deliberately uses blue art. A public, unowned Whelp
+        // exercises the historical character-specific faction artwork.
+        old.Kind=GuestPouchKind.Character;old.CharacterId="flo";old.CharacterRoll=0;
+        old.BasicWorldIds=Array.Empty<string>();old.CharacterOrder=Array.Empty<string>();old.EconomyPool=Array.Empty<GuestEconomyCharacter>();
+        typeof(LocalGuestProfileStore).GetMethod("Save",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(Store,new object[]{profile});
+        yield return CaseTap("Lobby cases");yield return CaseTap("Case probabilities 3");
+        Assert.IsTrue(Rect("Selected case odds character").GetComponentsInChildren<Text>().Any(t=>t.text=="30%"));
+        yield return CaseTap("Close case probabilities");yield return CaseTap("Pouch room slot 3");
+        Assert.AreSame(Resources.Load<Sprite>("MonsterPouch/Cases/Artwork/"+BriefCollectionFilter.FactionOf("flo")),ui.CanvasRoot.GetComponentInChildren<CasePouchGraphic>().Artwork);
+        yield return CaseRoomTestGuest.AwaitSingleTap(ui);Assert.IsTrue(Store.Reload().OwnsCharacter("flo"));
+        yield return ContinueCaseReward();
+        string before=File.ReadAllText(Path.Combine(GuestDirectory,"guest-profile.json"));
+        CheckInert(3,true);
+        Assert.AreEqual("flo",Store.Reload().PouchOpenings.Single().CharacterId);
+        Assert.AreEqual(before,File.ReadAllText(Path.Combine(GuestDirectory,"guest-profile.json")));
+    }
+    static GuestPouchRoomConfiguration HistoricalCaseConfiguration()=>new GuestPouchRoomConfiguration{
+        ApprovalId="historical-case-fixture",ResourceTableId="historical-47",Resources=new[]{
+            new GuestPouchResourceReward{Currency=PermanentCurrency.Earthcoins,Amount=47,Chances=10000}}};
+    [UnityTest] public IEnumerator Qa34HistoricalOpenedCaseKeepsItsCommittedAmountWithoutAnEntryPoint()
+    {
+        yield return LoadCaseAccount();var profile=Store.Reload();profile.PouchRoomDay="";
+        typeof(LocalGuestProfileStore).GetMethod("Save",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(Store,new object[]{profile});
+        var frozen=HistoricalCaseConfiguration();
+        var yesterday=DateTime.UtcNow.AddDays(-1);
+        var acquired=AcquireCase("historic-acquisition",frozen,yesterday,maximum=>0);
+        Assert.AreEqual(GuestPouchRoomStatus.Granted,acquired.Status);
+        Assert.AreEqual(GuestPouchRoomStatus.Opened,Store.OpenPouch(ui.Match.Config,frozen,acquired.VictoryReceipt.PouchId,"historic-open",yesterday).Status);
+        yield return CaseTap("Lobby cases");
+        string primary=Path.Combine(GuestDirectory,"guest-profile.json"),before=File.ReadAllText(primary);
+        CheckInert(0,false);
+        Assert.AreEqual(47L,Store.Reload().PouchOpenings.Single().Amounts.Single().Amount);
+        Assert.IsFalse(ui.CanvasRoot.GetComponentsInChildren<RectTransform>().Any(t=>t.name=="Pouch room reward"));
+        Assert.AreEqual(before,File.ReadAllText(primary));
+    }
+    GuestPouchRoomResult AcquireCase(string id,GuestPouchRoomConfiguration config,DateTime utc,Func<int,int> sample)
+    {
+        var request=new GuestPouchVictoryRequest{MatchId=id,SourceModeId="bot",Completed=true,Won=true,CompletedUtc=utc};
+        return (GuestPouchRoomResult)typeof(LocalGuestProfileStore).GetMethods(BindingFlags.Instance|BindingFlags.NonPublic)
+            .Single(m=>m.Name=="RecordPouchVictoryCore"&&m.GetParameters().Length==5)
             .Invoke(Store,new object[]{ui.Match.Config,config,request,utc,sample});
-        Assert.AreEqual(GuestPouchRoomStatus.Granted,result.Status);Assert.IsEmpty(rolls);
+    }
+    void GrantFixturePouch(string id,bool historicalFaction=false)
+    {
+        var config=historicalFaction?HistoricalCaseConfiguration():GuestEconomyConfig.LoadDefault().CreatePouchConfiguration();
+        int calls=0;
+        int Sample(int maximum)=>historicalFaction&&calls++==0?7500:0;
+        Assert.AreEqual(GuestPouchRoomStatus.Granted,AcquireCase(id,config,DateTime.UtcNow,Sample).Status);
     }
     [UnityTest] public IEnumerator AccountSummaryUsesTrophiesAndKeepsLargeAmountsInsideHeaderInBothLanguages()
     {
@@ -462,81 +802,40 @@ public sealed class LobbyRedesignPlayTests
         });
         Assert.AreEqual(GuestTrophyResultStatus.Applied,result.Status);
     }
-    [UnityTest] public IEnumerator AccountTrophiesOpenBoardsAndRoyalRelocksAfterDemotion()
+    [UnityTest] public IEnumerator AccountTrophiesUnlockUnifiedRoyalSelectionAndRelockItAfterDemotion()
     {
-        yield return Load();
-        Assert.AreEqual("0",Rect("Lobby trophy amount").GetComponent<Text>().text);
-        ui.ShowMapSkins();yield return null;
-        Assert.IsFalse(Button("use-style-CampoReal").interactable);
-        Assert.IsTrue(Button("use-style-GrandCasaHotel").interactable,"Keep the existing Hotel access.");
+        yield return Load();ui.ShowMapSkins();yield return null;
+        Assert.IsFalse(MapGalleryTestAccess.Inspect(ui,TableStyle.CampoReal).interactable);
+        Assert.IsTrue(MapGalleryTestAccess.Inspect(ui,TableStyle.GrandCasaHotel).interactable);
         ui.SelectTableSkin(TableStyle.CampoReal);Assert.AreEqual(TableStyle.Naturalis,CardTableTheme.Current);
-        ui.CloseModal();Button("Lobby trophies").onClick.Invoke();yield return null;
-        var board=Object.FindFirstObjectByType<MonsterPouch.Local.Boards.BoardProgressionScreen>();Assert.IsNotNull(board);
-        Assert.IsTrue(board.GetComponentsInChildren<Button>().Single(b=>b.name=="BoardScreen.Close").interactable,"The screen must have a touch exit.");
-        var labels=board.GetComponentsInChildren<Text>();
-        Assert.AreEqual("0",labels.Single(t=>t.name=="BoardScreen.TrophyValue").text);
-        Assert.AreEqual("−5",labels.Single(t=>t.name=="BoardScreen.LossValue").text);
-        yield return Capture("trophy-boards-zero",true);
-        board.ShowBoards();yield return null;
-        Assert.IsFalse(board.GetComponentsInChildren<Button>().Single(b=>b.name=="BoardScreen.Map.royal").interactable);
-        board.Close();yield return null;
-        for(int i=0;i<20;i++)RecordTrophyFixture(true);
-        ui.ShowMapSkins();yield return null;
-        Assert.AreEqual(600,ui.AccountTrophies);Assert.IsTrue(Button("use-style-CampoReal").interactable);
-        ui.SelectTableSkin(TableStyle.CampoReal);
-        float deadline=Time.realtimeSinceStartup+5;
-        while(ui.MapTransitionActive&&Time.realtimeSinceStartup<deadline)yield return null;
-        Assert.IsFalse(ui.MapTransitionActive);Assert.AreEqual(TableStyle.CampoReal,CardTableTheme.Current);
-        ui.CloseModal();ui.OpenHome();yield return null;
-        Button("Lobby trophies").onClick.Invoke();yield return null;
-        board=Object.FindFirstObjectByType<MonsterPouch.Local.Boards.BoardProgressionScreen>();
-        Assert.AreEqual("−30",board.GetComponentsInChildren<Text>().Single(t=>t.name=="BoardScreen.LossValue").text);
-        yield return Capture("trophy-boards-unlocked",true);
-        yield return Resize(1280,720);yield return Capture("trophy-boards-unlocked-pc",true);
-        yield return Resize(393,852);
-        board.Close();yield return null;
-        RecordTrophyFixture(false);
-        ui.ShowMapSkins();yield return null;
-        Assert.AreEqual(570,ui.AccountTrophies);Assert.AreEqual(TableStyle.Volkanar,CardTableTheme.Current);
-        Assert.IsFalse(Button("use-style-CampoReal").interactable);
-        Assert.AreEqual(600,Store.Reload().HighestTrophies,"Current trophies control selection, not the record.");
-        yield return Capture("trophy-royal-relocked",true);
+        long royal=GuestTrophyLadder.CreatePolicy().Stages.Single(s=>s.BoardId=="royal").MinimumTrophies;
+        while(Store.Reload().Trophies<royal)RecordTrophyFixture(true);
+        ui.ShowMapSkins();yield return null;Assert.AreEqual(royal,ui.AccountTrophies);
+        var use=MapGalleryTestAccess.Inspect(ui,TableStyle.CampoReal);Assert.IsTrue(use.interactable);use.onClick.Invoke();
+        yield return new WaitForSecondsRealtime(MapIrisTransition.Duration+.2f);
+        Assert.AreEqual(TableStyle.CampoReal,CardTableTheme.Current);Assert.AreEqual(CardTableTheme.Current,CardTableTheme.Lobby);
+        RecordTrophyFixture(false);ui.ShowMapSkins();yield return null;
+        Assert.Less(ui.AccountTrophies,royal);Assert.IsFalse(MapGalleryTestAccess.Inspect(ui,TableStyle.CampoReal).interactable);
+        Assert.AreEqual(royal,Store.Reload().HighestTrophies,"Current trophies control access, not the record.");
+        Assert.AreEqual(CardTableTheme.Current,CardTableTheme.Lobby);yield return Capture("maps-unified-royal-relocked",true);
     }
-
-    [UnityTest] public IEnumerator NationRoadUsesFiveCurrentThresholdsAndSeparatesBothCosmetics()
+    [UnityTest] public IEnumerator MapGalleryUsesAllSixCurrentRealmThresholdsAndKeepsCosmeticAccess()
     {
-        yield return Load();
-        var styles=new[]{TableStyle.Naturalis,TableStyle.Aquarion,TableStyle.Geothar,TableStyle.Volkanar,TableStyle.CampoReal};
-        var ids=new[]{"naturalis","aquarion","geothar","volkanar","royal"};
-        var losses=new[]{5,10,15,25,30};
-        for(int stage=0;stage<styles.Length;stage++)
+        yield return Load();var stages=GuestTrophyLadder.CreatePolicy().Stages.OrderBy(s=>s.MinimumTrophies).ToArray();Assert.AreEqual(6,stages.Length);
+        foreach(var stage in stages)
         {
-            if(stage>0)for(int win=0;win<5;win++)RecordTrophyFixture(true);
-            ui.ShowMapSkins();yield return null;
-            Assert.AreEqual(stage*150,ui.AccountTrophies);
-            for(int candidate=0;candidate<styles.Length;candidate++)
-                Assert.AreEqual(candidate<=stage,ui.CanSelectTrophyBoard(styles[candidate]),ids[candidate]);
+            while(Store.Reload().Trophies<stage.MinimumTrophies)RecordTrophyFixture(true);
+            ui.ShowMapSkins();yield return null;Assert.AreEqual(stage.MinimumTrophies,ui.AccountTrophies);
+            foreach(var candidate in stages)Assert.AreEqual(candidate.MinimumTrophies<=ui.AccountTrophies,ui.CanSelectTrophyBoard(CardTableTheme.FromMapId(candidate.BoardId)));
             Assert.IsTrue(ui.CanSelectTrophyBoard(TableStyle.Default));Assert.IsTrue(ui.CanSelectTrophyBoard(TableStyle.GrandCasaHotel));
-            if(stage+1<styles.Length)
-            {
-                var selected=CardTableTheme.Current;var lobby=CardTableTheme.Lobby;
-                ui.SelectTableSkin(styles[stage+1]);ui.SelectLobbyStyle(styles[stage+1]);
-                Assert.AreEqual(selected,CardTableTheme.Current);Assert.AreEqual(lobby,CardTableTheme.Lobby);
-            }
+            Assert.AreEqual(ui.CanSelectTrophyBoard(TableStyle.GrandCasaHotel),ui.CanSelectTrophyBoard(TableStyle.CasinoNight));
+            var next=stages.FirstOrDefault(s=>s.MinimumTrophies>stage.MinimumTrophies);
+            if(next!=null){var current=CardTableTheme.Current;ui.SelectLobbyStyle(next.BoardId);Assert.AreEqual(current,CardTableTheme.Current);Assert.AreEqual(current,CardTableTheme.Lobby);}
             var state=(MonsterPouch.Local.Boards.BoardScreenState)typeof(LocalGameUI).GetMethod("TrophyBoardState",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(ui,null);
-            Assert.AreEqual(ids[stage],state.CurrentBoardId);Assert.AreEqual(losses[stage],state.DefeatLoss);Assert.AreEqual(30,state.VictoryGain);
-            Assert.AreEqual(stage==4?(long?)null:(stage+1)*150,state.NextStageAt);
-            Assert.AreEqual(stage==4?450:(stage+1)*150,state.AdjacentStageMinimum);
-            Assert.AreEqual(7,state.Options.Length);
-            CollectionAssert.AreEquivalent(new[]{"classic"},state.Options.Where(o=>o.Status==MonsterPouch.Local.Boards.BoardOptionStatus.OwnedCosmetic).Select(o=>o.BoardId));
-            Assert.AreEqual(MonsterPouch.Local.Boards.BoardOptionStatus.PaidCosmetic,state.Options.Single(o=>o.BoardId=="lounge").Status);
-            Assert.IsTrue(state.Options.Single(o=>o.BoardId=="lounge").CanSelect,"Preserve current beta access without inventing paid ownership.");
+            Assert.AreEqual(stage.BoardId,state.CurrentBoardId);Assert.AreEqual(next?.MinimumTrophies,state.NextStageAt);Assert.AreEqual(stages.Length+3,state.Options.Length);
+            Assert.IsNotNull(ui.CanvasRoot.GetComponentsInChildren<ScrollRect>().Single(s=>s.name=="Map gallery viewport"));
         }
         RecordTrophyFixture(true);ui.ShowMapSkins();yield return null;
-        Assert.AreEqual(630,ui.AccountTrophies,"Campo Real is the last stage, not a cap.");
-        foreach(var style in new[]{TableStyle.Naturalis,TableStyle.Aquarion,TableStyle.Geothar,TableStyle.Volkanar})
-            Assert.IsTrue(Button("use-style-"+style).interactable);
-        Assert.IsNotNull(ui.CanvasRoot.GetComponentsInChildren<ScrollRect>().Single(s=>s.name=="Map gallery viewport"));
-
+        Assert.Greater(ui.AccountTrophies,stages.Last().MinimumTrophies);yield return Capture("maps-six-realms-policy",true);
     }
 }

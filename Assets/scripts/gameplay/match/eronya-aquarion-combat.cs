@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Collections.Generic;
 using MonsterPouch.Gameplay.Board;
 using MonsterPouch.Gameplay.Units;
@@ -11,6 +12,7 @@ namespace MonsterPouch.Gameplay.Match
         private sealed class EronyaAquarionState
         {
             public int ResetVersion, Basics, FirmIceAttacks, DeepAnchorAttacks;
+            public float ZarekSpeed;public decimal ZarekLastDamage;
             public readonly Dictionary<long, bool> FirmIceBlocks = new Dictionary<long, bool>();
             public readonly Dictionary<long, bool> DeepAnchorBlocks = new Dictionary<long, bool>();
         }
@@ -36,14 +38,15 @@ namespace MonsterPouch.Gameplay.Match
         private int EronyaAquarionInt(ActorClock actor, string effect, string key, int fallback) =>
             (int)Math.Round(V(actor, effect, key, fallback), MidpointRounding.AwayFromZero);
         private int EronyaAquarionTicks(ActorClock actor, string effect, string key, float seconds) =>
-            (int)Math.Round(V(actor, effect, key, seconds) * 10, MidpointRounding.AwayFromZero);
+            FactionParameterTicks(key, V(actor, effect, key, seconds));
         private int EronyaAquarionEvery(ActorClock actor, string effect, string key, int fallback) =>
             Math.Max(1, EronyaAquarionInt(actor, effect, key, fallback));
         private string EronyaAquarionActive(ActorClock actor) =>
             Id(actor) == "drayven" ? "drayven-marea-del-norte" : Id(actor) == "titanica" ? "titanica-ancla-glacial" :
             Id(actor) == "jabalinero" ? "jabalinero-red-de-cienaga" : "maestro-de-las-mareas-oleaje";
         private int EronyaAquarionRange(ActorClock actor) =>
-            Math.Max(0, EronyaAquarionInt(actor, EronyaAquarionActive(actor), "range", Id(actor) == "titanica" ? 1 : 3));
+            Math.Max(0, EronyaAquarionInt(actor,EronyaAquarionActive(actor),"range",Id(actor)=="titanica"?1:3)+
+                (Id(actor)=="drayven"&&EronyaHasTrick(actor,0)?EronyaAquarionInt(actor,"drayven-escarcha-del-puerto","extraRange",1):0));
         private bool EronyaAquarionLegal(ActorClock actor, ActorClock target, int range) =>
             target != null && target.Unit != null && target.Unit.IsAlive &&
             actor.Unit.Side != target.Unit.Side && actor.Unit.CurrentCell != null && target.Unit.CurrentCell != null &&
@@ -73,9 +76,10 @@ namespace MonsterPouch.Gameplay.Match
         private void EronyaAquarionBegin(ActorClock actor)
         {
             if (!EronyaAquarionOwns(actor)) return;
-            EronyaAquarionStates[actor] = new EronyaAquarionState { ResetVersion = actor.Unit.CombatResetVersion };
-            if (Id(actor) == "maestro-de-las-mareas")
-                EronyaAddMana(actor, V(actor, "maestro-de-las-mareas-reflejo-lunar", "startingMana", 15));
+            EronyaAquarionStates[actor] = new EronyaAquarionState { ResetVersion = actor.Unit.CombatResetVersion, ZarekLastDamage=EronyaRawBasicDamage(actor) };
+            BeginTina(actor);
+            if (Id(actor) == "maestro-de-las-mareas"&&!CurrentTamar(actor))
+                VisualGrantMana(actor, V(actor, "maestro-de-las-mareas-reflejo-lunar", "startingMana", 15));
         }
         private void EronyaAquarionBasicImpact(ActorClock actor, EronyaHit hit)
         {
@@ -83,19 +87,18 @@ namespace MonsterPouch.Gameplay.Match
             var state = EronyaAquarionStateFor(actor);
             state.Basics++;
             string id = Id(actor);
-            if (id == "titanica") EronyaAquarionSlow(actor, hit.Target, "titanica-hielo-firme", 15, 1.5f);
+            if (id == "titanica"&&!CurrentTina(actor)) EronyaAquarionSlow(actor, hit.Target, "titanica-hielo-firme", 15, 1.5f);
             else if (id == "drayven" && state.Basics % EronyaAquarionEvery(actor, "drayven-dominio-de-las-mareas", "everyHits", 3) == 0)
             {
                 const string effect = "drayven-dominio-de-las-mareas";
-                EronyaDealDamage(actor, hit.Target, V(actor, effect, "damage", 4), effect);
-                EronyaAquarionSlow(actor, hit.Target, effect, 20, 2);
+                EronyaDealDamage(actor, hit.Target, V(actor, effect, "damage", 3), effect);
+                EronyaAquarionSlow(actor, hit.Target, effect, 25, 2);
             }
-            else if (id == "jabalinero" && state.Basics % EronyaAquarionEvery(actor, "jabalinero-punta-toxica", "everyHits", 3) == 0)
-                EronyaAquarionPoison(actor, hit.Target);
+            else if (id == "jabalinero") { }
         }
         private void EronyaAquarionBeforeDamage(ActorClock defender, EronyaDamage damage)
         {
-            if (defender == null || Id(defender) != "titanica" || damage == null || !damage.IsAttack || damage.Amount <= 0 ||
+            if (defender == null || CurrentTina(defender) || Id(defender) != "titanica" || damage == null || !damage.IsAttack || damage.Amount <= 0 ||
                 (damage.Origin != EronyaDamageOrigin.Basic && damage.Origin != EronyaDamageOrigin.Ability) ||
                 damage.TargetResetVersion != defender.Unit.CombatResetVersion) return;
             var state = EronyaAquarionStateFor(defender);
@@ -149,7 +152,9 @@ namespace MonsterPouch.Gameplay.Match
         private bool EronyaAquarionTryPlanCast(ActorClock actor, out EronyaCastPlan plan)
         {
             plan = null;
-            if (!EronyaAquarionOwns(actor) || !actor.Unit.IsAlive || actor.Unit.CurrentCell == null) return false;
+            if (!EronyaAquarionOwns(actor) || Id(actor)=="jabalinero" || !actor.Unit.IsAlive || actor.Unit.CurrentCell == null) return false;
+            if(CurrentTina(actor)){var victim=TinaChargeTarget(actor);if(victim==null)return false;plan=new EronyaCastPlan{EffectId=TinaCharge,Target=victim.Unit};return true;}
+            if(CurrentTamar(actor)){var chosen=TamarWaveTarget(actor);if(chosen==null)return false;plan=new EronyaCastPlan{EffectId=TamarTide,Target=chosen.Unit};return true;}
             string id = Id(actor);
             ActorClock target = id == "maestro-de-las-mareas" ? EronyaAquarionWaveTarget(actor) :
                 EronyaAquarionTarget(actor, EronyaAquarionRange(actor));
@@ -162,32 +167,12 @@ namespace MonsterPouch.Gameplay.Match
         {
             if (!EronyaAquarionOwns(actor) || plan == null || !actor.Unit.IsAlive) return;
 
+            if(CurrentTina(actor)){ReleaseTinaCharge(actor,Clock(plan.Target));return;}
             string id = Id(actor), effect = plan.EffectId;
-            if (id == "maestro-de-las-mareas") { EronyaAquarionResolveWave(actor); return; }
+            if (id == "maestro-de-las-mareas") { if(CurrentTamar(actor))ReleaseTamarWave(actor);else EronyaAquarionResolveWave(actor); return; }
             var target = plan.Target == null ? null : Clock(plan.Target);
             if (!EronyaAquarionLegal(actor, target, EronyaAquarionRange(actor))) return;
-            if (id == "drayven")
-            {
-                var cells = EronyaLine(actor.Unit.CurrentCell, target.Unit.CurrentCell,
-                    EronyaAquarionInt(actor, effect, "length", 3));
-                var enemies = EronyaEnemies(actor, BoardManager.Width + BoardManager.Height);
-                bool first = true;
-                foreach (var cell in cells) foreach (var enemy in enemies)
-                {
-                    if (enemy.Unit.CurrentCell != cell) continue;
-                    EronyaDealDamage(actor, enemy, V(actor, EronyaHasTrick(actor,1) ? "drayven-mar-obediente" : effect,
-                        "damage", EronyaHasTrick(actor,1) ? 22 : 16), effect);
-                    EronyaAquarionSlow(actor, enemy, effect, 25, 3);
-                    if (first && EronyaHasTrick(actor,0)) EronyaApplyStatus(actor, enemy, EronyaStatusKind.Stun,
-                        "drayven-escarcha-del-puerto", 1, EronyaAquarionTicks(actor, "drayven-escarcha-del-puerto", "stunDuration", .6f));
-                    first = false;
-                }
-                if (EronyaHasTrick(actor,2)) foreach (var ally in SelectAbilityArea(actor,"drayven-juramento-de-skeldris",
-                    actor.Unit.CurrentCell,actor.Unit.Side,()=>EronyaAllies(actor,1))) EronyaShield(actor, ally,
-                    "drayven-juramento-de-skeldris", EronyaAquarionInt(actor, "drayven-juramento-de-skeldris", "shield", 10),
-                    EronyaAquarionTicks(actor, "drayven-juramento-de-skeldris", "duration", 4));
-                EronyaEmitAbility(actor, effect, cells);
-            }
+            if(id=="drayven"){DrayvenRelease(actor);}
             else if (id == "titanica")
             {
                 EronyaDealDamage(actor, target, V(actor, effect, "damage", 10), effect);
@@ -218,6 +203,41 @@ namespace MonsterPouch.Gameplay.Match
                 });
             }
         }
+        private void DrayvenRelease(ActorClock actor)
+        {
+            const string effect="drayven-marea-del-norte";
+            int range=EronyaAquarionRange(actor),count=EronyaAquarionInt(actor,effect,"targets",3)+
+                (EronyaHasTrick(actor,0)?EronyaAquarionInt(actor,"drayven-escarcha-del-puerto","extraTargets",3):0);
+            var candidates=SelectAbilityArea(actor,effect,actor.Unit.CurrentCell,
+                actor.Unit.Side==BoardSide.Blue?BoardSide.Red:BoardSide.Blue,()=>EronyaEnemies(actor,range),emitEffect:false);
+            foreach(var target in candidates.Take(Math.Max(0,count)))
+                EronyaQueueAreaProjectile(actor,target,effect,cell=>DrayvenBombAtCell(actor,target,cell));
+        }
+        private void DrayvenSlow(ActorClock actor,ActorClock target)
+        {
+            const string effect="drayven-marea-del-norte";
+            float percent=V(actor,effect,"slowPercent",25)+(EronyaHasTrick(actor,2)?V(actor,"drayven-juramento-de-skeldris","extraSlowPercent",20):0);
+            float duration=V(actor,effect,"duration",4)+(EronyaHasTrick(actor,2)?V(actor,"drayven-juramento-de-skeldris","extraDuration",2):0);
+            EronyaApplyStatus(actor,target,EronyaStatusKind.Slow,effect,percent/100f,EffectDurationTicks(duration));
+        }
+        private void DrayvenBomb(ActorClock actor,ActorClock target)=>DrayvenBombAtCell(actor,target,target.Unit.CurrentCell);
+        private void DrayvenBombAtCell(ActorClock actor,ActorClock target,MonsterPouch.Gameplay.Board.BoardCell cell)
+        {
+            const string effect="drayven-marea-del-norte";
+            if(cell==null)return;
+            EronyaDealDamage(actor,target,V(actor,effect,"damage",7),effect);DrayvenSlow(actor,target);
+            if(EronyaHasTrick(actor,1))
+            {
+                const string explosion="drayven-mar-obediente";
+                int width=EronyaAquarionInt(actor,explosion,"explosionWidth",3);
+                var square=new AbilityAreaDefinition{Shape=AbilityAreaShape.Square,SquareSize=width,IncludeCenter=true};
+                foreach(var enemy in SelectAbilityArea(actor,explosion,cell,target.Unit.Side,
+                    ()=>EronyaEnemies(actor,int.MaxValue).Where(e=>AbilityAreaResolver.Contains(square,e.Unit.CurrentCell.X-cell.X,e.Unit.CurrentCell.Y-cell.Y)).ToList()))
+                {EronyaDealDamage(actor,enemy,V(actor,explosion,"explosionDamage",3),effect);DrayvenSlow(actor,enemy);}
+            }
+            EronyaEmitAbility(actor,effect,new[]{cell});
+        }
+
         private void EronyaAquarionResolveWave(ActorClock actor)
         {
             var target = EronyaAquarionWaveTarget(actor);
@@ -237,7 +257,7 @@ namespace MonsterPouch.Gameplay.Match
                 // Popow-style swept contact: traverse units, once each; no target pursuit or bounce.
                 foreach (var other in EronyaOrder(actors, origin))
                 {
-                    if (!EronyaValidActor(other) || other.Unit.IsFlying || other == actor) continue;
+                    if (!EronyaValidActor(other) || other.Unit.IsFlying || other.Unit.IsProtectedDuringJump || other == actor) continue;
                     var cell = other.Unit.CurrentCell;
                     if (!wave.ContainsSweep(cell.X, cell.Y, from, to)) continue;
                     if (other.Unit.Side != side)
@@ -260,7 +280,7 @@ namespace MonsterPouch.Gameplay.Match
             }
             // The release snapshot owns exactly one traveling crest; no path-wide AreaEffect.
         }
-        private void EronyaAquarionTick(ActorClock actor) { }
+        private void EronyaAquarionTick(ActorClock actor) { TickZarekDamageGains(actor);TickTina(actor); }
         private void EronyaAquarionEndTick(ActorClock actor) { }
         private void EronyaAquarionBeforeOutgoing(ActorClock source, EronyaDamage damage) { }
         private void EronyaAquarionMovementStarted(ActorClock actor) { }
@@ -270,9 +290,9 @@ namespace MonsterPouch.Gameplay.Match
         private void EronyaAquarionStatusAttempt(ActorClock target, ActorClock source, EronyaStatusKind kind, string effectId) { }
         private void EronyaAquarionShieldEnded(ActorClock owner, EronyaShieldEvent ended) { }
         private void EronyaAquarionMoved(ActorClock actor, BoardCell from, BoardCell to, bool forced) { }
-        private void EronyaAquarionInterrupt(ActorClock actor, EronyaInterruptReason reason) { }
+        private void EronyaAquarionInterrupt(ActorClock actor, EronyaInterruptReason reason) {if(CurrentTina(actor))CancelTina(actor);}
         private void EronyaAquarionDied(ActorClock actor) { EronyaAquarionStates.Remove(actor); }
         private void EronyaAquarionEnd(ActorClock actor) { EronyaAquarionStates.Remove(actor); }
-        private void EronyaAquarionClear() { EronyaAquarionStates.Clear(); }
+        private void EronyaAquarionClear() { EronyaAquarionStates.Clear();ClearTina(); }
     }
 }

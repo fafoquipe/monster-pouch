@@ -12,13 +12,29 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 511ff38c74f24bcaaebcfb1a3166968f, type: 3}
   m_Name: Attack
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAttack
+  RangeArea:
+    Shape: 2
+    IncludeCenter: 0
+    UpWidth: 1
+    UpDepth: 1
+    RightWidth: 1
+    RightDepth: 1
+    DownWidth: 1
+    DownDepth: 1
+    LeftWidth: 1
+    LeftDepth: 1
   Kind: 0
-  DisplayName: "Ataque b\xE1sico"
+  DisplayName: "Desarme en Cruz"
+  DisplayNameEs: "Desarme en Cruz"
+  AutoDisplayNameEs: "Desarme en Cruz"
+  DisplayNameEn: "Cross Disarm"
+  AutoDisplayNameEn: "Cross Disarm"
   Description: Ataca cuerpo a cuerpo.
-  Damage: 3
+  DisarmDuration: 0.5
+  Damage: 1
   Range: 1
-  Interval: 1.4
-  Windup: 0.3
+  Interval: 0.7
+  Windup: 1
   Hold: 0.08
   Recovery: 0.18
   ProjectileSpeed: 10

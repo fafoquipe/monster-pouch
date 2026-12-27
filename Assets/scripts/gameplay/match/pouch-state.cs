@@ -14,6 +14,16 @@ namespace MonsterPouch.Gameplay.Match
         public AbilityAccessSnapshot AbilityAccess { get; }
         public int Copies { get; internal set; }
         public bool[] Tricks { get; } = new bool[3];
+        // Presentation provenance only. Zero means unknown/legacy, never "bought now".
+        // Negative means a bank-fusion Trick reserved but not paid for deployment yet.
+        readonly int[] trickPurchaseRounds = new int[3];
+        public int TrickPurchasedRound(int index) => index>=0&&index<trickPurchaseRounds.Length ? Math.Max(0,trickPurchaseRounds[index]) : 0;
+        internal void RecordTrickPurchase(int index,int round) { if(index>=0&&index<Tricks.Length&&Tricks[index])trickPurchaseRounds[index]=round; }
+        internal void CopyTrickPurchaseHistoryFrom(OwnedUnit source) => Array.Copy(source.trickPurchaseRounds,trickPurchaseRounds,trickPurchaseRounds.Length);
+        internal void MergeTrickPurchaseHistoryFrom(OwnedUnit source)
+        { for(int i=0;i<Tricks.Length;i++)if(source.Tricks[i]&&source.trickPurchaseRounds[i]>trickPurchaseRounds[i])trickPurchaseRounds[i]=source.trickPurchaseRounds[i]; }
+        internal void SettleReservedTrickPurchases(int round)
+        { for(int i=0;i<Tricks.Length;i++)if(Tricks[i]&&trickPurchaseRounds[i]<0)trickPurchaseRounds[i]=round; }
         public int NextTrick { get; internal set; } = -1;
         public int Paid { get; internal set; }
         // Paid records acquisition/upgrades, not repeated deployment payments.
@@ -24,15 +34,66 @@ namespace MonsterPouch.Gameplay.Match
         public UnitLocation Location { get; internal set; } = UnitLocation.Brief;
         public int BriefSlot { get; internal set; } = -1;
         public Vector2Int Deployment { get; internal set; }
+        public Vector2Int PreviousDeployment { get; internal set; }
+        public int PreviousDeploymentRound { get; internal set; }
         public int UpgradePurchasedRound { get; internal set; }
+        internal int PreviousHeroTrick { get; private set; } = -1;
+        readonly int[] retiredHeroTricks = new int[3];
+        public int ReplacementMoves { get; internal set; }
+        public int ActiveHeroTrick => Array.IndexOf(Tricks, true);
+        public int RequiredHeroTrick => PreviousHeroTrick < 0 ? -1 : 3 - PreviousHeroTrick - ActiveHeroTrick;
+        public long TrickPrice(int index) => (long)Mathf.Max(0, Definition.Tricks[index].Cost) + retiredHeroTricks[index];
+        internal int ActiveTrickHealthBonus, ActiveTrickDamageBonus;
+
+        internal void ReplaceHeroTrick(int oldIndex)
+        {
+            PreviousHeroTrick = oldIndex;
+            retiredHeroTricks[oldIndex]++;
+            ReplacementMoves++;
+            Array.Clear(Tricks, 0, Tricks.Length);
+            Array.Clear(trickPurchaseRounds, 0, trickPurchaseRounds.Length);
+            PersistentHealthBonus -= ActiveTrickHealthBonus;
+            PersistentDamageBonus -= ActiveTrickDamageBonus;
+            ActiveTrickHealthBonus = ActiveTrickDamageBonus = 0;
+            foreach (var key in new List<string>(PersistentRuleEffects.Keys))
+                if (PersistentRuleEffects[key].RequiredTrick == oldIndex) PersistentRuleEffects.Remove(key);
+        }
+
+        internal void CopyHeroTrickHistoryFrom(OwnedUnit source)
+        {
+            PreviousHeroTrick = source.PreviousHeroTrick;
+            ReplacementMoves = source.ReplacementMoves;
+            ActiveTrickHealthBonus = source.ActiveTrickHealthBonus;
+            ActiveTrickDamageBonus = source.ActiveTrickDamageBonus;
+            Array.Copy(source.retiredHeroTricks, retiredHeroTricks, retiredHeroTricks.Length);
+        }
         public int PersistentDamageBonus { get; internal set; }
         public int PersistentHealthBonus { get; internal set; }
+        public sealed class PersistentRuleModifier
+        {
+            public RuleEffectId Effect;public EffectDamageScope DamageScope;public float Amount,Secondary;public int Stacks;
+            public int RequiredTrick = -1;
+            public PersistentRuleModifier Copy()=>new PersistentRuleModifier{Effect=Effect,DamageScope=DamageScope,Amount=Amount,Secondary=Secondary,Stacks=Stacks,RequiredTrick=RequiredTrick};
+        }
+        // Runtime match state only: never stored in the guest progression save.
+        public Dictionary<string,PersistentRuleModifier> PersistentRuleEffects { get; }=new Dictionary<string,PersistentRuleModifier>(StringComparer.Ordinal);
+        public void CopyPersistentRuleEffectsFrom(OwnedUnit source)
+        {PersistentRuleEffects.Clear();foreach(var item in source.PersistentRuleEffects)PersistentRuleEffects.Add(item.Key,item.Value.Copy());}
         public int MarkedPositionRound { get; internal set; }
         public int HeroStarCount => Definition.Ruleset == CombatRuleset.Eronya && Definition.IsMonster ? TrickCount : 0;
         public bool HasMonsterUpgrade => Definition.Ruleset == CombatRuleset.Eronya && Definition.IsMonster ? HeroStarCount > 0 : UpgradePurchasedRound > 0;
         public int TrickCount => (Tricks[0] ? 1 : 0) + (Tricks[1] ? 1 : 0) + (Tricks[2] ? 1 : 0);
         // Historical free unlocks have no purchase timestamp; do not invent one while retaining their flags.
-        public bool IsPositionLocked(int round) => ((HasMonsterUpgrade && UpgradePurchasedRound > 0 && round > UpgradePurchasedRound) || (MarkedPositionRound > 0 && round > MarkedPositionRound));
+        public bool IsPositionLocked(int round) =>
+            (MarkedPositionRound > 0 && round - 1 == MarkedPositionRound) ||
+            (ReplacementMoves == 0 && (PreviousHeroTrick >= 0 ||
+                (HasMonsterUpgrade && UpgradePurchasedRound > 0 && round > UpgradePurchasedRound)));
+
+        internal void MoveDeployment(Vector2Int cell)
+        {
+            if (cell != Deployment && ReplacementMoves > 0) ReplacementMoves--;
+            Deployment = cell;
+        }
         public bool IsUpgradeActive(int combatRound) => HasMonsterUpgrade && combatRound >= UpgradePurchasedRound;
 
         public OwnedUnit(UnitDefinition definition, AbilityAccessSnapshot abilityAccess = null)
@@ -76,6 +137,21 @@ namespace MonsterPouch.Gameplay.Match
         private static int nextVersion;
 
         public MatchConfig Config { get; }
+#if !ERONYA_BOT_BETA
+        UnitDefinition soloPinny;
+        internal void UseSoloBalance()
+        {
+            if (combatTeamSlots.ContainsKey("bugui"))
+                soloPinny = Config.Get("bugui")?.ForSoloBalance();
+        }
+#endif
+        internal UnitDefinition MatchDefinition(string id)
+        {
+#if !ERONYA_BOT_BETA
+            if (soloPinny != null && id == soloPinny.Id) return soloPinny;
+#endif
+            return Config.Get(id);
+        }
         public AbilityAccessSnapshot AbilityAccess { get; }
         public int CopyLimit(string id) => AbilityAccess.CopyLimit(Config.Get(id));
         public BoardSide Side { get; }
@@ -152,7 +228,11 @@ namespace MonsterPouch.Gameplay.Match
         public bool BeginPreparation(int round)
         {
             if (round != Round + 1 || (Round > 0 && IsPreparation)) return false;
+            foreach(var unit in AllOwned)
+            {unit.PreviousDeploymentRound=Round>0&&unit.Location==UnitLocation.Field?Round:0;unit.PreviousDeployment=unit.Deployment;}
             Round = round;
+            foreach (var unit in AllOwned)
+                if (unit.MarkedPositionRound < round - 1) unit.MarkedPositionRound = 0;
             IsPreparation = true;
             Coins += Config.IncomeForRound(round);
             Rerolls += MatchConfig.FreeRerollsPerRound;
@@ -174,7 +254,7 @@ namespace MonsterPouch.Gameplay.Match
         internal OwnedUnit AddTrainingWhelp(string id)
         {
             if(!IsPreparation||owned.ContainsKey(id)||!available.Remove(id))throw new ArgumentException("Invalid prepared training Whelp.");
-            var unit=new OwnedUnit(Config.Get(id), AbilityAccess){Copies=1,Location=UnitLocation.Brief,BriefSlot=0,Paid=0};
+            var unit=new OwnedUnit(MatchDefinition(id), AbilityAccess){Copies=1,Location=UnitLocation.Brief,BriefSlot=0,Paid=0};
             owned.Add(id,unit);return unit;
         }
 
@@ -194,7 +274,11 @@ namespace MonsterPouch.Gameplay.Match
             FillEmptyOffers();AdvanceOfferVersion();
         }
 
-        public void EndPreparation() => IsPreparation = false;
+        public void EndPreparation()
+        {
+            Monster.ReplacementMoves = 0;
+            IsPreparation = false;
+        }
 
         public int GetOfferCost(int slot)
             => GetOfferCost(slot, -1);
@@ -233,7 +317,9 @@ namespace MonsterPouch.Gameplay.Match
             }
             else
             {
-                unit.Tricks[unit.PendingTrickIndex] = true;
+                int purchased=unit.PendingTrickIndex;
+                unit.Tricks[purchased] = true;
+                unit.RecordTrickPurchase(purchased,Round);
                 unit.NextTrick = -1;
             }
             unit.Copies++;
@@ -298,7 +384,7 @@ namespace MonsterPouch.Gameplay.Match
             if (!ValidSlot(slot) || offers[slot] == null || offers[slot].Token != token)
                 return Reject("Esa oferta ya no está disponible.", out reason);
             string id = offers[slot].UnitId;
-            UnitDefinition definition = Config.Get(id);
+            UnitDefinition definition = MatchDefinition(id);
             if (definition == null || definition.IsMonster || CountOwnedCopies(id) >= CopyLimit(id))
                 return Reject("No quedan copias disponibles de este Whelp.", out reason);
             if (FindOwned(id, true) != null) return Reject("Este Whelp ya está en el banco.", out reason);
@@ -354,8 +440,8 @@ namespace MonsterPouch.Gameplay.Match
 
         private void CommitExchange(PlacementExchange exchange)
         {
-            exchange.First.Deployment = exchange.SecondCell;
-            exchange.Second.Deployment = exchange.FirstCell;
+            exchange.First.MoveDeployment(exchange.SecondCell);
+            exchange.Second.MoveDeployment(exchange.FirstCell);
         }
 
         private bool ValidatePurchase(int slot, long token, out UnitDefinition definition, out int price, out string reason,
@@ -366,7 +452,7 @@ namespace MonsterPouch.Gameplay.Match
             if (!ValidSlot(slot) || offers[slot] == null || offers[slot].Token != token)
                 return Reject("Esa oferta ya no está disponible.", out reason);
             PouchOffer offer = offers[slot];
-            definition = Config.Get(offer.UnitId);
+            definition = MatchDefinition(offer.UnitId);
             price = GetOfferCost(slot, selectedTrick);
             if (definition == null || definition.IsMonster || price < 0)
                 return Reject("Este Whelp ya tiene sus tres Tricks.", out reason);
@@ -418,7 +504,11 @@ namespace MonsterPouch.Gameplay.Match
         public bool TryUpgradeMonster(out string reason)
         {
             if (Monster.Definition.UsesDocumentedRules)
+            {
+                // An automatic first choice (including the bot) must never replace a paid Trick.
+                if (Monster.TrickCount > 0) return Reject("Selecciona el Trick que quieres comprar.", out reason);
                 return TryUpgradeMonster(Monster.PendingTrickIndex, out reason);
+            }
             if (!RequirePreparation(out reason)) return false;
             TrickDefinition upgrade = Monster.Definition.MonsterUpgrade;
             if (upgrade == null || Monster.HasMonsterUpgrade || !CanAccessLegacyMonsterUpgrade(upgrade)) return Reject("Mejora ya adquirida o no disponible.", out reason);
@@ -433,31 +523,49 @@ namespace MonsterPouch.Gameplay.Match
 
         public bool TryUpgradeMonster(int index, out string reason)
         {
-            if (!RequirePreparation(out reason)) return false;
-            if (!Monster.Definition.UsesDocumentedRules) return TryUpgradeMonster(out reason);
-            if (Monster.TrickCount > 0 || Monster.HasMonsterUpgrade)
-                return Reject("Tu héroe ya eligió su única mejora para esta partida.", out reason);
-            if (index < 0 || index >= 3 || Monster.Tricks[index] || Monster.Definition.Tricks[index] == null || !AbilityAccess.Allows(Monster.Definition, index))
+            if (index < 0 || index >= Monster.Tricks.Length)
                 return Reject("Mejora ya adquirida o no disponible.", out reason);
-            int price = Mathf.Max(0, Monster.Definition.Tricks[index].Cost);
-            if (Coins < price) return Reject("No tienes suficientes Moonkens.", out reason);
+            if (!Monster.Definition.UsesDocumentedRules) return TryUpgradeMonster(out reason);
+            if (!CanUpgradeMonster(index, out reason)) return false;
+            int price = (int)Monster.TrickPrice(index);
+            int previous = Monster.ActiveHeroTrick;
+            if (previous >= 0) Monster.ReplaceHeroTrick(previous);
             Coins -= price; Monster.Paid += price; Monster.Tricks[index] = true;
+            Monster.RecordTrickPurchase(index,Round);
             if (Monster.UpgradePurchasedRound <= 0) Monster.UpgradePurchasedRound = Round;
             reason = string.Empty; return true;
         }
 
-        /// <summary>Read-only affordability and availability; purchasing still revalidates independently.</summary>
-        public bool CanUpgradeMonster(int index)
+        public bool CanUpgradeMonster(int index) => CanUpgradeMonster(index, out _);
+
+        internal bool CanUpgradeMonster(int index, out string reason)
         {
-            if (!IsPreparation) return false;
+            if (!RequirePreparation(out reason)) return false;
+            if (index < 0 || index >= Monster.Tricks.Length)
+                return Reject("Mejora ya adquirida o no disponible.", out reason);
+            long price;
             if (!Monster.Definition.UsesDocumentedRules)
             {
                 var upgrade = Monster.Definition.MonsterUpgrade;
-                return upgrade != null && CanAccessLegacyMonsterUpgrade(upgrade) && !Monster.HasMonsterUpgrade && Coins >= Mathf.Max(0, upgrade.Cost);
+                if (upgrade == null || !CanAccessLegacyMonsterUpgrade(upgrade) || Monster.HasMonsterUpgrade)
+                    return Reject("Mejora ya adquirida o no disponible.", out reason);
+                price = Mathf.Max(0, upgrade.Cost);
             }
-            if (Monster.TrickCount > 0 || Monster.HasMonsterUpgrade || index < 0 || index >= 3 ||
-                Monster.Tricks[index] || Monster.Definition.Tricks[index] == null || !AbilityAccess.Allows(Monster.Definition, index)) return false;
-            return Coins >= Mathf.Max(0, Monster.Definition.Tricks[index].Cost);
+            else
+            {
+                var tricks = Monster.Definition.Tricks;
+                if (tricks == null || index >= tricks.Length || tricks[index] == null ||
+                    Monster.Tricks[index] || !AbilityAccess.Allows(Monster.Definition, index) ||
+                    AbilityBalance.IsRetiredArmorEffect(tricks[index].EffectId ?? tricks[index].Id))
+                    return Reject("Mejora ya adquirida o no disponible.", out reason);
+                if (Monster.RequiredHeroTrick >= 0 && index != Monster.RequiredHeroTrick)
+                    return Reject("Ese Trick no es el siguiente del ciclo.", out reason);
+                price = Monster.TrickPrice(index);
+            }
+            if (Coins < price) return Reject("No tienes suficientes Moonkens.", out reason);
+            if (price + Monster.Paid > int.MaxValue) return Reject("La inversión del héroe no admite esta mejora.", out reason);
+            reason = string.Empty;
+            return true;
         }
 
         bool CanAccessLegacyMonsterUpgrade(TrickDefinition upgrade) => AbilityAccess.IsUnrestricted ||
@@ -548,7 +656,7 @@ namespace MonsterPouch.Gameplay.Match
             if (location == UnitLocation.Brief && unit.Location != UnitLocation.Brief)
                 return Reject("No puedes devolver tropas al Brief. Guárdalas en el banco o véndelas.", out reason);
             if (unit.IsPositionLocked(Round) && (location != unit.Location || cell != unit.Deployment))
-                return Reject(unit.MarkedPositionRound > 0 && Round > unit.MarkedPositionRound ?
+                return Reject(unit.MarkedPositionRound > 0 && Round - 1 == unit.MarkedPositionRound ?
                     (Config.Get("tauris")?.DisplayName??"El personaje")+" marcó esta unidad: su posición está fija." :
                     "La mejora del Monster fija su posición desde esta ronda.", out reason);
             string id = unit.Definition.Id;
@@ -581,11 +689,12 @@ namespace MonsterPouch.Gameplay.Match
             if (leavingBank)
             {
                 unit.Paid += unit.BankReservedCost;
+                unit.SettleReservedTrickPurchases(Round);
                 unit.BankReservedCost = unit.BankRefunded = 0;
             }
             unit.Location = location;
             unit.BriefSlot = briefSlot;
-            if (location == UnitLocation.Field) unit.Deployment = cell;
+            if (location == UnitLocation.Field) unit.MoveDeployment(cell);
             if (location == UnitLocation.Bench && SuppressBenchOffers(id)) AdvanceOfferVersion();
             reason = string.Empty;
             return true;
@@ -620,9 +729,12 @@ namespace MonsterPouch.Gameplay.Match
             Coins = (int)nextBalance;
             reserve.Copies += field.Copies;
             for (int i = 0; i < field.Tricks.Length; i++) reserve.Tricks[i] |= field.Tricks[i] || i == nextTrick;
+            reserve.MergeTrickPurchaseHistoryFrom(field);
+            reserve.RecordTrickPurchase(nextTrick,-1);
             reserve.NextTrick = field.NextTrick >= 0 && !reserve.Tricks[field.NextTrick] ? field.NextTrick : -1;
             reserve.PersistentDamageBonus = field.PersistentDamageBonus;
             reserve.PersistentHealthBonus = field.PersistentHealthBonus;
+            reserve.CopyPersistentRuleEffectsFrom(field);
             reserve.MarkedPositionRound = field.MarkedPositionRound;
             reserve.UpgradePurchasedRound = field.UpgradePurchasedRound;
             // All field investment was returned. The fused bank unit is wholly
@@ -648,6 +760,8 @@ namespace MonsterPouch.Gameplay.Match
             field.Paid += price;
             field.Copies += reserve.Copies;
             for (int i = 0; i < field.Tricks.Length; i++) field.Tricks[i] |= reserve.Tricks[i] || i == nextTrick;
+            field.MergeTrickPurchaseHistoryFrom(reserve);
+            field.RecordTrickPurchase(nextTrick,Round);
             if (field.NextTrick >= 0 && field.Tricks[field.NextTrick]) field.NextTrick = -1;
             bankReserves.Remove(field.Definition.Id);
             AdvanceOfferVersion();

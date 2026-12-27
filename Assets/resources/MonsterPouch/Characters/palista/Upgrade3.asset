@@ -13,29 +13,19 @@ MonoBehaviour:
   m_Name: Upgrade3
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: palista-aire-cortante
+    EffectId: palko-shieldbreaker
     Trigger: 0
     EveryAttacks: 0
     Id: palista-aire-cortante
-    Name: Aire cortante
-    Description: "Golpe tambi\xE9n ralentiza al objetivo un 25 % durante 3 s."
+    Name: "Rompeescudos"
+    NameEs: "Rompeescudos"
+    AutoNameEs: "Rompeescudos"
+    NameEn: "Shieldbreaker"
+    AutoNameEn: "Shieldbreaker"
+    Description: "Daño contra escudos: +{shieldDamagePercent} %."
     Parameters:
-    - Key: slow
-      Value: 0.5
-    - Key: duration
-      Value: 5
-    Area:
-      Shape: 0
-      SquareSize: 0
-      IncludeCenter: 0
-      UpWidth: 1
-      UpDepth: 0
-      RightWidth: 1
-      RightDepth: 0
-      DownWidth: 1
-      DownDepth: 0
-      LeftWidth: 1
-      LeftDepth: 0
+    - Key: shieldDamagePercent
+      Value: 100
     Cost: 2
     HealthBonus: 0
     DamageBonus: 0

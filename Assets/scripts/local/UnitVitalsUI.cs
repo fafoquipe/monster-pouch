@@ -16,14 +16,81 @@ namespace MonsterPouch.Local
         public float HealthFraction=>hp;
         public float EnergyFraction=>energy;
         public bool ShowsEnergy=>hasEnergy;
-        // Lowest drawn pixel, including the left-hand badge. Keep the whole HUD above the head.
-        public float BottomEdge => shield>0 ? -1 : hasEnergy ? 6 : monster ? 12 : stars==2 ? 9.9f : stars==3 ? 11.9f : 14;
+        // Lowest drawn pixel, including any visible upgrade stars. Keep the whole HUD above the head.
+        public float BottomEdge => Mathf.Min(shield>0 ? -1 : hasEnergy ? 6 : 14,
+            monster ? (monsterUpgraded ? -1 : 0) : stars==2 ? 8.8f : stars==3 ? 10.8f : 14);
+        // Gauges live on an overlay canvas. Mask only the part of a host gauge
+        // actually covered by the rider, without moving or rebuilding its mesh.
+        Material behindRider;
+        static readonly int RiderTex=Shader.PropertyToID("_Rider"),RiderX=Shader.PropertyToID("_RiderX"),
+            RiderY=Shader.PropertyToID("_RiderY"),RiderUV=Shader.PropertyToID("_RiderUV");
+        public void PlaceBehindRider(SpriteRenderer body,Camera camera,bool poseMeshVisible=false)
+        {
+            // Interpolated drawings use a visible mesh and hide only the
+            // duplicate SpriteRenderer. Its sprite still supplies the alpha.
+            if(body==null || !body.enabled || !body.gameObject.activeInHierarchy ||
+                (body.forceRenderingOff&&!poseMeshVisible) || body.sprite==null ||
+                body.color.a<=0 || camera==null)
+            {
+                if(behindRider!=null)SetRiderMask(null);
+                return;
+            }
+            if(behindRider==null)
+            {
+                var shader=Resources.Load<Shader>("MonsterPouch/UI/MikoVitals");
+                if(shader==null||!shader.isSupported)return;
+                behindRider=new Material(shader){hideFlags=HideFlags.HideAndDontSave};
+            }
+            var sprite=body.sprite;
+            var bounds=sprite.bounds;
+            Vector2 Project(float x,float y)
+            {
+                var world=body.transform.TransformPoint(new Vector3(body.flipX?-x:x,body.flipY?-y:y,0));
+                var screen=camera.WorldToScreenPoint(world);
+                return new Vector2(screen.x/Screen.width,screen.y/Screen.height);
+            }
+            var origin=Project(bounds.min.x,bounds.min.y);
+            var dx=Project(bounds.max.x,bounds.min.y)-origin;
+            var dy=Project(bounds.min.x,bounds.max.y)-origin;
+            float det=dx.x*dy.y-dx.y*dy.x;
+            if(Mathf.Abs(det)<1e-9f){SetRiderMask(null);return;}
+            var u=new Vector2(dy.y,-dy.x)/det;
+            var v=new Vector2(-dx.y,dx.x)/det;
+            behindRider.SetVector(RiderX,new Vector4(u.x,u.y,-Vector2.Dot(origin,u),body.color.a));
+            behindRider.SetVector(RiderY,new Vector4(v.x,v.y,-Vector2.Dot(origin,v),0));
+            behindRider.SetVector(RiderUV,UnityEngine.Sprites.DataUtility.GetOuterUV(sprite));
+            behindRider.SetTexture(RiderTex,sprite.texture);
+            SetRiderMask(behindRider);
+        }
+        void SetRiderMask(Material mask)
+        {
+            // Image has a separate CanvasRenderer. Share the silhouette and keep its sprite UVs.
+            if(mask!=null ? material!=mask : behindRider!=null && material==behindRider)material=mask;
+            if(leaderBadge!=null && (mask!=null ? leaderBadge.material!=mask :
+                behindRider!=null && leaderBadge.material==behindRider))leaderBadge.material=mask;
+        }
+        protected override void OnDestroy()
+        {
+            if(behindRider!=null)
+            {
+                if(Application.isPlaying)Destroy(behindRider);
+                else DestroyImmediate(behindRider);
+            }
+            base.OnDestroy();
+        }
         bool initialized;
         UnitPositionMarkUI positionMark;
         Image leaderBadge;
+        Outline leaderUpgradeOutline;
         bool usesFactionBadge;
+        string badgeCharacterId;
         bool RefreshLeaderBadge(string characterId,bool show,bool upgraded)
         {
+            // A pooled bar may change hero even when every numeric value stays the same.
+            if(initialized && show==monster && upgraded==monsterUpgraded &&
+               (!show || (badgeCharacterId==characterId && usesFactionBadge && leaderBadge!=null && leaderBadge.sprite!=null)))
+                return false;
+            badgeCharacterId=show?characterId:null;
             var sprite=show?LeaderBadgeArtwork.Get(characterId,upgraded):null;
             bool next=sprite!=null,changed=next!=usesFactionBadge;
             if(next&&leaderBadge==null)
@@ -32,12 +99,17 @@ namespace MonsterPouch.Local
                 go.transform.SetParent(transform,false);leaderBadge=go.GetComponent<Image>();
                 leaderBadge.raycastTarget=false;leaderBadge.preserveAspect=true;
                 var rt=leaderBadge.rectTransform;rt.anchorMin=rt.anchorMax=Vector2.zero;rt.pivot=Vector2.zero;
-                rt.anchoredPosition=new Vector2(-23,12);rt.sizeDelta=new Vector2(22,18);
+                rt.anchoredPosition=new Vector2(-33,0);rt.sizeDelta=new Vector2(32,28);
+                leaderUpgradeOutline=go.AddComponent<Outline>();
+                leaderUpgradeOutline.effectColor=new Color(1,.77f,.12f);
+                leaderUpgradeOutline.effectDistance=new Vector2(1,-1);
+                leaderUpgradeOutline.useGraphicAlpha=true;
             }
             if(leaderBadge!=null)
             {
                 if(leaderBadge.sprite!=sprite){leaderBadge.sprite=sprite;changed=true;}
                 leaderBadge.enabled=next;
+                if(leaderUpgradeOutline!=null)leaderUpgradeOutline.enabled=next&&upgraded;
             }
             usesFactionBadge=next;return changed;
         }
@@ -51,7 +123,8 @@ namespace MonsterPouch.Local
                 positionMark=mark.GetComponent<UnitPositionMarkUI>();
             }
             if(positionMark!=null)positionMark.Refresh(unit,owned);
-            float nextHp=Mathf.Clamp01((float)unit.CurrentHealth/Mathf.Max(1,unit.BaseStats.MaxHealth));
+            // Integer HP is only a rounded label; the gauge follows authoritative fractional HP.
+            float nextHp=Mathf.Clamp01((float)(unit.PreciseHealth/Mathf.Max(1,unit.BaseStats.MaxHealth)));
             float nextTrail=nextHp>trail?nextHp:Mathf.MoveTowards(trail,nextHp,Mathf.Max(0,delta)*1.7f);
             float nextShield=unit.IsAlive?Mathf.Clamp01((float)unit.Shield/Mathf.Max(1,unit.BaseStats.MaxHealth)):0;
             bool nextHasEnergy=unit.BaseStats.EnergyMax>0;
@@ -120,9 +193,9 @@ namespace MonsterPouch.Local
             {
                 for(int i=0;i<stars;i++)
                 {
-                    Vector2 offset=stars==1?new Vector2(-7,20):
-                        stars==2?new Vector2(-7,25-i*10):
-                        i==0?new Vector2(-9,27):new Vector2(-14+(i-1)*10,17);
+                    Vector2 offset=stars==1?new Vector2(-9,21):
+                        stars==2?new Vector2(-9,29-i*14):
+                        i==0?new Vector2(-15,30):new Vector2(-22+(i-1)*14,17);
                     DrawStar(vh,origin+offset);
                 }
             }
@@ -140,9 +213,9 @@ namespace MonsterPouch.Local
         }
         static void DrawStar(VertexHelper vh,Vector2 center)
         {
-            StarShape(vh,center,5.1f,Border);
-            StarShape(vh,center,4.4f,new Color(1,.62f,.06f));
-            StarShape(vh,center+Vector2.up*.5f,3.6f,new Color(1,.91f,.35f));
+            StarShape(vh,center,6.2f,Border);
+            StarShape(vh,center,5.4f,new Color(1,.62f,.06f));
+            StarShape(vh,center+Vector2.up*.5f,4.4f,new Color(1,.91f,.35f));
         }
         static void Quad(VertexHelper vh,Vector2 center,Color color,Vector2 a,Vector2 b,Vector2 c,Vector2 d)
         {

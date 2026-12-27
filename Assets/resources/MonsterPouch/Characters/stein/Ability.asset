@@ -13,26 +13,33 @@ MonoBehaviour:
   m_Name: Ability
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: stein-stun
+    EffectId: stenko-chain-lightning
     Trigger: 1
     EveryAttacks: 0
     Id: stein-stun
-    Name: "Tormenta el\xE9ctrica"
-    Description: "S\xFAper: lanza 3 rayos a enemigos distintos y los aturde durante
-      2 segundos."
+    Name: "Cadena de Rayos"
+    NameEs: "Cadena de Rayos"
+    NameEn: "Chain Lightning"
+    AutoNameEs: "Cadena de Rayos"
+    AutoNameEn: "Chain Lightning"
+    Description: "Lanza rayos a {targets} rivales. Daño: {damage}. Aturdimiento: {stunDuration} s. Alcance: {range}."
     Parameters:
+    - Key: damage
+      Value: 5
     - Key: targets
       Value: 3
-    - Key: duration
+    - Key: stunDuration
       Value: 2.5
+    - Key: range
+      Value: 10
+    - Key: energyPerTarget
+      Value: 1
     - Key: castDuration
       Value: 0.65
     - Key: holdDuration
       Value: 0.1
     - Key: recoveryDuration
       Value: 0.2
-    - Key: damageOverride
-      Value: 7
     Cost: 0
     HealthBonus: 0
     DamageBonus: 0

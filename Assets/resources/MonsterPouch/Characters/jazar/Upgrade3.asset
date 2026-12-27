@@ -13,17 +13,19 @@ MonoBehaviour:
   m_Name: Upgrade3
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: jazar-front-row
+    EffectId: jazzy-extra-barrels
     Trigger: 0
     EveryAttacks: 0
     Id: jazar-front-row
-    Name: Zona Contaminada
-    Description: Al inicio de la ronda, Jazzar contamina la primera fila enemiga
-      durante 3 segundos. Los afectados quedan ralentizados hasta el final de la
-      ronda.
+    Name: Trío tóxico
+    NameEs: Trío tóxico
+    AutoNameEs: Trío tóxico
+    NameEn: Toxic Trio
+    AutoNameEn: Toxic Trio
+    Description: Lanza {additionalBarrels} barriles adicionales.
     Parameters:
-    - Key: duration
-      Value: 5
+    - Key: additionalBarrels
+      Value: 2
     Cost: 2
     HealthBonus: 0
     DamageBonus: 0

@@ -10,6 +10,25 @@ public static class DuelQaBuild
     const string Key="DuelQaBuild.";
     static bool busy;
     static DuelQaBuild() { EditorApplication.update += Continue; }
+    // Headless QA entry point; keeps test identities and build settings isolated.
+    public static void BuildBatch()
+    {
+        int exitCode = 1;
+        try
+        {
+            string[] args = Environment.GetCommandLineArgs();
+            int index = Array.IndexOf(args, "-duelQaOutput");
+            if (index < 0 || index + 1 >= args.Length) throw new ArgumentException("Missing -duelQaOutput.");
+            if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.StandaloneWindows64)
+                throw new InvalidOperationException("Start Unity with -buildTarget Win64.");
+            string output = Path.GetFullPath(args[index + 1]);
+            Directory.CreateDirectory(output);
+            Build(output);
+            exitCode = 0;
+        }
+        catch (Exception error) { Debug.LogException(error); }
+        finally { EditorApplication.Exit(exitCode); }
+    }
     public static string Status() => "target=" + EditorUserBuildSettings.activeBuildTarget + "; playing=" + EditorApplication.isPlaying + "; compiling=" + EditorApplication.isCompiling + "; build=" + BuildPipeline.isBuildingPlayer + "; failed=" + EditorUtility.scriptCompilationFailed;
     public static string Request(string destination)
     {

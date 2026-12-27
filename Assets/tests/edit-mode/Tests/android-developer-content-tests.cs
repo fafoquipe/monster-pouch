@@ -27,7 +27,7 @@ public sealed class AndroidDeveloperContentTests
         var source=Resources.Load<MatchConfig>("MonsterPouch/MatchConfig");
         Assert.IsNotNull(source);Checkpoint("resource-loaded");
         // The serialized Units array is the 24-unit migration fallback. Resolve the same
-        // authored 44-character catalogue used by startup once, outside all assertion loops.
+        // authored 45-character catalogue used by startup once, outside all assertion loops.
         var catalogue=source.CreateRuntimeConfig();
         try
         {
@@ -35,7 +35,7 @@ public sealed class AndroidDeveloperContentTests
             var units=catalogue.Units.Where(u=>u!=null).ToArray();
             var characterIds=units.Select(u=>u.Id).ToArray();
             var abilityIds=units.ToDictionary(u=>u.Id,u=>(u.Tricks??Array.Empty<TrickDefinition>()).Where(a=>a!=null).Select(a=>a.Id).ToArray(),StringComparer.Ordinal);
-            Assert.AreEqual(44,units.Length);Assert.AreEqual(44,characterIds.Distinct(StringComparer.Ordinal).Count());
+            Assert.AreEqual(45,units.Length);Assert.AreEqual(45,characterIds.Distinct(StringComparer.Ordinal).Count());
             string sourceOriginal=JsonUtility.ToJson(source);Checkpoint("source-snapshotted");
             string runtimeOriginal=JsonUtility.ToJson(catalogue);Checkpoint("runtime-snapshotted");
             var profile=new LocalGuestProfile { ProfileId=Guid.NewGuid().ToString("N"),
@@ -57,7 +57,7 @@ public sealed class AndroidDeveloperContentTests
             CollectionAssert.AreEqual(wallet,profile.WalletEvents.Select(e=>JsonUtility.ToJson(e)).ToArray());
             foreach(var currency in balances.Keys)Assert.AreEqual(balances[currency],profile.FreeBalance(currency),currency.ToString());
             Assert.IsEmpty(profile.CompletedTutorialModules,"Dev access must not forge completed lessons.");
-            Checkpoint("44-characters-and-abilities-checked");
+            Checkpoint("45-characters-and-abilities-checked");
             string granted=JsonUtility.ToJson(profile);
             Assert.IsFalse(AndroidDeveloperContent.GrantCatalogue(profile,catalogue));Checkpoint("second-grant-done");
             Assert.AreEqual(granted,JsonUtility.ToJson(profile));Checkpoint("idempotency-checked");

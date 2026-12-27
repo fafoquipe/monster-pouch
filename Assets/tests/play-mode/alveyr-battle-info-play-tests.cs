@@ -50,8 +50,22 @@ public sealed class AlveyrBattleInfoPlayTests
         var owned=ui.Match.Player.Monster;var actor=ui.Match.Actors[owned];var simulation=ui.Match.Simulation;
         var baseline=simulation.CaptureBattleStats(actor);float elapsed=simulation.Elapsed;
         ui.ShowInspection(owned,false);yield return null;
-        var label=ui.CanvasRoot.GetComponentsInChildren<Text>().Single(t=>t.name=="Battle live stats");
-        string before=label.text;
+        var view=ui.CanvasRoot.GetComponentInChildren<MatchInspectionStats>();Assert.IsNotNull(view);
+        string Values()=>string.Join("|",view.GetComponentsInChildren<Text>().Where(t=>t.transform.parent.name.StartsWith("Match stat ")).Select(t=>t.text));
+        void AssertRows(CombatBattleStatsSnapshot snapshot)
+        {
+            var expected=new MatchInspectionValues(snapshot.CurrentHealth,snapshot.BaseHealth,snapshot.CurrentDamage,snapshot.BaseDamage,
+                snapshot.CurrentAttacksPerSecond,(decimal)snapshot.BaseAttacksPerSecond,(decimal)snapshot.Energy,(decimal)snapshot.EnergyMax);
+            foreach(string value in new[]{expected.Health,expected.Damage,expected.AttackSpeed,expected.Energy})
+                Assert.IsTrue(view.GetComponentsInChildren<Text>().Any(t=>t.text==value),value);
+        }
+        void AssertRowsFit()
+        {
+            Canvas.ForceUpdateCanvases();
+            foreach(var label in view.GetComponentsInChildren<Text>().Where(t=>t.transform.parent.name.StartsWith("Match stat ")))
+                Assert.LessOrEqual(label.preferredHeight,label.rectTransform.rect.height+1,"Live stat row must fit without clipping.");
+        }
+        string before=Values();
         var clock=((IEnumerable)typeof(CombatSimulation).GetField("actors",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(simulation)).Cast<object>()
             .Single(a=>(BattleUnit)a.GetType().GetField("Unit").GetValue(a)==actor);
         typeof(UnitStats).GetMethod("AddMaxHealth",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(actor.BaseStats,new object[]{50});
@@ -60,19 +74,20 @@ public sealed class AlveyrBattleInfoPlayTests
         clock.GetType().GetField("SpeedBonus").SetValue(clock,.25f);
         yield return null;yield return null;
         var current=simulation.CaptureBattleStats(actor);
-        Assert.AreNotEqual(before,label.text);Assert.AreEqual(BattleInfoText.Format(current,true),label.text);
+        Assert.AreNotEqual(before,Values());AssertRows(current);
         Assert.AreEqual(baseline.BaseHealth,current.BaseHealth);Assert.AreEqual(baseline.BaseDamage,current.BaseDamage);
         Assert.AreEqual(baseline.BaseAttacksPerSecond,current.BaseAttacksPerSecond);
         Assert.AreNotEqual(baseline.CurrentHealth,current.CurrentHealth);Assert.Greater(current.CurrentDamage,baseline.CurrentDamage);
         Assert.Greater(current.CurrentAttacksPerSecond,baseline.CurrentAttacksPerSecond);
         Assert.That(current.Energy,Is.EqualTo(actor.Energy));
-        Assert.AreEqual(4,label.text.Split('\n').Length);
-        Canvas.ForceUpdateCanvases();Assert.LessOrEqual(label.preferredHeight,label.rectTransform.rect.height+1,"Four rows must fit without clipping.");
+        Assert.AreEqual(4,view.GetComponentsInChildren<RectTransform>().Count(t=>t.name.StartsWith("Match stat ")));
+        AssertRowsFit();
         GameText.SetLanguage(false);yield return null;
-        Assert.AreEqual(BattleInfoText.Format(current,false),label.text);
-        Canvas.ForceUpdateCanvases();Assert.LessOrEqual(label.preferredHeight,label.rectTransform.rect.height+1,"Four English rows must fit without clipping.");
-        var sheet=(RectTransform)label.transform.parent;
-        var statsBounds=RectTransformUtility.CalculateRelativeRectTransformBounds(sheet,label.rectTransform);
+        AssertRows(current);Assert.IsTrue(view.GetComponentsInChildren<Text>().Any(t=>t.text=="Health"));
+        AssertRowsFit();
+        var sheet=(RectTransform)view.transform;
+        var lastRow=view.GetComponentsInChildren<RectTransform>().Single(t=>t.name=="Match stat Energy");
+        var statsBounds=RectTransformUtility.CalculateRelativeRectTransformBounds(sheet,lastRow);
         foreach(var tile in sheet.GetComponentsInChildren<Button>().Where(b=>b.name.StartsWith("skill-slot-")))
         {
             var tileBounds=RectTransformUtility.CalculateRelativeRectTransformBounds(sheet,(RectTransform)tile.transform);
@@ -106,5 +121,32 @@ public sealed class AlveyrBattleInfoPlayTests
         yield return null;
         Assert.IsTrue(owned.Tricks[0]);Assert.AreEqual(1,owned.TrickCount);
         Assert.AreEqual(before-cost,ui.Match.Player.Coins);
+        int[] replacements={2,1,0,2};
+        int[] surcharges={0,0,1,1};
+        for(int step=0;step<replacements.Length;step++)
+        {
+            int index=replacements[step];
+            int expected=System.Math.Max(0,owned.Definition.Tricks[index].Cost)+surcharges[step];
+            var card=ui.CanvasRoot.GetComponentsInChildren<Button>().Single(b=>b.name=="ability-"+index);
+            Assert.AreEqual(expected.ToString(),card.transform.Find("Moonken cost/Cost value").GetComponent<Text>().text);
+            card.onClick.Invoke();
+            buy=ui.CanvasRoot.GetComponentsInChildren<Button>().Single(b=>b.name=="ability-upgrade");
+            Assert.IsTrue(buy.IsInteractable());
+            Assert.AreEqual(expected.ToString(),buy.transform.Find("Moonken cost/Cost value").GetComponent<Text>().text);
+            before=ui.Match.Player.Coins;buy.onClick.Invoke();yield return null;
+            Assert.AreEqual(before-expected,ui.Match.Player.Coins);
+            Assert.AreEqual(1,owned.TrickCount);Assert.IsTrue(owned.Tricks[index]);
+            Assert.IsTrue(ui.Match.Actors[owned].BaseStats.HasTrick(index));
+        }
+        // An open quote can outlive the model. Require a fresh click at the new price.
+        ui.CanvasRoot.GetComponentsInChildren<Button>().Single(b=>b.name=="ability-1").onClick.Invoke();
+        buy=ui.CanvasRoot.GetComponentsInChildren<Button>().Single(b=>b.name=="ability-upgrade");
+        long oldQuote=owned.TrickPrice(1);
+        foreach(int index in new[]{1,0,2})Assert.IsTrue(ui.Match.UpgradeMonster(index));
+        before=ui.Match.Player.Coins;buy.onClick.Invoke();yield return null;
+        Assert.AreEqual(before,ui.Match.Player.Coins);
+        buy=ui.CanvasRoot.GetComponentsInChildren<Button>().Single(b=>b.name=="ability-upgrade");
+        Assert.AreEqual((oldQuote+1).ToString(),buy.transform.Find("Moonken cost/Cost value").GetComponent<Text>().text);
+        buy.onClick.Invoke();Assert.AreEqual(before-oldQuote-1,ui.Match.Player.Coins);
     }
 }

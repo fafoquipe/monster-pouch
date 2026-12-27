@@ -45,7 +45,9 @@ namespace MonsterPouch.Local
         void LateUpdate()
         {
             if(match==null||group==null)return;
-            int next=NumberFor(match.Phase,match.Remaining);
+            // The dedicated clock carries the count during Frenzy, leaving the fighting area clear.
+            int next=match.Phase==MatchPhase.Combat && match.Simulation?.Frenzy.IsActive==true
+                ? 0 : NumberFor(match.Phase,match.PreparationCountdownRemaining);
             if(phase!=match.Phase||round!=match.Round){phase=match.Phase;round=match.Round;shown=-1;}
             bool changed=next!=shown;
             if(changed)

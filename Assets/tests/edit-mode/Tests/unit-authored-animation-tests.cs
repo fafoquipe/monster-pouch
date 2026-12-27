@@ -23,7 +23,7 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             frames = new Sprite[12];
             for (int i = 0; i < frames.Length; i++)
                 frames[i] = Sprite.Create(texture, new Rect(i, 0, 1, 1), new Vector2(.5f, 0), 1);
-            var art = new UnitArt { Id = "dummy" };
+            var art = new UnitArt { Id = "dummy", IdlePauseMin=0, IdlePauseMax=0, IdleVariation=0, IdlePlaybackSpeed=1, IdleGestureDuration=1, PreferDirectionalClips=true };
             for (int d = 0; d < 8; d++)
                 art.DirectionalAnimations[d] = new UnitDirectionalAnimation
                 {

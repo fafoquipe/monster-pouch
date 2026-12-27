@@ -13,27 +13,21 @@ MonoBehaviour:
   m_Name: Upgrade3
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: maestro-de-las-mareas-marea-compartida
+    EffectId: tamar-slowing-tide
     Trigger: 0
     EveryAttacks: 0
     Id: maestro-de-las-mareas-marea-compartida
-    Name: Marea compartida
-    Description: Oleaje cura Vida +{heal} a otros aliados en su recorrido.
+    Name: "Oleada Ralentizadora"
+    NameEs: "Oleada Ralentizadora"
+    AutoNameEs: "Oleada Ralentizadora"
+    NameEn: "Slowing Surge"
+    AutoNameEn: "Slowing Surge"
+    Description: "La ola ralentiza ataque y movimiento un {slowPercent} % durante {duration} s."
     Parameters:
-    - Key: heal
-      Value: 15
-    Area:
-      Shape: 0
-      SquareSize: 0
-      IncludeCenter: 0
-      UpWidth: 1
-      UpDepth: 0
-      RightWidth: 1
-      RightDepth: 0
-      DownWidth: 1
-      DownDepth: 0
-      LeftWidth: 1
-      LeftDepth: 0
+    - Key: slowPercent
+      Value: 25
+    - Key: duration
+      Value: 2
     Cost: 3
     HealthBonus: 0
     DamageBonus: 0

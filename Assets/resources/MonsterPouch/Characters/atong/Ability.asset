@@ -13,17 +13,21 @@ MonoBehaviour:
   m_Name: Ability
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: atong-critical
+    EffectId: robtron-alternating-critical
     Trigger: 2
     EveryAttacks: 2
     Id: atong-critical
-    Name: Golpe Calculado
-    Description: "Cada 2 golpes, inflige 150% de da\xF1o."
+    Name: "Impacto Crítico"
+    NameEs: "Impacto Crítico"
+    AutoNameEs: "Impacto Crítico"
+    NameEn: "Critical Strike"
+    AutoNameEn: "Critical Strike"
+    Description: "Alterna un golpe normal y un crítico. Daño crítico: {damagePercent} %."
     Parameters:
     - Key: every
       Value: 2
     - Key: damagePercent
-      Value: 100
+      Value: 150
     - Key: castDuration
       Value: -1
     - Key: holdDuration

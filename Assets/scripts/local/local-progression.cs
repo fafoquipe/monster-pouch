@@ -25,6 +25,7 @@ namespace MonsterPouch.Local
             progressionConfig=Resources.Load<ProgressionConfig>("MonsterPouch/Progression");
             progressStore=new LocalProgressStore(AccountProgressDirectory);
             LoadProgression();
+            RetryMatchVictoryRewards();
             Match.Changed-=UpdateProgression;
             Match.Changed+=UpdateProgression;
         }
@@ -40,10 +41,13 @@ namespace MonsterPouch.Local
         }
         void UpdateProgression()
         {
+            ObserveChallengePractice();
+            UpdateMatchVictoryRewards();
             UpdatePouchRoomVictory();
             RetryTrophyResults();
             if(progressStore==null)return;
-            if(!Match.IsTraining&&Match.Phase==MatchPhase.MatchResult&&!string.IsNullOrWhiteSpace(Match.SessionId)&&
+            // Online peer agreement is not authority for persistent XP/unlocks.
+            if(!ChallengePracticeBattleActive&&!Match.IsOnline&&!Match.IsTraining&&Match.Phase==MatchPhase.MatchResult&&!string.IsNullOrWhiteSpace(Match.SessionId)&&
                 progress?.CompletedMatches.Contains(Match.SessionId)!=true&&!pendingProgressAwards.Any(p=>p.Key==Match.SessionId))
                 pendingProgressAwards.Add(new KeyValuePair<string,bool>(Match.SessionId,Match.PlayerWins>=Match.WinsToWin));
             // Keep failed receipts in memory so returning to the menu or starting
@@ -53,8 +57,10 @@ namespace MonsterPouch.Local
                 try
                 {
                     var next=pendingProgressAwards[0];
+                    int previousLevel=progress?.Level??0;
                     var result=progressStore.Award(progressionConfig,next.Key,next.Value,out var committed);
                     if(committed!=null)progress=committed;
+                    if(result==LocalProgressStore.AwardResult.Applied && committed!=null && committed.Level>previousLevel)PlaySound("UI_logro");
                     if(result==LocalProgressStore.AwardResult.RecoveryRequired){progressError="recovery";return;}
                     if(result==LocalProgressStore.AwardResult.InvalidRequest){progressError="save";return;}
                     pendingProgressAwards.RemoveAt(0);progressError=null;
@@ -69,7 +75,7 @@ namespace MonsterPouch.Local
             modal=Panel(CanvasRoot,"Player progression",new Rect(0,0,540,960),new Color(.10f,.14f,.16f,.98f));
             Image(modal,SuppliedBranding.Logo,new Rect(70,75,400,200));
             Label(modal,GameText.Spanish?"PROGRESO":"PROGRESS",new Rect(40,285,460,55),30,RetroButtonMotion.Cream,FontStyle.Bold);
-            GameButton(modal,GameText.Back,new Rect(140,820,260,68),CloseModal);
+            GameButton(modal,GameText.Back,new Rect(140,820,260,68),CloseModal,soundId:"UI_volver");
             if(progress==null)
             {
                 Label(modal,ProgressErrorText(),new Rect(50,385,440,180),20,RetroButtonMotion.Cream);

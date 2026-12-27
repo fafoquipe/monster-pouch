@@ -36,6 +36,10 @@ public sealed class CountdownVisualPlayTests
         countdown=ui.GetComponent<PhaseCountdownHud>();
         group=ui.CanvasRoot.GetComponentsInChildren<CanvasGroup>().Single(g=>g.name=="Central phase countdown");
         number=group.GetComponentInChildren<Text>();
+        float deadline = Time.realtimeSinceStartup + 40f;
+        while ((LoadingArtworkScreen.IsBlocking || ui.MapTransitionActive) && Time.realtimeSinceStartup < deadline)
+            yield return null;
+        Assert.IsFalse(LoadingArtworkScreen.IsBlocking || ui.MapTransitionActive);
     }
 
     [UnityTearDown] public IEnumerator Cleanup()
@@ -50,9 +54,18 @@ public sealed class CountdownVisualPlayTests
         if(captureView!=null)yield return captureView.WaitForRestoration();
     }
 
+    void AdvancePreparationTo(float seconds)
+    {
+        // AdvanceOnlineClock bounds catch-up per frame. Exercise its actual 10 ms
+        // ticks in small batches and fail on a stall instead of skipping the clock.
+        for(int i=0;i<100 && ui.Match.Remaining>seconds+.005f;i++)
+            ui.Match.Advance(Mathf.Min(.5f,ui.Match.Remaining-seconds));
+        Assert.That(ui.Match.Remaining,Is.EqualTo(seconds).Within(.011f));
+    }
+
     [UnityTest] public IEnumerator PreparationNumbersChangeAtFiveAndOneWithAReadableContour()
     {
-        ui.Match.Advance(30.1f);
+        AdvancePreparationTo(9.90f);
         yield return null;yield return null;
         Assert.AreEqual(10,countdown.VisibleNumber);
         Color normal=number.color;
@@ -61,7 +74,7 @@ public sealed class CountdownVisualPlayTests
         Directory.CreateDirectory(captures);
         foreach(int seconds in new[]{6,5,4,3,2,1})
         {
-            ui.Match.Advance(ui.Match.Remaining-(seconds-.1f));
+            AdvancePreparationTo(seconds-.1f);
             yield return null;yield return null;
             Assert.AreEqual(seconds,countdown.VisibleNumber);
             Assert.AreEqual(seconds.ToString(),number.text);
@@ -98,6 +111,44 @@ public sealed class CountdownVisualPlayTests
         }
     }
 
+    [UnityTest] public IEnumerator ReadyBadgeAndClockHaveReadableStatesInPreparation()
+    {
+        var folder = Path.Combine(Application.dataPath, "../Logs/local-validation/hud-listo",
+            DateTime.UtcNow.ToString("yyyyMMdd-HHmmss"));
+        Directory.CreateDirectory(folder);
+        MatchHudButton Ready() => ui.CanvasRoot.GetComponentsInChildren<MatchHudButton>().Single(b => b.name == "LISTO");
+        Image Face() => Ready().transform.Find("Button face").GetComponent<Image>();
+        Assert.AreEqual(Image.Type.Sliced, Face().type);
+        Color initial = Face().color;
+        Assert.Greater(initial.r, initial.b);
+        yield return SaveView("disponible");
+        Ready().onClick.Invoke();
+        yield return new WaitForSecondsRealtime(.35f);
+        yield return null;
+        Assert.IsTrue(ui.Match.OnlineReady);
+        Assert.Greater(Face().color.g, Face().color.r);
+        var badge = Face().transform.Find("Ready green fill");
+        Assert.That(badge.localScale.x, Is.EqualTo(1f).Within(.02f));
+        yield return SaveView("confirmado");
+        Ready().onClick.Invoke();
+        Assert.IsFalse(ui.Match.OnlineReady);
+        AdvancePreparationTo(2.98f);
+        yield return null;
+        yield return null;
+        var clock = ui.CanvasRoot.GetComponentsInChildren<RectTransform>().Single(r => r.name == "Clock");
+        var digits = clock.GetComponentsInChildren<Text>().Single(t => t.text == "3");
+        Assert.Greater(digits.color.r, digits.color.g);
+        yield return SaveView("tres-segundos");
+
+        IEnumerator SaveView(string state)
+        {
+            yield return new WaitForEndOfFrame();
+            var shot = ScreenCapture.CaptureScreenshotAsTexture();
+            try { File.WriteAllBytes(Path.Combine(folder, state + ".png"), shot.EncodeToPNG()); }
+            finally { Object.Destroy(shot); }
+        }
+    }
+
     void AssertUrgencyColor(int seconds)
     {
         Color color=number.color;
@@ -127,7 +178,8 @@ public sealed class CountdownVisualPlayTests
 
     IEnumerator Capture(int seconds)
     {
-        yield return new WaitForSecondsRealtime(.10f);
+        float deadline = Time.realtimeSinceStartup + 1f;
+        while (group.alpha <= .1f && Time.realtimeSinceStartup < deadline) yield return null;
         Assert.Greater(group.alpha,.1f,"Capture the visible entry, not its later fade-out.");
         // Freeze only the presentation during screenshot I/O; the match remains disabled.
         countdown.enabled=false;

@@ -13,15 +13,46 @@ MonoBehaviour:
   m_Name: Ability
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: jazar-radiation
-    Trigger: 0
+    EffectId: jazzy-toxic-barrel
+    Trigger: 1
     EveryAttacks: 0
     Id: jazar-radiation
-    Name: "Contaminaci\xF3n"
-    Description: Reduce 25% la velocidad de ataque del objetivo.
+    Name: "Barril t\xF3xico"
+    NameEs: "Barril t\xF3xico"
+    NameEn: Toxic Barrel
+    AutoNameEs: "Barril t\xF3xico"
+    AutoNameEn: Toxic Barrel
+    Description: "Lanza un barril detr\xE1s del enemigo m\xE1s cercano. Tiene {health}
+      PV y, al recibir da\xF1o, explota: inflige {damage} de da\xF1o y aplica la
+      ralentizaci\xF3n de sus b\xE1sicos. Recupera {recharge} de energ\xEDa."
     Parameters:
-    - Key: reduction
-      Value: 50
+    - Key: health
+      Value: 3
+    - Key: damage
+      Value: 5
+    - Key: recharge
+      Value: 2
+    - Key: travelDuration
+      Value: 0.4
+    - Key: castDuration
+      Value: 0.35
+    - Key: holdDuration
+      Value: 0.1
+    - Key: recoveryDuration
+      Value: 0.2
+    Area:
+      Shape: 1
+      SquareSize: 3
+      DiamondRadius: 0
+      IncludeCenter: 1
+      UpWidth: 1
+      UpDepth: 0
+      RightWidth: 1
+      RightDepth: 0
+      DownWidth: 1
+      DownDepth: 0
+      LeftWidth: 1
+      LeftDepth: 0
     Cost: 0
     HealthBonus: 0
     DamageBonus: 0
@@ -31,6 +62,7 @@ MonoBehaviour:
     HealOnHit: 0
     BonusEveryHits: 0
     BonusDamage: 0
+  ProjectileVisuals: []
   Icon: {fileID: 0}
   Effect: {fileID: 0}
   Sound: {fileID: 0}

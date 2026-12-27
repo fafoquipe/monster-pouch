@@ -13,16 +13,33 @@ MonoBehaviour:
   m_Name: Upgrade1
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: suki-shield-energy
+    EffectId: suka-shield-recharge
     Trigger: 0
     EveryAttacks: 0
     Id: suki-shield-energy
-    Name: "Pesca Energ\xE9tica"
-    Description: "+1 de energ\xEDa por punto de da\xF1o absorbido por los escudos
-      dados a aliados. Su propio escudo no activa este bonus."
+    Name: Escudo Energizante
+    NameEs: Escudo Energizante
+    NameEn: Energizing Shield
+    AutoNameEs: Escudo Energizante
+    AutoNameEn: Energizing Shield
+    Description: "{unit} gana {energy} de energ\xEDa cuando uno de sus escudos se
+      consume por completo."
     Parameters:
-    - Key: energyPerShieldDamage
-      Value: 1
+    - Key: energy
+      Value: 5
+    Area:
+      Shape: 0
+      SquareSize: 0
+      DiamondRadius: 0
+      IncludeCenter: 0
+      UpWidth: 1
+      UpDepth: 0
+      RightWidth: 1
+      RightDepth: 0
+      DownWidth: 1
+      DownDepth: 0
+      LeftWidth: 1
+      LeftDepth: 0
     Cost: 4
     HealthBonus: 0
     DamageBonus: 0
@@ -32,6 +49,7 @@ MonoBehaviour:
     HealOnHit: 0
     BonusEveryHits: 0
     BonusDamage: 0
+  ProjectileVisuals: []
   Icon: {fileID: 2092862547, guid: 8aa93b3db27084f4fba5f33b3126e477, type: 3}
   Effect: {fileID: 0}
   Sound: {fileID: 0}

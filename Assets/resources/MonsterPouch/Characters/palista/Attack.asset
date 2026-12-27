@@ -12,13 +12,22 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 511ff38c74f24bcaaebcfb1a3166968f, type: 3}
   m_Name: Attack
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAttack
+  ImpactArea:
+    Shape: 1
+    SquareSize: 3
+    IncludeCenter: 1
+  ImpactAtCaster: 1
   Kind: 0
-  DisplayName: "Ataque b\xE1sico"
+  DisplayName: "Barrido de Palko"
+  DisplayNameEs: "Barrido de Palko"
+  AutoDisplayNameEs: "Barrido de Palko"
+  DisplayNameEn: "Palko’s Sweep"
+  AutoDisplayNameEn: "Palko’s Sweep"
   Description: "Da\xF1o f\xEDsico: 5. Alcance: 1. Cada 1,05 s."
-  Damage: 5
+  Damage: 3
   Range: 1
-  Interval: 1.05
-  Windup: 0.3
+  Interval: 1.2
+  Windup: 0.9
   Hold: 0.08
   Recovery: 0.22
   ProjectileSpeed: 10

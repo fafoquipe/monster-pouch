@@ -10,16 +10,20 @@ namespace MonsterPouch.Local
     [DefaultExecutionOrder(30)]
     public sealed class KazuruRingOrbit : MonoBehaviour
     {
-        BattleUnit unit, target;
+        BattleUnit unit;
         MatchController match;
+        CombatSimulation strikeSimulation;
         UnitPresentation view;
+        ProjectileVisualTarget orbitFoot, strikeTarget;
         readonly SpriteRenderer[] rings = new SpriteRenderer[3];
         Sprite tilted, halo;
         float time, strikeTime = -1;
-        int attackVersion;
+        int attackVersion, resetVersion;
         public void Configure(BattleUnit actor, MatchController owner)
         {
             unit=actor;match=owner;view=actor.GetComponent<UnitPresentation>();
+            resetVersion=actor.CombatResetVersion;orbitFoot=new ProjectileVisualTarget(actor,Vector3.zero);
+            CancelStrike();
             var sprites=Resources.LoadAll<Sprite>("MonsterPouch/Kazuru/kazuru-rings");
             tilted=sprites.FirstOrDefault(s=>s.name=="tilted");halo=sprites.FirstOrDefault(s=>s.name=="halo");
             for(int i=0;i<3;i++)if(rings[i]==null)
@@ -31,20 +35,47 @@ namespace MonsterPouch.Local
             }
         }
         public void Strike(BattleUnit victim)
-        {target=victim;strikeTime=0;attackVersion=unit.AttackResetVersion;}
-        void LateUpdate()
         {
+            if(unit==null||victim==null||!unit.IsAlive||!isActiveAndEnabled)return;
+            SyncGeneration();
             var body=view!=null?view.Renderer:null;
-            bool visible=body!=null&&body.enabled&&unit!=null&&unit.IsAlive&&!unit.IsReviving&&body.sprite!=null;
+            float height=body!=null?body.bounds.size.y*.78f:0;
+            strikeTarget=ProjectileVisualTarget.Center(victim);
+            strikeTime=0;attackVersion=unit.AttackResetVersion;strikeSimulation=match!=null?match.Simulation:null;
+        }
+        void CancelStrike(){strikeTime=-1;strikeTarget=null;strikeSimulation=null;}
+        void LateUpdate()
+        { AdvanceOrbit(Time.deltaTime); }
+        void SyncGeneration()
+        {
+            if(unit!=null&&resetVersion!=unit.CombatResetVersion)
+            {
+                // Reused actors may keep their idle attachment, never a previous round's strike.
+                resetVersion=unit.CombatResetVersion;orbitFoot=new ProjectileVisualTarget(unit,Vector3.zero);
+                CancelStrike();
+            }
+        }
+        void AdvanceOrbit(float delta)
+        {
+            SyncGeneration();
+            var body=view!=null?view.Renderer:null;
+            bool visible=body!=null&&body.enabled&&unit!=null&&unit.isActiveAndEnabled&&
+                !view.DeathFinished&&!unit.IsReviving&&body.sprite!=null&&tilted!=null;
+            if(!visible||!unit.IsAlive||unit.AttackResetVersion!=attackVersion||
+                (strikeTarget!=null&&!strikeTarget.IsCurrent)||
+                (strikeTime>=0&&match!=null&&match.Simulation!=strikeSimulation))CancelStrike();
             bool paused=match!=null&&match.Paused;
-            if(!paused)time+=Time.deltaTime;
-            if(strikeTime>=0&&!paused)strikeTime+=Time.deltaTime;
-            bool protectedNow=visible&&match!=null&&match.Simulation!=null&&match.Simulation.KazuruHaloActive(unit);
+            if(!paused)time+=delta;
+            if(strikeTime>=0&&!paused)strikeTime+=delta;
+            float strikeProgress=strikeTime<0?-1:(strikeTime-(CombatSimulation.GetAttackWindup(unit)-.1f))/.2f;
+            if(strikeProgress>=1)CancelStrike();
+            bool protectedNow=visible&&unit.IsAlive&&halo!=null&&match!=null&&match.Simulation!=null&&match.Simulation.KazuruHaloActive(unit);
             for(int i=0;i<3;i++)
             {
                 var ring=rings[i];if(ring==null)continue;ring.enabled=visible;if(!visible)continue;
                 float width=body.bounds.size.x*.68f,height=body.bounds.size.y*.78f;
-                Vector3 center=new Vector3(body.bounds.center.x,unit.transform.position.y+height*.48f,body.transform.position.z);
+                var foot=orbitFoot.Sample();
+                Vector3 center=new Vector3(body.bounds.center.x,foot.y+height*.48f,body.transform.position.z);
                 float angle=time*2.6f+i*Mathf.PI*2/3;
                 float depth=Mathf.Sin(angle);
                 Vector3 position=center+new Vector3(Mathf.Cos(angle)*width*.65f,depth*height*.16f,0);
@@ -58,23 +89,21 @@ namespace MonsterPouch.Local
                     scale=width*.62f/Mathf.Max(.01f,halo.bounds.size.x);
                     ring.transform.rotation=Quaternion.identity;ring.sortingOrder=body.sortingOrder+2;
                 }
-                else if(i==0&&strikeTime>=0&&target!=null&&unit.AttackResetVersion==attackVersion)
+                else if(i==0&&strikeTime>=0&&strikeTarget!=null)
                 {
-                    float start=CombatSimulation.GetAttackWindup(unit)-.1f;
-                    float t=(strikeTime-start)/.2f;
+                    float t=strikeProgress;
                     if(t>=0&&t<1)
                     {
-                        var contact=target.transform.position+Vector3.up*height*.42f;
+                        var contact=strikeTarget.Sample();
                         position=Vector3.Lerp(position,contact,Mathf.Sin(t*Mathf.PI));
                         ring.sortingOrder=body.sortingOrder+3;ring.transform.rotation=Quaternion.Euler(0,0,t*300);
                     }
-                    if(t>=1)strikeTime=-1;
                 }
                 ring.transform.position=position;
                 // World scale stays stable even if a parent sprite has breathing/stretching motion.
                 ring.transform.localScale=Vector3.one*scale;
             }
         }
-        void OnDisable(){foreach(var ring in rings)if(ring!=null)ring.enabled=false;}
+        void OnDisable(){CancelStrike();foreach(var ring in rings)if(ring!=null)ring.enabled=false;}
     }
 }

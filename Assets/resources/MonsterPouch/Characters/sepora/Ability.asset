@@ -17,9 +17,13 @@ MonoBehaviour:
     Trigger: 1
     EveryAttacks: 0
     Id: sepora-storm
-    Name: "Tormenta El\xE9ctrica"
-    Description: "Durante 5 s, ataca a 3 enemigos un 50% m\xE1s r\xE1pido. No carga
-      energ\xEDa."
+    Name: "R\xE1faga Multiblanco"
+    NameEs: "R\xE1faga Multiblanco"
+    NameEn: Multi-Target Volley
+    AutoNameEs: "R\xE1faga Multiblanco"
+    AutoNameEn: Multi-Target Volley
+    Description: 'Durante {duration} s, ataca a {targets} enemigos con rayos de {abilityDamage}
+      y +{speedPercent}% de velocidad de ataque. Alcance: {range}.'
     Parameters:
     - Key: duration
       Value: 5
@@ -27,14 +31,31 @@ MonoBehaviour:
       Value: 3
     - Key: speedPercent
       Value: 100
+    - Key: damageOverride
+      Value: 7
+    - Key: range
+      Value: 6
+    - Key: rechargePerTarget
+      Value: 1
     - Key: castDuration
       Value: 0.6
     - Key: holdDuration
       Value: 0.1
     - Key: recoveryDuration
       Value: 0.2
-    - Key: damageOverride
-      Value: -1
+    Area:
+      Shape: 3
+      SquareSize: 0
+      DiamondRadius: 8
+      IncludeCenter: 0
+      UpWidth: 1
+      UpDepth: 0
+      RightWidth: 1
+      RightDepth: 0
+      DownWidth: 1
+      DownDepth: 0
+      LeftWidth: 1
+      LeftDepth: 0
     Cost: 0
     HealthBonus: 0
     DamageBonus: 0
@@ -44,6 +65,7 @@ MonoBehaviour:
     HealOnHit: 0
     BonusEveryHits: 0
     BonusDamage: 0
+  ProjectileVisuals: []
   Icon: {fileID: 0}
   Effect: {fileID: 0}
   Sound: {fileID: 0}

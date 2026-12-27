@@ -73,7 +73,7 @@ public sealed class AbilityAvailabilityVisualPlayTests
     {
         var detail=Sheet.GetComponentsInChildren<RectTransform>().Single(r=>r.name=="Selected ability");
         var description=detail.GetComponentsInChildren<RectTransform>().Single(r=>r.name=="Description viewport").GetComponentInChildren<Text>();
-        Assert.AreEqual(LocalGameUI.AbilityDetailText(owned,index<0?owned.Definition.BaseAbility:owned.Definition.Tricks[index]),description.text);
+        Assert.AreEqual(LocalGameUI.AbilityDetailText(owned,index<0?owned.Definition.BaseAbility:owned.Definition.Tricks[index]),PlayerDescriptionFormatter.WithoutMarkup(description.text));
     }
     void AssertAllGrey()
     {

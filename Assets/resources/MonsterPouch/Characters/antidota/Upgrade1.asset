@@ -13,18 +13,21 @@ MonoBehaviour:
   m_Name: Upgrade1
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: antidota-raiz-nutritiva
+    EffectId: nidra-cleansing-petal
     Trigger: 0
     EveryAttacks: 0
     Id: antidota-raiz-nutritiva
-    Name: "Ra\xEDz nutritiva"
-    Description: 'Brote: Vida +{heal} inicial.'
-    Parameters:
-    - Key: heal
-      Value: 30
-    Area:
+    Name: "Ant\xEDdoto Floral"
+    NameEs: "Ant\xEDdoto Floral"
+    NameEn: Floral Antidote
+    AutoNameEs: "Ant\xEDdoto Floral"
+    AutoNameEn: Floral Antidote
+    Description: "El p\xE9talo aplica Ant\xEDdoto a sus aliados."
+    Parameters: []
+    RangeArea:
       Shape: 0
       SquareSize: 0
+      DiamondRadius: 0
       IncludeCenter: 0
       UpWidth: 1
       UpDepth: 0
@@ -34,7 +37,20 @@ MonoBehaviour:
       DownDepth: 0
       LeftWidth: 1
       LeftDepth: 0
-    Cost: 4
+    Area:
+      Shape: 0
+      SquareSize: 0
+      DiamondRadius: 0
+      IncludeCenter: 0
+      UpWidth: 1
+      UpDepth: 0
+      RightWidth: 1
+      RightDepth: 0
+      DownWidth: 1
+      DownDepth: 0
+      LeftWidth: 1
+      LeftDepth: 0
+    Cost: 2
     HealthBonus: 0
     DamageBonus: 0
     AttackIntervalMultiplier: 1

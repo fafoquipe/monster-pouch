@@ -85,15 +85,29 @@ public class CombatHudPlayTests
         yield return SceneManager.LoadSceneAsync("Assets/Scenes/main-scene.unity"); yield return null;
         var ui = Object.FindFirstObjectByType<LocalGameUI>(); var match = ui.Match; match.enabled = false;
         Assert.IsTrue(match.StartMatch("anuik", new[] { "blotan" }, 103)); match.Player.AddCombatCoins(30);
-        var offer = match.Player.Offers[0]; Assert.IsTrue(match.BuyAndPlace(0, offer.Token, match.Board.GetCell(2, 8)));
+        var offer = match.Player.Offers[0];
+        // Aniku's current back-middle formation already occupies (2,8).
+        // Derive a free legal cell without moving the hero or changing authored formation.
+        var destination = match.Config.FormationCells(match.Config.Get(offer.UnitId), match.LocalSide)
+            .Select(cell => match.Board.GetCell(cell.x, cell.y))
+            .First(cell => !cell.IsBlocked && !cell.IsReserved && !cell.IsOccupied);
+        Assert.IsTrue(match.BuyAndPlace(0, offer.Token, destination), match.Notice);
         match.Ready(); yield return null; yield return null;
+        // Arriving figures intentionally hide their HUD. Test invisibility only after arrival.
+        float deadline = Time.realtimeSinceStartup + 30;
+        while ((ui.AreRoundArrivalsInProgress || ui.MapTransitionActive || LoadingArtworkScreen.IsBlocking) && Time.realtimeSinceStartup < deadline)
+            yield return null;
+        Assert.IsFalse(ui.AreRoundArrivalsInProgress); Assert.IsFalse(ui.MapTransitionActive); Assert.IsFalse(LoadingArtworkScreen.IsBlocking);
+        Assert.AreEqual(MatchPhase.Combat, match.Phase);
         var actor = match.Actors.Values.Single(a => a.Side == match.LocalSide && a.BaseStats.DefinitionId == "blotan");
         var clocks = (IEnumerable)typeof(CombatSimulation).GetField("actors", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(match.Simulation);
         var clock = clocks.Cast<object>().Single(c => c.GetType().GetField("Unit").GetValue(c) == (object)actor);
-        clock.GetType().GetField("StealthUntil").SetValue(clock, 40);
+        int now = Mathf.RoundToInt(match.Simulation.Elapsed / CombatSimulation.TickDuration);
+        clock.GetType().GetField("StealthUntil").SetValue(clock, now + 40);
         match.Simulation.Step(.1f); yield return null; yield return null;
         var vitals = ui.CanvasRoot.GetComponentsInChildren<UnitVitalsUI>().Single(v => v.name == "health-" + actor.UnitId);
-        Assert.IsTrue(vitals.gameObject.activeInHierarchy); Assert.IsTrue(actor.IsInvisible);
+        Assert.IsTrue(vitals.gameObject.activeInHierarchy, "An arrived invisible figure keeps its HUD.");
+        Assert.IsTrue(actor.IsInvisible, "The injected live stealth countdown is active.");
         var ring = vitals.GetComponentsInChildren<CombatBadgeRing>().Single(r => r.name == "status-stealth");
         match.Simulation.Step(.5f); yield return null; yield return null;
         Assert.Less(ring.RemainingFraction, 1); float before = ring.RemainingFraction;

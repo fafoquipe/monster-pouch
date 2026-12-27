@@ -25,7 +25,7 @@ namespace MonsterPouch.Gameplay.Match
     internal sealed class StatusPresentationCache
     {
         static readonly System.Collections.ObjectModel.ReadOnlyCollection<CombatStatusSnapshot> NoStatuses=
-            Array.AsReadOnly(Array.Empty<CombatStatusSnapshot>());
+            new System.Collections.ObjectModel.ReadOnlyCollection<CombatStatusSnapshot>(Array.Empty<CombatStatusSnapshot>());
         CombatStatusFrame previous;
         bool initialized;
 

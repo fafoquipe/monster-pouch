@@ -12,7 +12,7 @@ namespace MonsterPouch.Gameplay.Match
     /// <summary>Documented arithmetic shared by the Eronya adapter; never a legacy replacement.</summary>
     public static class EronyaMechanics
     {
-        public const string Version = "eronya-20261031-legacy-policy-paid-tricks-1.14";
+        public const string Version = "eronya-20261203-shared-combat-math-1.22";
         public const decimal TickSeconds = 0.1m;
         public const int CastTicks = 4, InterruptedRetryTicks = 5, StunImmunityTicks = 10;
         // Authoring fallback only; live combat passes each character's edited energy fields.
@@ -35,7 +35,7 @@ namespace MonsterPouch.Gameplay.Match
         }
         public static decimal AttackSpeed(decimal baseSpeed, decimal strongestBonus, decimal strongestSlow) =>
             Math.Max(0m, baseSpeed) * (1m + Clamp(strongestBonus, 0m, AttackSpeedBonusCap)) *
-            (1m - Clamp(strongestSlow, 0m, 1m));
+            1m / (1m + Math.Max(0m, strongestSlow));
         public static decimal MoveSpeed(decimal baseSpeed, decimal strongestBonus, decimal strongestSlow) =>
             Clamp(baseSpeed * (1m + Math.Max(0m, strongestBonus)) * (1m - Clamp(strongestSlow, 0m, 1m)), .4m, 2m);
         public static decimal HealAmount(decimal raw, decimal strongestAntiHeal) =>
@@ -115,9 +115,13 @@ namespace MonsterPouch.Gameplay.Match
         public void Reset(decimal starting = 0m) { creditedBasics.Clear(); Value = EronyaMechanics.Clamp(starting, 0m, Capacity); }
         public void PassiveTick() { Add(EnergyPerSecond * EronyaMechanics.TickSeconds); }
         public decimal Add(decimal amount) { decimal old = Value; Value = EronyaMechanics.Clamp(Value + amount, 0m, Capacity); return Value - old; }
-        public bool CreditBasic(long eventId, bool isBasic, bool landed)
+        public bool CreditBasic(long eventId, bool isBasic, bool landed) =>
+            isBasic && landed && CreditBasicOnce(eventId);
+
+        // Both a validated finishing launch and a landed basic use the same receipt.
+        internal bool CreditBasicOnce(long attackId)
         {
-            if (!isBasic || !landed || !creditedBasics.Add(eventId)) return false;
+            if (!creditedBasics.Add(attackId)) return false;
             Add(EnergyPerAttack); return true;
         }
         public bool Spend() { if (Capacity <= 0m || Value < Capacity) return false; Value = 0m; return true; }
@@ -250,6 +254,8 @@ namespace MonsterPouch.Gameplay.Match
             public int SourceVersion, TargetVersion, Next, Until, Interval, AppliedTick;
             public long ApplicationRevision;
             public decimal Amount, AntiHeal;
+            public int Stacks;
+            public bool LegionarioBurn,SeryaBurn;
             public EronyaPeriodicKind Kind;
             internal Effect Copy() => (Effect)MemberwiseClone();
         }
@@ -270,7 +276,7 @@ namespace MonsterPouch.Gameplay.Match
                 throw new ArgumentException("Invalid periodic effect.");
             if(independent)throw new InvalidOperationException("Human override: periodic effects never stack, including Serya.");
             decimal antiHeal=kind==EronyaPeriodicKind.Poison?EronyaMechanics.Clamp(poisonAntiHeal,0m,1m):0m;
-            var value = effects.FirstOrDefault(x=>x.TargetId==target&&x.TargetVersion==targetVersion&&x.Kind==kind);
+            var value = effects.FirstOrDefault(x=>x.TargetId==target&&x.TargetVersion==targetVersion&&x.Kind==kind&&!x.LegionarioBurn&&!x.SeryaBurn);
             if (value == null)
             {
                 value = new Effect { InstanceId=++nextId, SourceId=source, SourceVersion=sourceVersion,
@@ -291,8 +297,44 @@ namespace MonsterPouch.Gameplay.Match
             }
             return value;
         }
+        // Shared Flame is the explicit stacking exception authored by Serya's current sheet.
+        public Effect ApplySeryaBurn(string source,int sourceVersion,string target,int targetVersion,string effectId,
+            decimal amount,int now,int duration,int interval=10)
+        {
+            if(string.IsNullOrEmpty(source)||string.IsNullOrEmpty(target)||duration<=0||interval<=0||amount<=0)throw new ArgumentException("Invalid shared burn.");
+            var value=new Effect{InstanceId=++nextId,SourceId=source,SourceVersion=sourceVersion,TargetId=target,TargetVersion=targetVersion,
+                EffectId=effectId,Kind=EronyaPeriodicKind.Burn,Amount=amount,Next=checked(now+interval),Until=checked(now+duration),
+                Interval=interval,AppliedTick=now,ApplicationRevision=1,Stacks=1,SeryaBurn=true};effects.Add(value);return value;
+        }
+        public Effect ApplyLegionarioBurn(string source,int sourceVersion,string target,int targetVersion,string effectId,
+            decimal damage,int now,int duration,int interval,int maxStacks,bool refresh)
+        {
+            if(string.IsNullOrEmpty(source)||string.IsNullOrEmpty(target)||string.IsNullOrEmpty(effectId)||
+                duration<=0||interval<=0||damage<0||maxStacks<=0)throw new ArgumentException("Invalid periodic effect.");
+            var value=effects.FirstOrDefault(x=>x.LegionarioBurn&&x.SourceId==source&&x.SourceVersion==sourceVersion&&
+                x.TargetId==target&&x.TargetVersion==targetVersion&&x.EffectId==effectId&&x.Until>now);
+            if(value==null)
+            {
+                value=new Effect {InstanceId=++nextId,SourceId=source,SourceVersion=sourceVersion,TargetId=target,
+                    TargetVersion=targetVersion,EffectId=effectId,Kind=EronyaPeriodicKind.Burn,LegionarioBurn=true,
+                    Stacks=1,Amount=damage,Next=checked(now+interval),Until=checked(now+duration),Interval=interval,
+                    AppliedTick=now,ApplicationRevision=1};effects.Add(value);
+            }
+            else
+            {
+                value.Stacks=Math.Min(maxStacks,value.Stacks+1);value.Amount=damage*value.Stacks;
+                if(refresh)value.Until=checked(now+duration);
+                value.ApplicationRevision++;
+            }
+            return value;
+        }
         public Pulse[] PulsesAt(int now)
         {
+            // Preserve the pulse snapshot/order; skip allocations when no pulse is due.
+            bool due=false;
+            for(int i=0;i<effects.Count;i++)
+                if(effects[i].Next<=now&&effects[i].Next<=effects[i].Until){due=true;break;}
+            if(!due)return Array.Empty<Pulse>();
             var result=new List<Pulse>();
             foreach(var effect in effects.OrderBy(x=>x.Next).ThenBy(x=>x.SourceId,StringComparer.Ordinal).ThenBy(x=>x.InstanceId))
                 while(effect.Next<=now&&effect.Next<=effect.Until)

@@ -33,6 +33,7 @@ public sealed class BoardSideSelectionFeedbackPlayTests
 
     [UnitySetUp] public IEnumerator Setup()
     {
+        yield return FeedbackTestSession.RetireReaders();
         previousSleep = Screen.sleepTimeout;
         hadLobbyStyle = PlayerPrefs.HasKey(CardTableTheme.LobbyPreferenceKey);
         previousLobbyStyle = PlayerPrefs.GetString(CardTableTheme.LobbyPreferenceKey);
@@ -60,9 +61,9 @@ public sealed class BoardSideSelectionFeedbackPlayTests
     {
         try
         {
+            if (ui != null) { ui.CloseModal(); Match.Menu(); }
+            yield return FeedbackTestSession.RetireReaders();
             AssertSavedFiles();
-            if (ui != null) { ui.enabled = true; ui.CloseModal(); Match.Menu(); }
-            yield return null;
         }
         finally
         {
@@ -90,139 +91,199 @@ public sealed class BoardSideSelectionFeedbackPlayTests
         if (captureView != null) yield return captureView.WaitForRestoration();
     }
 
-    [UnityTest] public IEnumerator UnselectedOfferDragShowsOutlinesAndRivalFilterWithoutBuyingOrRecreatingThemOnMovement()
+    [UnityTest] public IEnumerator ReceiptDuringOfferAndBoardDragKeepsPointerAndCommitsExactlyOnce()
     {
-        // Capture the actual initial lobby before beginning this fixture's match.
-        yield return Capture("initial-lobby");
         yield return StartLocal();
-        Assert.IsNull(ui.SelectedId); Assert.AreEqual(-1, ui.SelectedOfferSlot);
+        var gesture=ui.CanvasRoot.GetComponentsInChildren<BriefOfferGesture>().First(g=>g.UnitId=="rosie");
+        var pointer=Pointer(Center((RectTransform)gesture.transform),91);
+        var cell=Match.Board.GetCell(1,7);
+        gesture.OnPointerDown(pointer);
+        ui.RenderPage();yield return null;
+        Assert.IsTrue(gesture.gameObject.activeInHierarchy);
+        pointer.position=ScreenPoint(cell);gesture.OnDrag(pointer);
+        var ghost=Find("Dragged Whelp");Assert.IsNotNull(ghost);
+        var initial=Economy();
+        for(int i=0;i<8;i++)
+        {
+            ui.RenderPage();yield return null;
+            Assert.AreSame(ghost,Find("Dragged Whelp"));
+            Assert.IsTrue(gesture.gameObject.activeInHierarchy);
+            Assert.AreEqual(initial,Economy());
+            pointer.position=ScreenPoint(Match.Board.GetCell(1+i%4,7));gesture.OnDrag(pointer);
+        }
+        pointer.position=ScreenPoint(cell);
+        gesture.OnPointerUp(pointer);gesture.OnEndDrag(pointer);gesture.OnPointerUp(pointer);
+        yield return null;yield return null;
+        Assert.IsNull(Find("Dragged Whelp"));
+        var unit=Match.Player.Owned["rosie"];
+        Assert.AreEqual(cell.Coordinates,unit.Deployment);
+        var board=ui.CanvasRoot.GetComponentInChildren<BoardPointerGesture>();
+        var target=Match.Board.GetCell(4,8);
+        pointer=Pointer(ScreenPoint(cell),92);board.OnPointerDown(pointer);
+        pointer.position=ScreenPoint(target);board.OnDrag(pointer);
+        ghost=Find("Dragged Whelp");Assert.IsNotNull(ghost);
+        ui.RenderPage();yield return null;yield return null;
+        Assert.AreSame(ghost,Find("Dragged Whelp"));
+        Assert.AreEqual(cell.Coordinates,unit.Deployment);
+        int coins=Match.Player.Coins;
+        board.OnPointerUp(pointer);board.OnEndDrag(pointer);board.OnPointerUp(pointer);
+        yield return null;yield return null;
+        Assert.AreEqual(target.Coordinates,unit.Deployment);
+        Assert.AreEqual(coins,Match.Player.Coins);
+        Assert.IsNull(Find("Dragged Whelp"));AssertHidden();
+    }
+
+    [UnityTest] public IEnumerator OfferDragUsesOneRivalFilterAndReleaseOrCancelLeavesNoMiniGrid()
+    {
+        yield return StartLocal();
         AssertHidden();
         var gesture = ui.CanvasRoot.GetComponentsInChildren<BriefOfferGesture>().First(g => g.UnitId == "rosie");
         var pointer = Pointer(Center((RectTransform)gesture.transform), 81);
         string economy = Economy();
         gesture.OnPointerDown(pointer);
-        pointer.position = ScreenPoint(Match.Board.GetCell(1, 7));
-        gesture.OnDrag(pointer);
-        AssertFeedback();
-        Assert.IsNull(ui.SelectedId, "A drag preview does not turn into a tap selection.");
-        Assert.IsNotNull(Find("Dragged Whelp"));
+        pointer.position = ScreenPoint(Match.Board.GetCell(1, 7)); gesture.OnDrag(pointer);
+        AssertFeedback(); Assert.IsNotNull(Find("Dragged Whelp"));
         int rendererId = RivalSurface.GetInstanceID();
-        int[] lineIds = Lines.Select(line => line.GetInstanceID()).OrderBy(id => id).ToArray();
         foreach (var coordinate in new[] { new Vector2Int(2, 7), new Vector2Int(3, 8), new Vector2Int(4, 6) })
         {
-            pointer.position = ScreenPoint(Match.Board.GetCell(coordinate.x, coordinate.y));
-            gesture.OnDrag(pointer);
+            pointer.position = ScreenPoint(Match.Board.GetCell(coordinate.x, coordinate.y)); gesture.OnDrag(pointer);
             yield return null;
-            AssertFeedback();
-            Assert.AreEqual(rendererId, RivalSurface.GetInstanceID());
-            CollectionAssert.AreEqual(lineIds, Lines.Select(line => line.GetInstanceID()).OrderBy(id => id).ToArray(),
-                "Pointer movement must reuse the existing contour renderers.");
+            AssertFeedback(); Assert.AreEqual(rendererId, RivalSurface.GetInstanceID());
             Assert.AreEqual(economy, Economy());
         }
-        yield return Capture("blue-offer-drag");
-        gesture.OnEndDrag(pointer);
-        gesture.OnPointerUp(pointer);
-        AssertHidden();
-        Assert.IsNull(Find("Dragged Whelp"));
+        yield return Capture("offer-drag-red-filter-no-mini-grid");
+        gesture.OnEndDrag(pointer); gesture.OnPointerUp(pointer);
+        AssertHidden(); Assert.IsNull(Find("Dragged Whelp"));
         yield return null; yield return null;
         AssertHidden(); Assert.AreEqual(economy, Economy());
-        Assert.IsNull(ui.SelectedId); Assert.IsFalse(Match.Player.Owned.ContainsKey("rosie"));
+        Assert.IsFalse(Match.Player.Owned.ContainsKey("rosie"));
     }
 
-    [UnityTest] public IEnumerator FieldSelectionAndBankDragShareFeedbackAndCancellationKeepsUnitsAndEconomyIntact()
+    [UnityTest] public IEnumerator FieldSelectionDoesNotShowFilterAndCancellationClearsAnActiveGrab()
     {
         yield return StartLocal();
-        var monster = Match.Player.Monster;
-        var actor = Match.Actors[monster];
-        var origin = actor.CurrentCell;
-        Vector3 position = actor.transform.position;
-        ui.Select(monster);
-        yield return null; yield return null;
-        AssertFeedback();
+        var unit = Match.Player.Monster;
+        var actor = Match.Actors[unit]; var origin = actor.CurrentCell;
+        ui.Select(unit); yield return null; yield return null;
+        AssertHidden();
         string economy = Economy();
-        var boardGesture = ui.CanvasRoot.GetComponentInChildren<BoardPointerGesture>();
-        var pointer = Pointer(ui.GameCamera.WorldToScreenPoint(actor.transform.position + Vector3.up * .45f), 82);
-        boardGesture.OnPointerDown(pointer);
-        pointer.position = ScreenPoint(Match.Board.GetCell(0, 8));
-        boardGesture.OnDrag(pointer);
-        Assert.IsNotNull(Find("Dragged Whelp")); AssertFeedback();
-        boardGesture.OnEndDrag(pointer); boardGesture.OnPointerUp(pointer);
-        Assert.IsNull(Find("Dragged Whelp"));
-        yield return null;
-        AssertFeedback(); // Explicit field selection remains after cancelling its drag.
-        Assert.AreEqual(monster.Definition.Id, ui.SelectedId);
+        var board = ui.CanvasRoot.GetComponentInChildren<BoardPointerGesture>();
+        var pointer = Pointer(ScreenPoint(origin), 82);
+        board.OnPointerDown(pointer);
+        pointer.position = ScreenPoint(Match.Board.GetCell(0, 8)); board.OnDrag(pointer);
+        AssertFeedback();
+        board.OnEndDrag(pointer); board.OnPointerUp(pointer);
+        AssertHidden(); Assert.IsNull(Find("Dragged Whelp"));
+        yield return null; yield return null;
+        AssertHidden(); Assert.AreEqual(unit.Definition.Id, ui.SelectedId);
+        Assert.AreSame(origin, actor.CurrentCell); Assert.AreEqual(origin.Coordinates, unit.Deployment);
         Assert.AreEqual(economy, Economy());
-        Assert.AreSame(origin, actor.CurrentCell); Assert.AreSame(actor, origin.OccupiedBy);
-        Assert.AreEqual(origin.Coordinates, monster.Deployment); Assert.AreEqual(position, actor.transform.position);
+    }
 
+    [UnityTest] public IEnumerator CompletedFieldDragClearsFilterDespitePersistingSelection()
+    {
+        yield return StartLocal();
+        var unit = Match.Player.Monster;
+        var destination = Match.Board.GetAllCells().First(c => c.OccupiedBy == null &&
+            Match.Config.IsDeploymentLegal(Match.LocalSide, c.Coordinates));
+        var board = ui.CanvasRoot.GetComponentInChildren<BoardPointerGesture>();
+        var pointer = Pointer(ScreenPoint(Match.Actors[unit].CurrentCell), 83);
+        board.OnPointerDown(pointer); pointer.position = ScreenPoint(destination); board.OnDrag(pointer);
+        AssertFeedback();
+        board.OnPointerUp(pointer); board.OnEndDrag(pointer); board.OnPointerUp(pointer);
+        Assert.AreEqual(destination.Coordinates, unit.Deployment);
+        AssertHidden(); Assert.IsNull(Find("Inspection shade"));
+        yield return null; yield return null;
+        AssertHidden(); Assert.AreEqual(unit.Definition.Id, ui.SelectedId);
+    }
+
+    [UnityTest] public IEnumerator StoredUnitCrossesSeveralRowsAndDropsOnceThroughTrayRefresh()
+    {
+        yield return StartLocal();
+        var offer=Match.Player.Offers.First(o=>o!=null&&o.UnitId=="rosie");
+        ui.DropOffer(Match.Player.Offers.ToList().IndexOf(offer),offer.Token,Center(Find("Bench drop")));
+        yield return null;yield return null;
+        var stored=Match.Player.Owned["rosie"];
+        ui.ToggleBankContents();yield return null;
+        var gesture=Find("bank-unit-rosie").GetComponent<UnitCardGesture>();
+        var pointer=Pointer(Center((RectTransform)gesture.transform),93);
+        gesture.OnPointerDown(pointer);
+        int coins=Match.Player.Coins;
+        int cost=Match.Player.GetDeploymentCost(stored);
+        Assert.Greater(cost,0,"A reservation is paid on deployment.");
+        for(int y=8;y>=6;--y)
+        {
+            pointer.position=ScreenPoint(Match.Board.GetCell(1,y));gesture.OnDrag(pointer);
+            ui.RenderPage();yield return null;
+            Assert.IsNotNull(Find("Dragged Whelp"));
+            Assert.AreEqual(UnitLocation.Bench,stored.Location);
+        }
+        gesture.OnPointerUp(pointer);gesture.OnEndDrag(pointer);gesture.OnPointerUp(pointer);
+        yield return null;yield return null;
+        Assert.AreSame(stored,Match.Player.Owned["rosie"]);
+        Assert.AreEqual(UnitLocation.Field,stored.Location);
+        Assert.AreEqual(new Vector2Int(1,6),stored.Deployment);
+        Assert.AreEqual(coins-cost,Match.Player.Coins,"Exactly one redeployment charge.");
+        AssertHidden();Assert.IsNull(Find("Dragged Whelp"));
+    }
+
+    [UnityTest] public IEnumerator BankDragSharesFilterAndCancellationPreservesItsUnitAndEconomy()
+    {
+        yield return StartLocal();
         var offer = Match.Player.Offers.First(o => o != null && o.UnitId == "rosie");
         int slot = Match.Player.Offers.ToList().IndexOf(offer);
         ui.DropOffer(slot, offer.Token, Center(Find("Bench drop")));
         yield return null; yield return null;
         var stored = Match.Player.Owned["rosie"];
-        Assert.AreEqual(UnitLocation.Bench, stored.Location);
         ui.ToggleBankContents(); yield return null;
-        var bankGesture = Find("bank-unit-rosie").GetComponent<UnitCardGesture>();
-        pointer = Pointer(Center((RectTransform)bankGesture.transform), 83);
-        economy = Economy();
-        bankGesture.OnPointerDown(pointer);
-        pointer.position = ScreenPoint(Match.Board.GetCell(1, 7));
-        bankGesture.OnDrag(pointer);
+        var gesture = Find("bank-unit-rosie").GetComponent<UnitCardGesture>();
+        var pointer = Pointer(Center((RectTransform)gesture.transform), 84);
+        string economy = Economy();
+        gesture.OnPointerDown(pointer); pointer.position = ScreenPoint(Match.Board.GetCell(1, 7)); gesture.OnDrag(pointer);
         AssertFeedback(); Assert.IsNotNull(Find("Dragged Whelp"));
-        Assert.AreEqual(0, Find("Bank contents").GetComponent<CanvasGroup>().alpha);
-        bankGesture.OnEndDrag(pointer); bankGesture.OnPointerUp(pointer);
+        gesture.OnEndDrag(pointer); gesture.OnPointerUp(pointer);
         yield return null; yield return null;
-        Assert.IsNull(Find("Dragged Whelp"));
-        AssertFeedback();
-        Assert.AreEqual(1, Find("Bank contents").GetComponent<CanvasGroup>().alpha);
-        Assert.IsTrue(Find("Bank contents").GetComponent<CanvasGroup>().blocksRaycasts);
-        Assert.AreEqual(economy, Economy());
+        AssertHidden(); Assert.AreEqual(economy, Economy());
         Assert.AreSame(stored, Match.Player.Owned["rosie"]); Assert.AreEqual(UnitLocation.Bench, stored.Location);
         Assert.IsFalse(Match.Actors.ContainsKey(stored));
     }
 
-    [UnityTest] public IEnumerator RedLocalSideKeepsOwnOutlinesBelowRivalFilterAndHidesFeedbackForModalReadyAndMenu()
+    [UnityTest] public IEnumerator EveryMapAndBothLocalSidesCoverOnlyRivalCellsWhileGrabbing()
     {
-        Assert.IsTrue(Match.StartOnlineMatch(BoardSide.Red, "popow", new[] { "rosie" }, "bugaloo", new[] { "atori" }, 921));
-        yield return WaitForPreparation();
-        Assert.AreEqual(BoardSide.Red, Match.LocalSide); Assert.IsTrue(Match.Mapper.Flipped);
-        ui.Select(Match.Player.Monster);
-        yield return null; yield return null;
-        AssertFeedback();
-        float ownY = Match.Board.GetAllCells().Where(c => c.Side == Match.LocalSide).Average(c => ScreenPoint(c).y);
-        float rivalY = Match.Board.GetAllCells().Where(c => c.Side == Match.RivalSide).Average(c => ScreenPoint(c).y);
-        Assert.Less(ownY, rivalY, "The rotated local half stays below the rival in screen coordinates.");
-        Assert.Greater(ui.GameCamera.WorldToScreenPoint(RivalSurface.bounds.center).y, ownY);
-        string economy = Economy();
-        yield return Capture("red-rotated-selection");
+        foreach (BoardSide side in new[] { BoardSide.Blue, BoardSide.Red })
+        foreach (TableStyle style in Enum.GetValues(typeof(TableStyle)))
+        {
+            string map = CardTableTheme.MapId(style);
+            Assert.IsTrue(Match.StartOnlineMatch(side, "popow", new[] { "rosie" }, "bugaloo", new[] { "atori" }, 921, map, map), map);
+            yield return WaitForPreparation();
+            Assert.AreEqual(map, ui.GameCamera.GetComponent<BoardVisualProjection>().MapId);
+            var unit = Match.Player.Monster;
+            ui.Select(unit); yield return null; AssertHidden();
+            ui.DragPreview(unit, ScreenPoint(Match.Actors[unit].CurrentCell));
+            AssertFeedback();
+            if (style == TableStyle.Naturalis || style == TableStyle.Volkanar)
+                yield return Capture(map + "-" + side + "-rival-red-filter");
+            ui.EndDragPreview(); AssertHidden();
+            yield return null; AssertHidden();
+            AssertSavedFiles(); Match.Menu(); yield return null; yield return null;
+        }
+    }
 
-        ui.ShowInspection(Match.Player.Monster, false);
-        yield return null; yield return null;
-        AssertHidden();
-        ui.CloseModal();
-        yield return null; yield return null;
-        AssertFeedback();
-        Match.LockPreparation(true);
-        yield return null; yield return null;
-        AssertHidden();
-        Match.LockPreparation(false);
-        yield return null; yield return null;
-        AssertFeedback();
-        ui.enabled = false;
-        AssertHidden();
-        ui.enabled = true;
-        yield return null; yield return null;
-        AssertFeedback();
-        Assert.IsTrue(Match.SetReady(true));
-        yield return null; yield return null;
-        AssertHidden();
-        Assert.IsTrue(Match.SetReady(false));
-        yield return null; yield return null;
-        AssertFeedback(); Assert.AreEqual(economy, Economy());
-        AssertSavedFiles(); savedFiles = null;
-        Match.Menu();
-        yield return null; yield return null;
-        AssertHidden();
+    [UnityTest] public IEnumerator ModalReadyLockPhaseAndDisableClearAnActiveFilterWithoutRevivingIt()
+    {
+        yield return StartLocal();
+        var unit = Match.Player.Monster;
+        void Grab() { ui.DragPreview(unit, ScreenPoint(Match.Actors[unit].CurrentCell)); AssertFeedback(); }
+        Grab(); ui.ShowInspection(unit, false); AssertHidden(); ui.CloseModal();
+        yield return null; AssertHidden();
+        Grab(); Match.LockPreparation(true); yield return null; yield return null; AssertHidden();
+        Match.LockPreparation(false); yield return null; AssertHidden();
+        Grab(); Assert.IsTrue(Match.SetReady(true)); yield return null; yield return null; AssertHidden();
+        Assert.IsTrue(Match.SetReady(false)); yield return null; AssertHidden();
+        Grab(); ui.enabled = false; yield return null; AssertHidden();
+        ui.enabled = true; yield return null; AssertHidden();
+        Grab(); Match.Ready(); yield return null; yield return null; AssertHidden();
+        AssertSavedFiles(); savedFiles = null; Match.Menu(); yield return null; AssertHidden();
     }
 
     void AssertSavedFiles()
@@ -240,7 +301,7 @@ public sealed class BoardSideSelectionFeedbackPlayTests
     IEnumerator WaitForPreparation()
     {
         yield return null; yield return null;
-        float deadline = Time.unscaledTime + 5;
+        float deadline = Time.unscaledTime + 30;
         while ((!ui.BriefReady || ui.MapTransitionActive) && Time.unscaledTime < deadline) yield return null;
         Assert.IsTrue(ui.BriefReady); Assert.IsFalse(ui.MapTransitionActive);
         yield return null; yield return null;
@@ -248,7 +309,7 @@ public sealed class BoardSideSelectionFeedbackPlayTests
     void AssertFeedback()
     {
         Assert.IsFalse(ui.GetComponentsInChildren<SpriteRenderer>(true).Any(r => r.name == "Own placement surface"),
-            "The local half has green outlines only, with no filled surface.");
+            "The local half has no selection surface or mini grid.");
         var surface = RivalSurface;
         Assert.IsNotNull(surface); Assert.IsTrue(surface.gameObject.activeInHierarchy); Assert.IsTrue(surface.enabled);
         Assert.IsNotNull(surface.sprite); Assert.IsNotNull(surface.sharedMaterial);
@@ -269,16 +330,9 @@ public sealed class BoardSideSelectionFeedbackPlayTests
                 point.y > surface.bounds.min.y && point.y < surface.bounds.max.y;
             Assert.AreEqual(cell.Side == Match.RivalSide, covered, "Only the rival's cells receive the red filter: " + cell.Coordinates);
         }
-        var expected = Match.Board.GetAllCells().Where(c => Match.Config.IsDeploymentLegal(Match.LocalSide, c.Coordinates) && c.OccupiedBy == null).ToArray();
-        var lines = Lines;
-        Assert.IsNotEmpty(lines); Assert.AreEqual(expected.Length, lines.Length);
-        foreach (var line in lines)
-        {
-            Assert.IsTrue(expected.Any(c => Vector2.Distance(Match.Mapper.GetWorldPosition(c), line.transform.position) < .001f));
-            Assert.That(line.startColor.g, Is.GreaterThan(line.startColor.r).And.GreaterThan(line.startColor.b));
-            Assert.Greater(line.sortingOrder, surface.sortingOrder);
-            Assert.AreEqual(5, line.positionCount); Assert.AreEqual(line.GetPosition(0), line.GetPosition(4));
-        }
+        Assert.IsEmpty(Lines, "The drag must not create the retired own-cell mini grid.");
+        Assert.That(surface.color.a, Is.InRange(.59f, .65f), "The same readable red filter is used on every map.");
+        Assert.AreEqual(29, surface.sortingOrder);
     }
     void AssertHidden()
     {

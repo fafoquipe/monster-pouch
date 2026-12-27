@@ -115,6 +115,15 @@ namespace MonsterPouch.Gameplay.Board
             return ComparePositionalPriority(first.CurrentCell, first.Side, second.CurrentCell, second.Side);
         }
 
+        // Integer distance to (2.5, 4.5), independent of side and cell value matrix.
+        public static int CenterDistanceSquaredTimesFour(BoardCell cell)
+        {
+            if (cell == null) return int.MaxValue;
+            int dx = 2 * cell.X - (BoardManager.Width - 1);
+            int dy = 2 * cell.Y - (BoardManager.Height - 1);
+            return dx * dx + dy * dy;
+        }
+
         public static BoardPriorityResult CompareReservationPriority(
             BoardCell destinationCell,
             BoardCell firstCurrentCell,
@@ -125,6 +134,10 @@ namespace MonsterPouch.Gameplay.Board
             if (destinationCell == null || firstCurrentCell == null || secondCurrentCell == null)
                 return BoardPriorityResult.Unresolved;
 
+            int firstDistance = CenterDistanceSquaredTimesFour(firstCurrentCell);
+            int secondDistance = CenterDistanceSquaredTimesFour(secondCurrentCell);
+            if (firstDistance != secondDistance)
+                return firstDistance < secondDistance ? BoardPriorityResult.First : BoardPriorityResult.Second;
             BoardPriorityResult result = CompareCellValue(firstCurrentCell, secondCurrentCell);
             if (result != BoardPriorityResult.Unresolved)
                 return result;

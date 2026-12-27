@@ -113,7 +113,7 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             var definition = DocumentedRoster.CreateFlo();
             definition.BaseAbility.Parameters = new[] { new AbilityParameter { Key = "castDuration", Value = .3f } };
             var flo = Unit(definition, 2, 7, BoardSide.Blue, 1); var enemy = Target(5, 0);
-            Begin(flo, enemy); var events = new List<string>();
+            Begin(flo, enemy);flo.AddEnergy(flo.BaseStats.EnergyMax); var events = new List<string>();
             simulation.FlowerCastStarted += (actor, cell, duration) => {
                 Assert.AreSame(flo, actor); Assert.AreEqual(new Vector2Int(2, 6), cell.Coordinates);
                 Assert.AreEqual(.3f, duration, .001f); events.Add("extract");
@@ -130,7 +130,7 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
         {
             var flo = Unit(DocumentedRoster.CreateFlo(), 2, 7, BoardSide.Blue, 1);
             var ally = Target(5, 8, BoardSide.Blue); var enemy = Target(5, 0);
-            Begin(flo, ally, enemy); simulation.Step(.1f);
+            Begin(flo, ally, enemy);flo.AddEnergy(flo.BaseStats.EnergyMax); simulation.Step(.1f);
             Assert.IsTrue(board.TryRepositionUnit(ally, board.GetCell(2, 6)));
             simulation.Step(.5f);
             Assert.AreEqual(1, simulation.CombatOnlyUnits.Count);
@@ -144,7 +144,7 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
         {
             var flo = Unit(DocumentedRoster.CreateFlo(), 2, 7, BoardSide.Blue, 1);
             var ally = Target(4, 8, BoardSide.Blue); var enemy = Target(5, 0);
-            Begin(flo, ally, enemy); simulation.Step(.1f);
+            Begin(flo, ally, enemy);flo.AddEnergy(flo.BaseStats.EnergyMax); simulation.Step(.1f);
             if (death) flo.ApplyDamage(10000); else flo.ResetForCombat();
             simulation.Step(1); Assert.AreEqual(0, simulation.CombatOnlyUnits.Count);
         }

@@ -21,7 +21,7 @@ namespace MonsterPouch.Gameplay.Match
             return false;
         }
 
-        /// <summary>Read-only explanation for the existing eligibility result. Never purchases or changes the one-Trick rule.</summary>
+        /// <summary>Read-only explanation of the current purchase conditions.</summary>
         public string PurchaseAbilityUnavailableReason(OwnedUnit unit,int index)
         {
             if(CanPurchaseAbility(unit,index,out _))return string.Empty;
@@ -32,14 +32,13 @@ namespace MonsterPouch.Gameplay.Match
             if(IsTraining&&!TrainingEconomyAllowed)return "Las compras no están disponibles en este entrenamiento.";
             if(OnlineReady||PreparationLocked)return "La preparación está bloqueada.";
             if(!CanPrepare())return "Esta acción solo está disponible durante la preparación.";
-            if(unit.Tricks[index]||unit.Definition.Tricks[index]==null||!unit.AbilityAccess.Allows(unit.Definition,index))
-                return "Mejora ya adquirida o no disponible.";
             if(unit.Definition.IsMonster)
             {
-                if(unit.TrickCount>0||unit.HasMonsterUpgrade)return "Tu héroe ya eligió su única mejora para esta partida.";
-                if(Player.Coins<System.Math.Max(0,unit.Definition.Tricks[index].Cost))return "No tienes suficientes Moonkens.";
-                return "Mejora ya adquirida o no disponible.";
+                Player.CanUpgradeMonster(index,out string reason);
+                return reason;
             }
+            if(unit.Tricks[index]||unit.Definition.Tricks[index]==null||!unit.AbilityAccess.Allows(unit.Definition,index))
+                return "Mejora ya adquirida o no disponible.";
             foreach(var offer in Player.Offers)
                 if(offer!=null&&offer.UnitId==unit.Definition.Id)
                 {

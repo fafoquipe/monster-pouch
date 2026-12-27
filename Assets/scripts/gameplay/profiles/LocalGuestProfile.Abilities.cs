@@ -35,7 +35,7 @@ namespace MonsterPouch.Gameplay.Profiles
             foreach(var receipt in AbilityUnlocks)
             {
                 if(receipt==null||string.IsNullOrWhiteSpace(receipt.ReceiptId)||receipt.ReceiptId.Length>160||
-                    receipt.ReceiptId==StarterRoster.LegacyReceiptId||receipt.ReceiptId==StarterRoster.CurrentReceiptId||
+                    receipt.ReceiptId==StarterRoster.LegacyReceiptId||receipt.ReceiptId==StarterRoster.CurrentReceiptId||receipt.ReceiptId==StarterRoster.QuickReceiptId||
                     !receipts.Add(receipt.ReceiptId)||!OwnsCharacter(receipt.CharacterId)||
                     string.IsNullOrWhiteSpace(receipt.AbilityId)||!Enum.IsDefined(typeof(GuestUnlockSource),receipt.Source)||
                     !DateTime.TryParse(receipt.TimestampUtc,CultureInfo.InvariantCulture,DateTimeStyles.RoundtripKind,out _))

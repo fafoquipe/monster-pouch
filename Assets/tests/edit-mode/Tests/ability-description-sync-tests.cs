@@ -7,7 +7,7 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
     {
         [TestCase("stein",2,true)] [TestCase("stein",2,false)]
         [TestCase("hymay",0,true)] [TestCase("kayon",-1,false)]
-        [TestCase("tauris",2,false)] [TestCase("pokrak",-1,true)]
+        [TestCase("tauris",2,false)] [TestCase("pokrak",-1,true)] [TestCase("pokrak",-1,false)]
         [TestCase("suki",-1,false)] [TestCase("rosie",-1,true)]
         public void DescriptionsFollowTheCurrentDisplayNameWithoutRenamingTheIdentity(string id,int upgrade,bool spanish)
         {
@@ -17,9 +17,10 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             var unit=source.CreateRuntimeDefinition();
             var ability=upgrade<0?unit.BaseAbility:unit.Tricks[upgrade];
             string stored=ability.Description;
-            Assert.That(MonsterPouch.Local.GameText.AbilityDescription(ability,unit,spanish),Does.Contain(source.General.DisplayName));
+            string initial=MonsterPouch.Local.GameText.AbilityDescription(ability,unit,spanish);
+            bool namesCharacter=initial.Contains(unit.DisplayName);
             unit.DisplayName="Nombre QA 123";
-            Assert.That(MonsterPouch.Local.GameText.AbilityDescription(ability,unit,spanish),Does.Contain(unit.DisplayName));
+            if(namesCharacter)Assert.That(MonsterPouch.Local.GameText.AbilityDescription(ability,unit,spanish),Does.Contain(unit.DisplayName));
             Assert.AreEqual(id,unit.Id);Assert.AreEqual(id,source.Id);
             Assert.AreEqual(stored,ability.Description);
         }
@@ -47,13 +48,14 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
         }
 
         [Test]
-        public void AnuikDescriptionUsesCurrentRevivalStats()
+        public void AnikuTotemDescriptionUsesEditedPassiveParameters()
         {
             var unit=DocumentedRoster.CreateAnuik();
-            unit.ReviveHealthFraction=.375f;unit.RevivesPerCombat=2;
-            Assert.That(AbilityBalance.Description(unit.BaseAbility,unit),Is.EqualTo("Revive 2 veces con el 37.5% de vida."));
-            unit.RevivesPerCombat=0;
-            Assert.That(AbilityBalance.Description(unit.BaseAbility,unit),Is.EqualTo("No revive."));
+            unit.PassiveAbility.Parameters=new[]{new AbilityParameter{Key="healthPercent",Value=37.5f}};
+            Assert.That(AbilityBalance.Description(unit.PassiveAbility,unit),Does.Contain("37.5%"));
+            unit.PassiveAbility.Parameters[0].Value=60;
+            Assert.That(AbilityBalance.Description(unit.PassiveAbility,unit),Does.Contain("60%"));
+            Assert.AreEqual("anuik-clone",unit.BaseAbility.EffectId);
         }
 
         [Test]
@@ -68,7 +70,8 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             Assert.That(text,Does.Contain("7.5 s").And.Contain("4 objetivos").And.Contain("+80%"));
             var blotan=DocumentedRoster.CreateBlotan();
             blotan.Tricks[1].HealthBonus=33;
-            Assert.That(AbilityBalance.Description(blotan.Tricks[1],blotan),Does.Contain("0.5 s").And.Contain("teletransporta").And.Not.Contain("33"));
+            blotan.Tricks[1].Parameters=new[]{new AbilityParameter{Key="duration",Value=.5f}};
+            Assert.That(MonsterPouch.Local.GameText.AbilityDescription(blotan.Tricks[1],blotan,true),Does.Contain("0.5 s").And.Contain("teletransporta").And.Not.Contain("33"));
         }
 
         [Test]
@@ -88,7 +91,9 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             foreach(var unit in new[]{DocumentedRoster.CreateTrimol(),DocumentedRoster.CreateAtong()})
             {
                 string description=AbilityBalance.Description(unit.BaseAbility,unit);
-                Assert.That(description,Does.Contain("×").And.Contain("daño de ataque"));
+                Assert.That(description,Does.Not.Contain("{"));
+                if(unit.Id=="trimol")Assert.That(description,Does.Contain("10"));
+                if(unit.Id=="atong")Assert.That(description,Does.Contain("150"));
                 unit.Damage=137;
                 Assert.AreEqual(description,AbilityBalance.Description(unit.BaseAbility,unit));
             }
@@ -99,25 +104,27 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
         {
             var unit=DocumentedRoster.CreateTokoro();
             unit.BaseAbility.Parameters=new[]{new AbilityParameter{Key="damageOverride",Value=damage}};
-            string text=AbilityBalance.Description(unit.BaseAbility,unit);
-            Assert.That(text,Does.Contain(damage+" de daño fijo").And.Not.Contain("×2"));
+            string text=MonsterPouch.Local.GameText.AbilityDescription(unit.BaseAbility,unit,true);
+            if(damage>0)Assert.That(text,Does.Contain("Daño: "+damage));
+            else Assert.That(text,Does.Not.Contain("Daño:"));
+            Assert.That(text,Does.Not.Contain("×2"));
         }
 
         [Test]
-        public void UpgradeDeltaTracksTheEditedBaseAndBothCanBeEditedWithoutChangingStoredText()
+        public void UpgradeEditorDeltaTracksTheBaseWhileDescriptionKeepsTheStoredHealingTotal()
         {
             var unit=DocumentedRoster.CreateFlo();var upgrade=unit.Tricks[0];
             string original=upgrade.Description;
             unit.BaseAbility.Parameters=new[]{new AbilityParameter{Key="heal",Value=25}};
             upgrade.Parameters=new[]{new AbilityParameter{Key="heal",Value=40}};
-            Assert.That(AbilityBalance.Description(upgrade,unit),Does.Contain("+15"));
+            Assert.That(AbilityBalance.Description(upgrade,unit),Does.Contain("40"));
             float display=AbilityBalance.ParameterEditorValue(upgrade.EffectId,"heal",40,unit);
             Assert.AreEqual(15,display);
             upgrade.Parameters[0].Value=AbilityBalance.ParameterStoredValue(upgrade.EffectId,"heal",7,unit);
             Assert.AreEqual(32,upgrade.Parameters[0].Value);
-            Assert.That(AbilityBalance.Description(upgrade,unit),Does.Contain("+7"));
+            Assert.That(AbilityBalance.Description(upgrade,unit),Does.Contain("32"));
             unit.BaseAbility.Parameters[0].Value=35;
-            Assert.That(AbilityBalance.Description(upgrade,unit),Does.Contain("-3"));
+            Assert.That(AbilityBalance.Description(upgrade,unit),Does.Contain("32"));
             Assert.AreEqual(original,upgrade.Description);
         }
 
@@ -141,8 +148,9 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
         public void AdditionalStunDoesNotRepeatTheObsoleteTotal()
         {
             var unit=DocumentedRoster.CreateStein();
-            unit.Tricks[0].Parameters=new[]{new AbilityParameter{Key="extraDuration",Value=2.75f},new AbilityParameter{Key="duration",Value=999}};
-            string text=AbilityBalance.Description(unit.Tricks[0],unit);
+            var stun=System.Linq.Enumerable.Single(unit.Tricks,t=>t.EffectId=="stenko-longer-stun");
+            stun.Parameters=new[]{new AbilityParameter{Key="extraDuration",Value=2.75f},new AbilityParameter{Key="duration",Value=999}};
+            string text=MonsterPouch.Local.GameText.AbilityDescription(stun,unit,true);
             Assert.That(text,Does.Contain("+2.75 s").And.Not.Contain("999"));
         }
 
@@ -162,7 +170,7 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
                     Assert.IsNotNull(inspector);
                     var upgrade=unit.FindPropertyRelative("Tricks").GetArrayElementAtIndex(0);
                     string preview=(string)inspector.GetMethod("DescriptionPreview").Invoke(null,new object[]{upgrade,unit});
-                    Assert.That(preview,Does.Contain("+10"));
+                    Assert.That(preview,Does.Contain("30"));
                     Assert.AreEqual(20,flo.BaseAbility.Parameters[0].Value);
                 }
             }

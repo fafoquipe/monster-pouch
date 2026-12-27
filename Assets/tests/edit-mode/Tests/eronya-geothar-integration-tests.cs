@@ -65,11 +65,23 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
         void Status(BattleUnit source,BattleUnit target,string kind,int ticks)=>Call("EronyaApplyStatus",Clock(source),Clock(target),
             Kind("EronyaStatusKind",kind),"fixture-"+kind,1f,ticks);
         public static IEnumerable<TestCaseData> AllStars()
-        {foreach(var d in EronyaRoster.CreateAll())for(int stars=0;stars<=3;stars++)yield return new TestCaseData(d.Id,stars).SetName("Eronya_cast_"+d.Id+"_"+stars);}
+        {foreach(var d in EronyaRoster.CreateAll().Where(d=>d.BaseAbility!=null))for(int stars=0;stars<=3;stars++)yield return new TestCaseData(d.Id,stars).SetName("Eronya_cast_"+d.Id+"_"+stars);}
         [TestCaseSource(nameof(AllStars))]
         public void EveryActiveRunsThroughRealSchedulerAtEveryStar(string id,int stars)
         {
-            var definition=Definition(id);definition.AttackInterval=1000;
+            var definition=Definition(id);
+            // Alvora's current main ability is triggered by the third basic, not energy.
+            if(id=="alboguera")
+            {
+                var note=Unit(definition,BoardSide.Blue,2,6,stars);var victim=Dummy(BoardSide.Red,2,5);
+                Begin(note,victim);int releases=0;int basics=0;
+                simulation.Attacked+=(u,t,p)=>{if(u==note)basics++;};
+                simulation.AbilityUsed+=(u,e)=>{if(u==note&&e==definition.BaseAbility.EffectId)releases++;};
+                for(int i=0;i<200&&releases==0;i++)simulation.Step(.1f);
+                Assert.AreEqual(0,note.BaseStats.EnergyMax);Assert.AreEqual(3,basics);Assert.AreEqual(1,releases);
+                return;
+            }
+            definition.AttackInterval=1000;
             var actor=Unit(definition,BoardSide.Blue,2,6,stars);var enemy=Dummy(BoardSide.Red,2,5);var ally=Dummy(BoardSide.Blue,3,6);
             Begin(actor,enemy,ally);
             // A real opening tunnel may now outlast the global opening window.
@@ -82,9 +94,18 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             Assert.That(board.TryRepositionUnit(ally,board.GetCell(origin.X+1,origin.Y)),Is.True);
             ally.ApplyDamage(100);
             var emitted=new List<string>();simulation.AbilityUsed+=(u,e)=>{if(u==actor)emitted.Add(e);};
-            actor.AddEnergy(actor.BaseStats.EnergyMax);simulation.Step(.4f);
-            Assert.That(emitted,Does.Not.Contain(definition.BaseAbility.EffectId),"No release before four preparation ticks finish.");
-            simulation.Step(.1f);Assert.That(emitted,Does.Contain(definition.BaseAbility.EffectId));
+            // Nidra publishes the actual petal flight rather than a generic ability notification.
+            simulation.HealingRoseLaunched+=flight=>{if(flight.Source==actor&&id=="antidota")emitted.Add(definition.BaseAbility.EffectId);};
+            actor.AddEnergy(actor.BaseStats.EnergyMax);
+            int preparation=AbilityTiming.Ticks(AbilityTiming.Cast(actor.BaseStats,definition.BaseAbility.EffectId));
+            simulation.Step(.1f); // The first scheduler action begins the cast.
+            if(preparation>0)
+            {
+                for(int i=1;i<preparation;i++)simulation.Step(.1f);
+                Assert.That(emitted,Does.Not.Contain(definition.BaseAbility.EffectId),"No release before the configured preparation ends.");
+                simulation.Step(.1f);
+            }
+            Assert.That(emitted,Does.Contain(definition.BaseAbility.EffectId));
         }
         public static IEnumerable<TestCaseData> MixedLegacyCases()
         {foreach(var d in EronyaRoster.CreateAll())yield return new TestCaseData(d.Id).SetName("Eronya_mixed_Martio_"+d.Id);}
@@ -95,8 +116,8 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             var legacy=Unit(MartioDefinition.Create(),BoardSide.Red,2,5,3);
             Begin(actor,legacy);
             Assert.IsTrue(simulation.UsesEronyaCombat);
-            for(int i=0;i<310&&!simulation.Finished;i++)simulation.Step(.1f);
-            Assert.IsTrue(simulation.Finished,"A mixed round must settle within its 30-second limit.");
+            for(int i=0;i<610&&!simulation.Finished;i++)simulation.Step(.1f);
+            Assert.IsTrue(simulation.Finished,"A mixed round must settle within its 60-second limit.");
             Assert.IsTrue(simulation.Winner.HasValue);
             Assert.GreaterOrEqual(actor.PreciseHealth,0m);Assert.GreaterOrEqual(legacy.PreciseHealth,0m);
             Assert.IsTrue(actor.IsRoundFrozen&&legacy.IsRoundFrozen);
@@ -153,29 +174,34 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             Damage(actor,enemy,20);Call("EronyaFlushPackets");
             Assert.AreEqual(externalReduction==0?20:5,expected);Assert.AreEqual(expected,before-enemy.PreciseHealth);
         }
-        [Test] public void TitanicaGeneralBlocksDeduplicatePacketsAndExcludePeriodicReflection()
+        [Test] public void TinaPeriodicGuardUsesTimeInsteadOfRetiredFourthAndFifthAttackBlocks()
         {
-            var definition=Definition("titanica");definition.BaseArmor=0;definition.MaxHealth=10000;
-            definition.EnergyPerSecond=0;definition.AttackInterval=1000;
-            var defender=Unit(definition,BoardSide.Blue,2,6,2);var source=Dummy(BoardSide.Red,2,5);
-            Begin(defender,source);
-            for(int attack=1;attack<=20;attack++)
+            var definition=Definition("titanica");definition.MaxHealth=10000;
+            definition.EnergyPerSecond=0;definition.EnergyOnDamage=0;definition.AttackInterval=1000;
+            var defender=Unit(definition,BoardSide.Blue,2,6,2);defender.IsPassiveTrainingTarget=true;
+            var source=Dummy(BoardSide.Red,2,5);Begin(defender,source);
+            // This integration fixture loads the installed balance, which may be edited.
+            // Its current 3 s / 1 s guard must not be tested as the factory's 4 s / 0.5 s.
+            int intervalTicks=AbilityTiming.Ticks(AbilityBalance.Value(definition.PassiveAbility,"interval"));
+            int durationTicks=AbilityTiming.Ticks(AbilityBalance.Value(definition.PassiveAbility,"duration"));
+            Assert.Greater(durationTicks,0);Assert.Greater(intervalTicks,durationTicks,"A gap is required to test expiry between periodic guards.");
+            int guards=0;simulation.AbilityUsed+=(unit,effect)=>{if(unit==defender&&effect=="tina-periodic-guard")guards++;};
+            void PacketPair(int attack,decimal expected)
             {
                 decimal before=defender.PreciseHealth;
                 Call("EronyaWithAttack",Clock(source),1000L+attack,(Action)(()=>{
                     for(int packet=0;packet<2;packet++)Call("EronyaDealDamage",Clock(source),Clock(defender),10f,
-                        "fixture-general-block",Kind("EronyaDamageOrigin",attack%2==0?"Basic":"Ability"));
+                        "fixture-general-guard",Kind("EronyaDamageOrigin","Basic"));
                 }));
-                Call("EronyaFlushPackets");
-                Assert.AreEqual(attack%4==0||attack%5==0?0m:20m,before-defender.PreciseHealth,"Attack "+attack);
-                foreach(var origin in new[]{"Periodic","Reflection"})
-                {
-                    before=defender.PreciseHealth;
-                    var hit=Call("EronyaDealDamage",Clock(source),Clock(defender),1f,"fixture-origin",Kind("EronyaDamageOrigin",origin));
-                    Call("EronyaFlushPackets");Assert.AreEqual(1m,before-defender.PreciseHealth);
-                    if(origin=="Reflection")Assert.IsFalse((bool)hit.GetType().GetField("CanReflect").GetValue(hit));
-                }
+                Call("EronyaFlushPackets");Assert.AreEqual(expected,before-defender.PreciseHealth,"Attack "+attack);
             }
+            for(int attack=1;attack<=5;attack++)PacketPair(attack,20m);
+            simulation.Step((intervalTicks-1)*CombatSimulation.TickDuration);Assert.AreEqual(0,guards);PacketPair(6,20m);
+            simulation.Step(CombatSimulation.TickDuration);Assert.AreEqual(1,guards);PacketPair(7,0m);PacketPair(8,0m);
+            simulation.Step((durationTicks-1)*CombatSimulation.TickDuration);PacketPair(9,0m);
+            simulation.Step(CombatSimulation.TickDuration);PacketPair(10,20m);
+            simulation.Step((intervalTicks-durationTicks-1)*CombatSimulation.TickDuration);Assert.AreEqual(1,guards);PacketPair(11,20m);
+            simulation.Step(CombatSimulation.TickDuration);Assert.AreEqual(2,guards);PacketPair(12,0m);
         }
         [TestCase("alveyr")] [TestCase("bugaloo")]
         public void ReceivedDamageEnergyUsesExistingBugrumHealthAndShieldRules(string id)
@@ -224,8 +250,8 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
                 var view=simulation.CaptureBattleStats(actor);
                 Assert.AreEqual(200,view.BaseHealth);Assert.AreEqual(191m,view.CurrentHealth);
                 Assert.AreEqual(7,view.BaseDamage);Assert.AreEqual(10m,view.CurrentDamage);
-                // Shared legacy multiplier: base0.5 * (1 + own0.2 + received0.3) * (1 - slow0.2).
-                Assert.AreEqual(.5f,view.BaseAttacksPerSecond);Assert.That(view.CurrentAttacksPerSecond,Is.EqualTo(.6m).Within(.00001m));
+                // Shared attack cadence: base0.5 * (1 + own0.2 + received0.3) / (1 + slow0.2).
+                Assert.AreEqual(.5f,view.BaseAttacksPerSecond);Assert.That(view.CurrentAttacksPerSecond,Is.EqualTo(.625m).Within(.00001m));
             }
             Assert.AreEqual(elapsed,simulation.Elapsed);Assert.AreEqual(energy,actor.Energy);
             actor.ResetForCombat();var reset=simulation.CaptureBattleStats(actor);
@@ -237,7 +263,7 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             var old=MartioDefinition.Create();old.Damage=0;old.AttackInterval=1000;old.MoveInterval=1000;
             var actor=Unit(definition,BoardSide.Blue,2,6);var legacy=Unit(old,BoardSide.Red,2,5);
             Begin(actor,legacy);
-            for(int i=0;i<305&&!simulation.Finished;i++)simulation.Step(.1f);
+            for(int i=0;i<605&&!simulation.Finished;i++)simulation.Step(.1f);
             Assert.IsTrue(simulation.EronyaRoundCompared);Assert.IsTrue(simulation.EronyaRoundTimedOut);
             Assert.AreEqual(actor.PreciseHealth,simulation.EronyaBlueScore.Health);
             Assert.AreEqual(legacy.PreciseHealth,simulation.EronyaRedScore.Health);

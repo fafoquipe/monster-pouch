@@ -4,6 +4,19 @@ using NUnit.Framework;
 
 public sealed class LobbyCosmeticIdentityTests
 {
+    [TestCase("classic", .16f, .22f, .27f)]
+    [TestCase("lounge", .14f, .24f, .24f)]
+    [TestCase("royal", .27f, .18f, .17f)]
+    [TestCase("casino-night", .098f, .133f, .22f)]
+    [TestCase("naturalis", .03f, .15f, .43f)]
+    [TestCase("aireola", .03f, .15f, .43f)]
+    [TestCase("unknown", .03f, .15f, .43f)]
+    public void GalleryKeepsOriginalBackgrounds(string id, float r, float g, float b)
+    {
+        Assert.AreEqual(new UnityEngine.Color(r, g, b, 1f),
+            MonsterPouch.Local.LobbySkinPreviewCatalog.Background(id));
+    }
+
     [Test] public void ExistingSavedValuesRemainExactAndAireolaIsIndependent()
     {
         foreach (string id in new[] { "classic", "lounge", "royal", "naturalis", "aquarion", "geothar", "volkanar", "casino-night" })

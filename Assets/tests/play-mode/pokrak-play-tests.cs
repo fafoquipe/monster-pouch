@@ -110,7 +110,7 @@ public sealed class PokrakPlayTests
         match.Pause(true);yield return null;var before=roots.Select(r=>r.anchoredPosition).ToArray();float clockBefore=match.Simulation.Elapsed;
         yield return new WaitForSecondsRealtime(.2f);
         Assert.AreEqual(clockBefore,match.Simulation.Elapsed);CollectionAssert.AreEqual(before,roots.Select(r=>r.anchoredPosition));
-        float duration=pokraks[0].BaseStats.AbilityValue("pokrak-long-bubbles","duration",3);
+        float duration=pokraks[0].BaseStats.AbilityValue("pokrak-bubbles","duration",3);
         match.Pause(false);match.Simulation.Step(duration-CombatSimulation.TickDuration);yield return null;
         Assert.AreEqual(6,ui.CanvasRoot.GetComponentsInChildren<RectTransform>().Count(r=>r.name=="fx-pokrak-guard"));
         match.Simulation.Step(CombatSimulation.TickDuration);yield return null;yield return null;

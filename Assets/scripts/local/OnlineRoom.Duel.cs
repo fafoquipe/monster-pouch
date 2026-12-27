@@ -43,12 +43,19 @@ namespace MonsterPouch.Local
             return "phase=" + phase + " code=" + code + reason;
         }
 
-        string ConnectionBalance() => MatchController.Hash(Protocol + JsonUtility.ToJson(match.Config) +
-            MonsterPouch.Gameplay.Status.StatusRules.Signature()+EronyaMechanics.Version+EronyaAbilityParameters.Signature+MartioFanPattern.RulesSignature);
+        string ConnectionBalance() => MatchController.Hash(Protocol + OnlinePreparationCommit.Version + OnlineMatchAdmission.Contract + CasualContract + Mode + JsonUtility.ToJson(match.Config) +
+            MonsterPouch.Gameplay.Status.StatusRules.Signature()+EronyaMechanics.Version+EronyaAbilityParameters.Signature+MartioFanPattern.RulesSignature + Updates.ContentUpdateClient.CompatibilitySuffix);
 
         public async Task SearchDuel(string selectedMonster, string[] selectedWhelps)
         {
             if (destroyed || DuelPending || Active || Busy || match.IsOnline) return;
+            int serviceGeneration=generation;
+            if(!await ServiceEntryGuard.VerifyAsync())return;
+            if(serviceGeneration!=generation)return;
+            if (destroyed || DuelPending || Active || Busy || match.IsOnline) return;
+            if (!Updates.ContentUpdateClient.OnlineAvailable)
+            { Updates.ContentUpdateOverlay.Show(); SetErrorStatus(Updates.ContentUpdateClient.Message, false); return; }
+            Mode=OnlineRoomMode.CasualBeta;
             AutomaticDuel = true; DuelPending = true; DuelState = AutomaticDuelState.Searching;
             duelCancellation = new CancellationTokenSource();
             var token = duelCancellation.Token;
@@ -63,12 +70,17 @@ namespace MonsterPouch.Local
                 if (LocalTrophyProvider == null || duelWhelps == null ||
                     LocalTeamValidator != null && !LocalTeamValidator(duelMonster, duelWhelps))
                     throw new InvalidOperationException("Local duel profile unavailable.");
+                ValidatedOnlineAbilityAccess(); // Reject an unrestricted local claim before reserving services.
                 long trophies = LocalTrophyProvider(); // Real loaded v10 profile; no preference or placeholder score.
                 if (trophies < 0 || string.IsNullOrWhiteSpace(Application.cloudProjectId)) throw new InvalidOperationException();
                 TraceDuelPhase("services.initialize");
                 await UnityServices.InitializeAsync();
                 token.ThrowIfCancellationRequested();
                 TraceDuelPhase("authentication.sign-in");
+                if (Accounts.EronyaGoogleSelection.AccountDirectory != null)
+                    await Accounts.EronyaGoogleUgsIdentity.EnsureRecoveredIdentityAsync(new Accounts.EronyaGooglePlayGames(true),
+                        Accounts.EronyaGoogleSelection.ExpectedUgsPlayerId, Accounts.EronyaGoogleSelection.AuthenticationProfile);
+                token.ThrowIfCancellationRequested();
                 if (!AuthenticationService.Instance.IsSignedIn) await AuthenticationService.Instance.SignInAnonymouslyAsync();
                 token.ThrowIfCancellationRequested();
                 if (duelDirectory == null) duelDirectory = new UnityDuelDirectory();
@@ -112,6 +124,7 @@ namespace MonsterPouch.Local
 
         public void CancelAutomaticDuel()
         {
+            if(CanonicalDuelSelected){if(DuelState!=AutomaticDuelState.Matched)CancelCanonicalDuel();return;}
             if (duelCancellation != null && !duelCancellation.IsCancellationRequested)
             {
                 DuelState = AutomaticDuelState.Cancelling;
@@ -150,11 +163,12 @@ namespace MonsterPouch.Local
             while (!match.IsOnline)
             {
                 CheckDuelConnection(token);
-                if (DateTime.UtcNow >= until) throw new DuelUnavailableException();
+                if (DateTime.UtcNow >= until && !AdmissionAwaitingServer) throw new DuelUnavailableException();
                 if (IsHost && HasOpponent && !Busy)
                 {
-                    StartRoom();
-                    if (!match.IsOnline) throw new InvalidOperationException("Could not start automatic duel.");
+                    await StartRoomAsync(token);
+                    CheckDuelConnection(token);
+                    if (!match.IsOnline && !AdmissionPending) throw new InvalidOperationException("Could not start automatic duel.");
                 }
                 if (!match.IsOnline) await Task.Delay(100, token);
             }

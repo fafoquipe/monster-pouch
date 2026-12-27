@@ -13,15 +13,19 @@ MonoBehaviour:
   m_Name: Ability
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: bugui-rhythm
+    EffectId: pinny-landed-escalation
     Trigger: 0
     EveryAttacks: 0
     Id: bugui-rhythm
-    Name: Ritmo Creciente
-    Description: "Cada ataque da +5% de velocidad. M\xE1ximo 10 cargas."
+    Name: "Escalador de Pinny"
+    NameEs: "Escalador de Pinny"
+    AutoNameEs: "Escalador de Pinny"
+    NameEn: "Pinny’s Escalation"
+    AutoNameEn: "Pinny’s Escalation"
+    Description: "Cada básico acertado da +{speedPercent} % de velocidad de ataque. Máximo: {stacks} acumulaciones."
     Parameters:
     - Key: speedPercent
-      Value: 5
+      Value: 15
     - Key: stacks
       Value: 10
     Cost: 0

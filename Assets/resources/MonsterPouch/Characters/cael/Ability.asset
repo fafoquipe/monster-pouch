@@ -17,18 +17,46 @@ MonoBehaviour:
     Trigger: 1
     EveryAttacks: 0
     Id: cael-torbellino-de-hojas
-    Name: Torbellino de hojas
-    Description: "Da\xF1o f\xEDsico: {damage} al objetivo a {range} casillas; {secondaryDamage}
-      a los dem\xE1s en radio {radius}. Man\xE1: {manaCost}."
+    Name: "Tajo de Ra\xEDces"
+    NameEs: "Tajo de Ra\xEDces"
+    NameEn: Rootbound Slash
+    AutoNameEs: "Tajo de Ra\xEDces"
+    AutoNameEn: Rootbound Slash
+    Description: "Lanza un espadazo de {damage} de da\xF1o. Empuja {pushCells} casillas
+      y enra\xEDza al objetivo.\nRa\xEDces: {rootDuration} s.\nPropaga las ra\xEDces
+      a {propagationTargets} rivales, uno cada {propagationInterval} s, en {propagationWidth}\xD7{propagationWidth}."
     Parameters:
+    - Key: rechargePerTarget
+      Value: 3
     - Key: damage
-      Value: 12
-    - Key: secondaryDamage
-      Value: 8
+      Value: 9
     - Key: range
       Value: 3
-    - Key: radius
+    - Key: rootDuration
+      Value: 3
+    - Key: pushCells
       Value: 1
+    - Key: propagationTargets
+      Value: 2
+    - Key: propagationInterval
+      Value: 0.5
+    - Key: propagationWidth
+      Value: 3
+    - Key: pushTravelSeconds
+      Value: 0.5
+    Area:
+      Shape: 1
+      SquareSize: 3
+      DiamondRadius: 0
+      IncludeCenter: 0
+      UpWidth: 1
+      UpDepth: 0
+      RightWidth: 1
+      RightDepth: 0
+      DownWidth: 1
+      DownDepth: 0
+      LeftWidth: 1
+      LeftDepth: 0
     Cost: 0
     HealthBonus: 0
     DamageBonus: 0

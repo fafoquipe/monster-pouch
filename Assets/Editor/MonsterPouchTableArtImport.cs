@@ -3,7 +3,17 @@ using UnityEngine;
 
 public sealed class MonsterPouchTableArtImport:AssetPostprocessor
 {
+    // Keep the existing type/version identity. Only enrolled textures acquire
+    // the Android policy; the default version remains zero.
+    public override int GetPostprocessOrder() => 10000;
+
     void OnPreprocessTexture()
+    {
+        try { ConfigureAuthoredTableArt(); }
+        finally { MonsterPouchAndroidTexturePolicy.ApplyToEnrolled(assetImporter as TextureImporter, assetPath); }
+    }
+
+    void ConfigureAuthoredTableArt()
     {
         if(!assetPath.StartsWith("Assets/resources/MonsterPouch/UI/TableSkins/")&&
            !assetPath.StartsWith("Assets/resources/MonsterPouch/UI/LobbyRigs/"))return;

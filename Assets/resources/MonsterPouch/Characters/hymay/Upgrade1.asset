@@ -13,16 +13,18 @@ MonoBehaviour:
   m_Name: Upgrade1
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: hymay-focus
+    EffectId: hymal-cross-focus
     Trigger: 0
     EveryAttacks: 0
     Id: hymay-focus
-    Name: Objetivo Marcado
-    Description: "Los aliados concentran sus ataques en el enemigo atra\xEDdo."
+    Name: Presa señalada
+    NameEs: Presa señalada
+    AutoNameEs: Presa señalada
+    NameEn: Marked Prey
+    AutoNameEn: Marked Prey
+    Description: Los aliados del área concentran sus ataques en el enemigo alcanzado durante {duration} s.
     Parameters:
-    - Key: width
-      Value: 7
-    - Key: height
+    - Key: duration
       Value: 3
     Cost: 3
     HealthBonus: 0
@@ -33,6 +35,17 @@ MonoBehaviour:
     HealOnHit: 0
     BonusEveryHits: 0
     BonusDamage: 0
+    Area:
+      Shape: 2
+      IncludeCenter: 1
+      UpWidth: 1
+      UpDepth: 1
+      RightWidth: 1
+      RightDepth: 1
+      DownWidth: 1
+      DownDepth: 1
+      LeftWidth: 1
+      LeftDepth: 1
   Icon: {fileID: 0}
   Effect: {fileID: 0}
   Sound: {fileID: 0}

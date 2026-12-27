@@ -73,7 +73,8 @@ public sealed class BriefFeedbackPlayTests
         var drop=Find("Brief drop");Vector2 salePoint=Center(drop);
         if(source==UnitLocation.Bench)
         {
-            ui.ToggleBankContents();yield return null;
+            ui.ToggleBankContents();yield return new WaitForSecondsRealtime(.2f);
+            salePoint=Center(Find("Bank return to Brief"));
             var gesture=Find("bank-unit-"+unit.Definition.Id).GetComponent<UnitCardGesture>();
             var pointer=new PointerEventData(EventSystem.current){position=Center((RectTransform)gesture.transform)};
             gesture.OnPointerDown(pointer);pointer.position=salePoint;gesture.OnDrag(pointer);
@@ -88,7 +89,7 @@ public sealed class BriefFeedbackPlayTests
             Assert.AreEqual(0,refund);Assert.IsEmpty(chips,"A sale for zero must not animate invented income.");
             ui.Drop(unit,salePoint);Assert.AreEqual(before,ui.Match.Player.Coins);
             yield return null;yield return null;
-            Assert.IsNull(Optional("bank-unit-"+offer.UnitId));Assert.IsNull(Optional("Bank contents"));
+            Assert.IsNull(Optional("bank-unit-"+offer.UnitId));Assert.IsNotNull(Optional("Bank contents"),"Selling does not collapse the three inline bank places.");
             Assert.IsNull(Optional("Sold Moonken"));
             yield break;
         }
@@ -101,7 +102,7 @@ public sealed class BriefFeedbackPlayTests
         }
         ui.Drop(unit,salePoint);Assert.AreEqual(before+refund,ui.Match.Player.Coins,"A stale release cannot sell twice.");
         yield return null;
-        Assert.IsNull(Optional("brief-"+offer.UnitId));Assert.IsNull(Optional("Bank contents"));
+        Assert.IsNull(Optional("brief-"+offer.UnitId));Assert.IsNotNull(Optional("Bank contents"),"Selling does not collapse the three inline bank places.");
         bool sawPop=false,sawPopBeforeLastArrival=false;
         float deadline=Time.unscaledTime+1.2f;
         Vector2 landing=Center(Find("Moonkens icon"));

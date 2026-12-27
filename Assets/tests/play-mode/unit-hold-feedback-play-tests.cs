@@ -76,6 +76,8 @@ public sealed class UnitHoldFeedbackPlayTests
                     ui.enabled = true;
                     ui.CloseModal();
                     ui.Match.Menu();
+                    ui.gameObject.SetActive(false);
+                    Object.Destroy(ui.gameObject);
                 }
             }
             finally
@@ -97,79 +99,92 @@ public sealed class UnitHoldFeedbackPlayTests
         if (captureView != null) yield return captureView.WaitForRestoration();
     }
 
-    [UnityTest] public IEnumerator FieldHoldCountsDownOnceAndCancelsOnReleaseForeignPointerEndDragFocusAndDisable()
+    [UnityTest] public IEnumerator FieldTapInspectsAndHoldGrabsUntilReleaseWithoutOpeningInspection()
     {
         var unit = ui.Match.Player.Monster;
-        var presentation = ui.Match.Actors[unit].GetComponent<UnitPresentation>();
-        presentation.Freeze();
-        Vector2 point = ui.GameCamera.WorldToScreenPoint(ui.Match.Actors[unit].transform.position + Vector3.up * .45f);
-        var pointer = Pointer(point, 11);
-        Board.OnPointerDown(pointer);
-        AssertHidden();
-
-        Board.OnPointerUp(Pointer(point, 12));
-        AssertHidden();
+        var actor = ui.Match.Actors[unit]; actor.GetComponent<UnitPresentation>().Freeze();
+        var pointer = Pointer(CellPoint(actor.CurrentCell), 11);
+        Board.OnPointerDown(pointer); Board.OnPointerUp(Pointer(pointer.position, 12));
+        AssertHidden(); Assert.IsNull(Sheet);
         Board.OnPointerUp(pointer);
-        AssertHidden();
-        Assert.AreEqual(unit.Definition.Id, ui.SelectedId, "A short press preserves ordinary field selection.");
-        Assert.IsNull(Sheet);
+        AssertHidden(); Assert.IsNotNull(Sheet); Assert.AreSame(unit, Inspected.GetValue(ui));
+        Assert.AreEqual(unit.Definition.Id, ui.SelectedId); ui.CloseModal(); yield return null;
 
         Board.OnPointerDown(pointer);
-        AssertHidden();
         yield return new WaitForSecondsRealtime(PointerGesture.FeedbackDelay-.1f);
-        AssertHidden();Assert.IsNull(Sheet);
+        AssertHidden(); Assert.IsNull(Sheet);
         yield return new WaitForSecondsRealtime(.16f);
-        AssertFullRing(point);AssertVisibleMesh();
-        Assert.That(Ring.Remaining, Is.GreaterThan(0).And.LessThan(1));
-        Assert.IsNull(Sheet);
+        AssertFullRing(pointer.position); AssertVisibleMesh();
         yield return CaptureFieldHoldProgress();
-        yield return WaitForSheet();
-        Assert.AreSame(unit, Inspected.GetValue(ui));
-        yield return AssertSingleInspection(() => Board.OnPointerUp(pointer));
+        yield return new WaitForSecondsRealtime(PointerGesture.FeedbackDuration+.15f);
+        AssertHidden(); Assert.IsNull(Sheet); Assert.AreSame(unit, DragUnit.GetValue(ui));
+        var destination = FreeCell(); int coins = ui.Match.Player.Coins;
+        pointer.position = CellPoint(destination); Board.OnDrag(pointer);
+        Assert.AreSame(unit, DragUnit.GetValue(ui));
+        Board.OnPointerUp(pointer); Board.OnEndDrag(pointer); Board.OnPointerUp(pointer);
+        Assert.AreEqual(destination.Coordinates, unit.Deployment); Assert.AreEqual(coins, ui.Match.Player.Coins);
+        Assert.IsNull(Sheet); Assert.IsNull(DragUnit.GetValue(ui)); AssertHidden();
+        yield return null; yield return null;
+        Assert.IsNull(Sheet);
+    }
 
+    [UnityTest] public IEnumerator FieldGrabCancelsOnEndDragFocusPauseDisableAndOwnerDisable()
+    {
+        var unit = ui.Match.Player.Monster;
+        var origin = ui.Match.Actors[unit].CurrentCell; int coins = ui.Match.Player.Coins;
         foreach (string cancel in new[] { "end-drag", "focus", "pause", "disable", "owner-disable" })
         {
+            var pointer = Pointer(CellPoint(origin), 13);
             Board.OnPointerDown(pointer);
-            AssertHidden();
+            yield return new WaitForSecondsRealtime(PointerGesture.HoldDuration+.05f);
+            Assert.AreSame(unit, DragUnit.GetValue(ui)); Assert.IsNull(Sheet);
             if (cancel == "end-drag") Board.OnEndDrag(pointer);
             else if (cancel == "focus") Board.SendMessage("OnApplicationFocus", false);
             else if (cancel == "pause") Board.SendMessage("OnApplicationPause", true);
             else if (cancel == "disable") { Board.enabled = false; Board.enabled = true; }
             else { ui.enabled = false; yield return null; ui.enabled = true; }
-            AssertHidden();
-            Board.OnPointerUp(pointer);
-            yield return new WaitForSecondsRealtime(PointerGesture.HoldDuration+.05f);
-            Assert.IsNull(Sheet, "Cancelled " + cancel + " must not inspect later.");
+            Board.OnPointerUp(pointer); yield return null;
+            AssertHidden(); Assert.IsNull(Sheet); Assert.IsNull(DragUnit.GetValue(ui));
+            Assert.AreSame(origin, ui.Match.Actors[unit].CurrentCell); Assert.AreEqual(coins, ui.Match.Player.Coins);
         }
     }
 
-    [UnityTest] public IEnumerator VisibleOpponentEchoAndCombatEnemyUseTheSameCountdownAndInspectTheCorrectUnit()
+    [UnityTest] public IEnumerator AnonymousPositionsIgnoreHoldAndCombatEnemyTapInspectsWithoutAllowingMovement()
     {
-        var snapshot = ui.Match.InitialOpponent;
-        var echo = Object.FindObjectsByType<OpponentEchoView>(FindObjectsSortMode.None).Single(e => e.UnitId == snapshot.UnitId);
-        var pointer = Pointer(ui.GameCamera.WorldToScreenPoint(echo.Renderer.bounds.center), 21);
+        var cell = ui.Match.Bot.Monster.Deployment;
+        var marker = Object.FindObjectsByType<OpponentEchoView>(FindObjectsSortMode.None).Single(e => e.SnapshotPosition == cell);
+        var pointer = Pointer(ui.GameCamera.WorldToScreenPoint(marker.Renderer.bounds.center), 21);
         Board.OnPointerDown(pointer);
-        AssertHidden();
-        yield return WaitForSheet();
-        Assert.AreEqual(snapshot.UnitId, ((OwnedUnit)Inspected.GetValue(ui)).Definition.Id);
-        Assert.IsTrue((bool)InspectedEnemy.GetValue(ui));
-        Assert.AreNotSame(ui.Match.Bot.Monster, Inspected.GetValue(ui), "Preparation inspection must use the revealed snapshot.");
-        Board.OnPointerUp(pointer); ui.CloseModal();
-        yield return null;
-
-        ui.Match.Ready();
-        yield return null; yield return null;
+        yield return new WaitForSecondsRealtime(PointerGesture.HoldDuration+.15f);
+        AssertHidden(); Assert.IsNull(Sheet); Assert.IsNull(DragUnit.GetValue(ui)); Board.OnPointerUp(pointer);
+        ui.Match.Ready(); yield return null; yield return null;
         Assert.AreEqual(MatchPhase.Combat, ui.Match.Phase);
-        var enemy = ui.Match.Bot.Monster;
-        var actor = ui.Match.Actors[enemy];
-        actor.GetComponent<UnitPresentation>().Freeze();
-        pointer = Pointer(ui.GameCamera.WorldToScreenPoint(actor.transform.position + Vector3.up * .45f), 22);
-        Board.OnPointerDown(pointer);
-        AssertHidden();
-        yield return WaitForSheet();
-        Assert.AreSame(enemy, Inspected.GetValue(ui));
-        Assert.IsTrue((bool)InspectedEnemy.GetValue(ui));
-        yield return AssertSingleInspection(() => Board.OnPointerUp(pointer));
+        var enemy = ui.Match.Bot.Monster; var actor = ui.Match.Actors[enemy];
+        actor.GetComponent<UnitPresentation>().Freeze(); var original = actor.CurrentCell;
+        pointer = Pointer(ui.GameCamera.WorldToScreenPoint(actor.transform.position + Vector3.up*.45f), 22);
+        Board.OnPointerDown(pointer); Board.OnPointerUp(pointer);
+        Assert.IsNotNull(Sheet); Assert.AreSame(enemy, Inspected.GetValue(ui)); Assert.IsTrue((bool)InspectedEnemy.GetValue(ui));
+        ui.CloseModal(); yield return null;
+        Board.OnPointerDown(pointer); yield return new WaitForSecondsRealtime(PointerGesture.HoldDuration+.05f);
+        Assert.IsNull(Sheet); Assert.IsNull(DragUnit.GetValue(ui));
+        pointer.position = CellPoint(FreeCell()); Board.OnDrag(pointer); Board.OnPointerUp(pointer);
+        Assert.IsNull(Sheet); Assert.IsNull(DragUnit.GetValue(ui)); Assert.AreSame(original, actor.CurrentCell);
+    }
+
+    [UnityTest] public IEnumerator ReadyAndLockedPreparationCannotGrabOrMoveAnOwnedFigure()
+    {
+        var unit = ui.Match.Player.Monster; var origin = ui.Match.Actors[unit].CurrentCell;
+        foreach (bool ready in new[] { false, true })
+        {
+            if (ready) Assert.IsTrue(ui.Match.SetReady(true)); else ui.Match.LockPreparation(true);
+            var pointer = Pointer(CellPoint(origin), 23); Board.OnPointerDown(pointer);
+            yield return new WaitForSecondsRealtime(PointerGesture.HoldDuration+.05f);
+            Assert.IsNull(Sheet); Assert.IsNull(DragUnit.GetValue(ui));
+            pointer.position = CellPoint(FreeCell()); Board.OnDrag(pointer); Board.OnPointerUp(pointer);
+            Assert.AreSame(origin, ui.Match.Actors[unit].CurrentCell); Assert.IsNull(Sheet);
+            if (ready) Assert.IsTrue(ui.Match.SetReady(false)); else ui.Match.LockPreparation(false);
+            yield return null;
+        }
     }
 
     [UnityTest] public IEnumerator BriefHoldDoesNotBuyAndDragOrCancelledPointerCannotOpenInspectionOrSpend()
@@ -324,6 +339,7 @@ public sealed class UnitHoldFeedbackPlayTests
                 Board.OnPointerUp(tap);
                 Assert.AreSame(second, ui.SelectedOwned);
                 Assert.IsNull(PressedUnit.GetValue(ui));
+                Assert.IsNotNull(Sheet); Assert.AreSame(second, Inspected.GetValue(ui)); ui.CloseModal();
             }
             int coins = ui.Match.Player.Coins;
             ui.Select(first);
@@ -377,13 +393,14 @@ public sealed class UnitHoldFeedbackPlayTests
         Board.OnPointerUp(nextPointer);
         Assert.AreSame(second, ui.SelectedOwned);
         Assert.AreEqual(origin.Coordinates, first.Deployment); Assert.AreEqual(destination.Coordinates, second.Deployment);
+        Assert.IsNotNull(Sheet); ui.CloseModal();
 
         Board.OnPointerDown(nextPointer);
         ui.ShowInspection(first, false); ui.CloseModal();
         Assert.IsNull(PressedUnit.GetValue(ui));
         nextPointer = Pointer(CellPoint(destination), 73);
         Board.OnPointerDown(nextPointer); Board.OnPointerUp(nextPointer);
-        Assert.AreSame(second, ui.SelectedOwned); Assert.IsNull(Sheet); AssertHidden();
+        Assert.AreSame(second, ui.SelectedOwned); Assert.IsNotNull(Sheet); AssertHidden(); ui.CloseModal();
 
         // The owner can be disabled before the delayed feedback disk even exists.
         oldPointer = Pointer(CellPoint(origin), 74); Board.OnPointerDown(oldPointer);

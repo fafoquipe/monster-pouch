@@ -114,7 +114,7 @@ public sealed class RoadmapResultPlayTests
                 var banner=ui.CanvasRoot.GetComponentsInChildren<CanvasGroup>().Single(g=>g.name=="Timeout banner");
                 var health=ui.CanvasRoot.GetComponentsInChildren<CanvasGroup>().Single(g=>g.name=="Round health comparison");
                 Assert.AreEqual(1,banner.alpha);
-                Assert.IsTrue(TextVisible(spanish?"¡TIEMPOOO!":"TIMEEE!!"));
+                Assert.IsFalse(TextVisible(spanish?"¡TIEMPOOO!":"TIMEEE!!"));
                 Assert.IsTrue(TextVisible(spanish?"DESEMPATE":"TIEBREAKER"));
                 Assert.AreEqual(0,health.alpha); Assert.AreEqual(0,ui.RoundTransitionAlpha);
                 match.Advance(.4f); yield return null; yield return null;
@@ -123,7 +123,7 @@ public sealed class RoadmapResultPlayTests
                 Assert.Greater(banner.alpha,0); Assert.AreEqual(0,health.alpha);
                 match.Advance(.02f); yield return null; yield return null;
                 Assert.IsFalse(banner.gameObject.activeSelf);
-                Assert.AreEqual(1,health.alpha); Assert.AreEqual(0,ui.RoundTransitionAlpha);
+                Assert.That(health.alpha,Is.GreaterThan(0).And.LessThan(1)); Assert.AreEqual(0,ui.RoundTransitionAlpha);
                 match.Menu(); yield return null;
             }
         }
@@ -155,75 +155,27 @@ public sealed class RoadmapResultPlayTests
         Assert.AreEqual(7,summary.BlueTotal);
         Assert.IsFalse(summary.Contributions.Any(c=>c.Unit==monster));
         Assert.IsFalse(ui.CanvasRoot.GetComponentsInChildren<Transform>().Any(t=>t.name=="Health contribution "+monster.UnitId));
-        float duration=match.Config.RoundUI.HealthDuration;
-        // Red Monster first, while Blue has no living Monster to contribute.
-        match.Advance(match.RoundHealthStartTime+duration*.85f/summary.SlotCount*.8f);
-        yield return null;yield return null;
-        Assert.AreEqual(0,ui.PresentedBlueHealth);
-        Assert.Greater(ui.PresentedRedHealth,0);
-        Assert.AreEqual(0,ui.RoundTransitionAlpha);
-        Assert.AreEqual(0,ui.RoundStampProgress);
-        // Enter the Whelp division, before its half-health begins flying to the bar.
-        float divideTime=match.RoundHealthStartTime+duration*.85f/summary.SlotCount*1.2f;
-        match.Advance(divideTime-match.RoundResultElapsed);yield return null;yield return null;
-        var upper=HealthText("Health upper half ",whelp.UnitId);
-        var lower=HealthText("Health lower half ",whelp.UnitId);
-        var contribution=HealthText("Health contribution ",whelp.UnitId);
-        Assert.AreEqual("13",upper.text);Assert.AreEqual("13",lower.text);
-        Assert.IsTrue(upper.GetComponent<DiagonalHealthHalf>().UpperHalf);
-        Assert.IsFalse(lower.GetComponent<DiagonalHealthHalf>().UpperHalf);
-        Assert.Greater(upper.rectTransform.anchoredPosition.y,lower.rectTransform.anchoredPosition.y);
-        Assert.Less(upper.rectTransform.anchoredPosition.x,lower.rectTransform.anchoredPosition.x);
-        Assert.Greater(upper.color.a,.9f);Assert.Greater(lower.color.a,.9f);
-        Assert.Greater(upper.color.g,upper.color.r);Assert.Greater(upper.color.g,upper.color.b);
-        Assert.AreEqual(Color.black,upper.GetComponent<Outline>().effectColor);
-        Assert.GreaterOrEqual(upper.GetComponent<Outline>().effectDistance.x,2.5f);
-        AssertAboveCharacter(lower,whelp);
-        foreach(var enemy in summary.Contributions.Where(c=>c.Side==match.RivalSide))
+        float duration=match.RoundHealthDuration;
+        var orbs=ui.CanvasRoot.GetComponentsInChildren<RoundHealthOrb>().OrderBy(o=>o.LaunchTime).ToArray();
+        Assert.AreEqual(summary.Contributions.Count,orbs.Length);
+        Assert.IsFalse(orbs.Any(o=>o.SourceUnit==monster));
+        for(int i=0;i<orbs.Length;i++)
         {
-            var enemyLabel=HealthText("Health contribution ",enemy.UnitId);
-            Assert.Greater(enemyLabel.color.r,enemyLabel.color.g);
+            AssertOrbOriginAtBodyCenter(orbs[i]);
+            if(i>0)Assert.AreEqual(.4f,orbs[i].LaunchTime-orbs[i-1].LaunchTime,.00001f);
         }
-        Assert.AreEqual(0,contribution.color.a,"Original text is replaced by two clipped pieces during the cut.");
-        Assert.IsFalse(TextVisible("13 ÷ 2"));
-        yield return new WaitForSecondsRealtime(.3f);
-        Capture("health-division");yield return null;yield return null;
+        var order=orbs.Select(o=>o.SourceUnit).ToArray();
+        float mid=match.RoundHealthStartTime+RoundHealthOrbSchedule.FirstOrbDelay+.001f;
+        match.Advance(mid-match.RoundResultElapsed);yield return null;yield return null;
+        Assert.Greater(ui.PresentedBlueHealth,0);Assert.Greater(ui.PresentedRedHealth,0,"Both bars start together despite the dead Blue hero.");
+        Assert.AreEqual(0,ui.RoundTransitionAlpha);Assert.AreEqual(0,ui.RoundStampProgress);
+        Assert.IsFalse(ui.CanvasRoot.GetComponentsInChildren<Text>().Any(t=>t.name.StartsWith("Health ")));
+        Assert.Greater(orbs[0].color.a,.9f);if(orbs.Length>1)Assert.AreEqual(0,orbs[1].color.a);
+        yield return new WaitForSecondsRealtime(.3f);Capture("health-orbs-flight");
         match.Pause(true);match.Advance(5);yield return null;
-        Assert.AreEqual(divideTime,match.RoundResultElapsed,.0001f);
-        match.Pause(false);
-        AdvanceToWhelpSlot(.32f,summary.SlotCount,duration);yield return null;yield return null;
-        // Pause rebuilds the page; inspect its current label rather than a retired component.
-        contribution=HealthText("Health contribution ",whelp.UnitId);
-        Assert.AreEqual("7",contribution.text);
-        Assert.Greater(contribution.color.a,.7f);
-        Assert.AreEqual(0,ui.PresentedBlueHealth,"Half-health emerges before transferring.");
-        upper=HealthText("Health upper half ",whelp.UnitId);
-        lower=HealthText("Health lower half ",whelp.UnitId);
-        Assert.That(upper.color.a,Is.InRange(.5f,.8f),"Cut pieces must fade progressively as the half-value emerges.");
-        Assert.AreEqual(upper.color.a,lower.color.a,.0001f);
-        AssertAboveCharacter(lower,whelp);
-        yield return new WaitForSecondsRealtime(.3f);
-        Capture("health-half-emerges");
-        AdvanceToWhelpSlot(.6f,summary.SlotCount,duration);yield return null;yield return null;
-        var orb=HealthOrb(whelp.UnitId);
-        Assert.AreEqual(0,contribution.color.a,"The travelling value must have become an orb.");
-        Assert.Greater(orb.color.a,.9f);Assert.Greater(orb.color.g,orb.color.r);
-        Assert.IsFalse(orb.raycastTarget);
-        Assert.That(upper.color.a,Is.GreaterThan(0).And.LessThan(.1f),"The pieces should still have a faint fading tail.");
-        AssertHealthLabelsAreIntegers();
-        foreach(var enemy in summary.Contributions.Where(c=>c.Side==match.RivalSide))
-            Assert.Greater(HealthOrb(enemy.UnitId).color.r,HealthOrb(enemy.UnitId).color.g);
-        Capture("health-orbs-flight");
-        AdvanceToWhelpSlot(.86f,summary.SlotCount,duration);yield return null;yield return null;
-        Assert.Greater(orb.rectTransform.localScale.x,1.5f,"Orb enlarges near the bar.");
-        Assert.AreEqual(0,upper.color.a);Assert.AreEqual(0,lower.color.a);
-        AssertHealthLabelsAreIntegers();
-        Assert.Greater(ui.PresentedBlueHealth,5);
-        Capture("health-arrival-pop");
-        AdvanceToWhelpSlot(.97f,summary.SlotCount,duration);yield return null;yield return null;
-        Assert.Less(orb.rectTransform.localScale.x,.3f,"Orb quickly shrinks into the bar.");
-        Capture("health-arrival-shrink");
-        float completed=match.RoundHealthStartTime+duration*.93f;
+        Assert.AreEqual(mid,match.RoundResultElapsed,.0001f);match.Pause(false);yield return null;yield return null;
+        CollectionAssert.AreEqual(order,ui.CanvasRoot.GetComponentsInChildren<RoundHealthOrb>().OrderBy(o=>o.LaunchTime).Select(o=>o.SourceUnit));
+        float completed=match.RoundHealthStartTime+duration-.2f;
         match.Advance(completed-match.RoundResultElapsed);yield return null;yield return null;
         Assert.AreEqual(summary.BlueTotal,ui.PresentedBlueHealth,.0001f);
         Assert.AreEqual(summary.RedTotal,ui.PresentedRedHealth,.0001f);
@@ -253,23 +205,15 @@ public sealed class RoadmapResultPlayTests
         match.Advance(40);yield return null;yield return null;
         var summary=match.Simulation.HealthSummary;
         Assert.AreEqual(2,summary.Contributions.Count);
-        match.Advance(match.RoundHealthStartTime);yield return null;yield return null;
+        match.Advance(match.RoundHealthStartTime+RoundHealthOrbSchedule.BarFadeDuration+.1f);yield return null;yield return null;
         foreach(var item in summary.Contributions)
         {
-            var label=HealthText("Health contribution ",item.UnitId);
-            AssertAboveCharacter(label,item.Unit);
-            Assert.AreEqual(item.Side==match.LocalSide,label.color.g>label.color.r);
+            var orb=ui.CanvasRoot.GetComponentsInChildren<RoundHealthOrb>().Single(o=>o.SourceUnit==item.Unit);
+            AssertOrbOriginAtBodyCenter(orb);Assert.AreEqual(item.Side==match.LocalSide,orb.color.g>orb.color.r);
             var bar=ui.CanvasRoot.GetComponentsInChildren<RoundHealthBarArtwork>().Single(i=>i.name==item.Side+" health track");
-            Assert.AreEqual(item.Side==match.LocalSide,bar.IsLocal);
-            Assert.AreEqual(match.MapForSide(item.Side),bar.MapId);
+            Assert.AreEqual(item.Side==match.LocalSide,bar.IsLocal);Assert.AreEqual(match.MapForSide(item.Side),bar.MapId);
         }
-        match.Advance(match.Config.RoundUI.HealthDuration*.85f*.6f);yield return null;yield return null;
-        foreach(var item in summary.Contributions)
-        {
-            var orb=HealthOrb(item.UnitId);
-            Assert.Greater(orb.color.a,.9f);
-            Assert.AreEqual(item.Side==match.LocalSide,orb.color.g>orb.color.r);
-        }
+        Assert.IsFalse(ui.CanvasRoot.GetComponentsInChildren<Text>().Any(t=>t.name.StartsWith("Health ")));
         yield return new WaitForSecondsRealtime(.3f);
         Capture("health-orbs-red-perspective");
     }
@@ -305,7 +249,7 @@ public sealed class RoadmapResultPlayTests
                     Assert.AreEqual(0,own.Fill.fillAmount);
                     own.SetValue(25,100);Assert.AreEqual(.25f,own.Fill.fillAmount);
                     own.SetValue(0,100);Assert.AreEqual(0,own.Fill.fillAmount);
-                    match.Advance(match.RoundHealthStartTime+match.Config.RoundUI.HealthDuration*.93f);
+                    match.Advance(match.RoundHealthStartTime+match.RoundHealthDuration*.93f);
                     yield return null;yield return null;
                     Assert.AreEqual(1,own.Fill.fillAmount,.001f);Assert.AreEqual(1,rival.Fill.fillAmount,.001f);
                     yield return new WaitForSecondsRealtime(.8f);
@@ -323,28 +267,19 @@ public sealed class RoadmapResultPlayTests
         }
     }
 
-    void AssertAboveCharacter(Text label,BattleUnit unit)
+    void AssertOrbOriginAtBodyCenter(RoundHealthOrb orb)
     {
-        Canvas.ForceUpdateCanvases();
-        var renderer=unit.GetComponent<UnitPresentation>().Renderer;
-        var bounds=renderer.bounds;
-        float characterTop=ui.GameCamera.WorldToScreenPoint(new Vector3(bounds.center.x,bounds.max.y,bounds.center.z)).y;
-        var corners=new Vector3[4];label.rectTransform.GetWorldCorners(corners);
-        float labelBottom=corners.Min(p=>RectTransformUtility.WorldToScreenPoint(null,p).y);
-        Assert.Greater(labelBottom,characterTop,"Health must appear above, never on, the character.");
+        var renderer=orb.SourceUnit.GetComponent<UnitPresentation>();
+        var expected=ui.GameCamera.WorldToScreenPoint(renderer.TryVisibleWorldBounds(out var bounds)?bounds.center:renderer.Renderer.bounds.center);
+        var root=(RectTransform)orb.transform.parent;var local=new Vector3(orb.Origin.x,orb.Origin.y,0);
+        var actual=RectTransformUtility.WorldToScreenPoint(null,root.TransformPoint(local));
+        Assert.Less(Vector2.Distance(expected,actual),1f,"Health orb must originate at the actual body center on either side.");
     }
-    RoundHealthOrb HealthOrb(string id)=>ui.CanvasRoot.GetComponentsInChildren<RoundHealthOrb>().Single(o=>o.name=="Health orb "+id);
     void AssertHealthLabelsAreIntegers()
     {
         foreach(var label in ui.CanvasRoot.GetComponentsInChildren<Text>()
             .Where(t=>t.name.StartsWith("Health ")||t.name.EndsWith(" health total")))
             Assert.IsTrue(int.TryParse(label.text,out _),label.name+" must never show decimals: "+label.text);
-    }
-    Text HealthText(string prefix,string id)=>ui.CanvasRoot.GetComponentsInChildren<Text>().Single(t=>t.name==prefix+id);
-    void AdvanceToWhelpSlot(float slot,int count,float duration)
-    {
-        float target=match.RoundHealthStartTime+duration*.85f/count*(1+slot);
-        match.Advance(target-match.RoundResultElapsed);
     }
     bool TextVisible(string text)=>ui.CanvasRoot.GetComponentsInChildren<Text>().Any(t=>t.text==text);
     IEnumerator EndRound(BoardSide losingSide)

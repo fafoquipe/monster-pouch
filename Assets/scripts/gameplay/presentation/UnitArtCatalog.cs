@@ -66,8 +66,19 @@ namespace MonsterPouch.Gameplay.Presentation
     public sealed class UnitArt
     {
         public string Id;
+        // Runtime-only cosmetic body calibration. Never serialized into a character asset.
+        [NonSerialized] public UnitArt CosmeticSizeReference;
+        [NonSerialized] public bool HasCosmeticBodyReference;
+        [NonSerialized] public Bounds CosmeticCanonicalBodyBounds;
+        [NonSerialized] internal MonsterPouch.Gameplay.Characters.CharacterDefinition SizeDefinition;
+        [NonSerialized] internal int RosterBaseHealth;
         [Tooltip("Visual travel only. Flying does not grant combat flight or invulnerability.")]
         public UnitTravelMotion TravelMotion;
+        [Range(.1f,5f)] public float EarthTrailWidth = 1;
+        [Tooltip("Visible basic whip thickness in tiles; does not change targeting or impact area.")]
+        [Range(.01f,1f)] public float BasicWhipWidth = .1f;
+        [Range(.1f,5f)] public float BasicRayWidth = 1;
+        [Range(.1f,5f)] public float AbilityRayWidth = 1;
         [Tooltip("WholeBodyHop only: use HopLeft's planted, airborne and landing full-body poses. Off preserves existing whole-body artwork, including Kazuru.")]
         public bool WholeBodyHopUsesPoses;
         [Tooltip("Use authored full-body attack frames instead of legacy body-part slicing.")]
@@ -92,8 +103,16 @@ namespace MonsterPouch.Gameplay.Presentation
         // fields also retain it when an older serialized asset supplies zero.
         [HideInInspector] public float LobbySizePercent = 100f;
         [HideInInspector] public float BriefSizePercent = 100f;
+        [HideInInspector] public float SelectionSizePercent = 100f;
+        // Zero/missing preserves the old shelf appearance, including existing
+        // Brief edits. A positive edit gives the shelf its own independent size.
+        [HideInInspector] public float ShelfSizePercent;
         public float GetLobbyScale(float legacyScale = 1f) => ResolveFigureScale(LobbySizePercent, legacyScale);
         public float GetBriefScale(float legacyScale = 1f) => ResolveFigureScale(BriefSizePercent, legacyScale);
+        public float GetSelectionScale(float legacyScale = 1f) => ResolveFigureScale(SelectionSizePercent, legacyScale);
+        public float GetShelfScale(float legacyScale = 1f) =>
+            float.IsNaN(ShelfSizePercent)||float.IsInfinity(ShelfSizePercent)||ShelfSizePercent<=0
+                ?GetBriefScale(legacyScale):ResolveFigureScale(ShelfSizePercent,legacyScale);
         private static float ResolveFigureScale(float percent, float legacyScale)
         {
             if (float.IsNaN(legacyScale) || float.IsInfinity(legacyScale) || legacyScale <= 0) legacyScale = 1f;
@@ -122,6 +141,21 @@ namespace MonsterPouch.Gameplay.Presentation
         [Min(.05f)] public float HitFlashDuration = .16f;
         [Min(.05f)] public float AbilityPulseDuration = .42f;
         [Range(0f, .25f)] public float AbilityPulseScale = .09f;
+        public const float DefaultIdlePlaybackSpeed = .7f;
+        [Range(.05f, 4f)] public float IdlePlaybackSpeed = DefaultIdlePlaybackSpeed;
+        public float EffectiveIdleSpeed => float.IsNaN(IdlePlaybackSpeed) || float.IsInfinity(IdlePlaybackSpeed) || IdlePlaybackSpeed <= 0
+            ? DefaultIdlePlaybackSpeed : Mathf.Clamp(IdlePlaybackSpeed, .05f, 4f);
+        [Tooltip("Real neutral time between idle gestures, in seconds. Independent of playback speed.")]
+        [Range(0f, 30f)] public float IdlePauseMin = 2.8f;
+        [Range(0f, 30f)] public float IdlePauseMax = 5.5f;
+        [Tooltip("One idle gesture before returning to the neutral drawing.")]
+        [Range(.2f, 8f)] public float IdleGestureDuration = 1.6f;
+        [Tooltip("Per-actor timing/amplitude variation. Never uses the combat random source.")]
+        [Range(0f, 1f)] public float IdleVariation = .35f;
+        [Tooltip("Procedural idle weight transfer. Zero retains the authored sprite gesture only.")]
+        [Range(0f, 1f)] public float IdleMotionAmount = .6f;
+        [Tooltip("Prefer newly assigned eight-direction clips over the legacy illustrated overlay.")]
+        public bool PreferDirectionalClips;
         [Range(0f, 1f)] public float MoveEase = .35f;
         [Range(0f, .15f)] public float MoveArcHeight = .025f;
         [Tooltip("Subtle body weight transfer added to authored walk frames. Does not alter movement or attack timing.")]
@@ -180,6 +214,7 @@ namespace MonsterPouch.Gameplay.Presentation
             {
                 if(character==null||character.Visuals==null)continue;
                 var drawing=JsonUtility.FromJson<UnitArt>(JsonUtility.ToJson(character.Visuals));drawing.Id=character.Id;
+                drawing.SizeDefinition=character;
                 if(character.Portrait!=null)drawing.Portrait=character.Portrait;
                 int index=units.FindIndex(u=>u!=null&&u.Id==character.Id);if(index>=0)units[index]=drawing;else units.Add(drawing);
             }
@@ -187,6 +222,8 @@ namespace MonsterPouch.Gameplay.Presentation
         }
         public UnitArt Get(string id)
         {
+            if(id=="toxic-barrel")return ToxicBarrelArt.Create();
+            if(id==MonsterPouch.Gameplay.Match.BrolReworkDefinition.Tree)return BrolTreeArtwork.Art;
             if (Units == null) return null;
             foreach (UnitArt art in Units)
                 if (art != null && string.Equals(art.Id, id, StringComparison.OrdinalIgnoreCase)) return art;

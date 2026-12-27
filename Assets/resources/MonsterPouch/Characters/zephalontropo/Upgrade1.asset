@@ -17,25 +17,20 @@ MonoBehaviour:
     Trigger: 0
     EveryAttacks: 0
     Id: zephalontropo-camara-de-precision
-    Name: "C\xE1mara de precisi\xF3n"
-    Description: "Los b\xE1sicos ignoran el 35 % de ARM."
+    Name: "Ráfaga de Viento"
+    NameEs: "Ráfaga de Viento"
+    AutoNameEs: "Ráfaga de Viento"
+    NameEn: "Wind Burst"
+    AutoNameEn: "Wind Burst"
+    Description: "El súper inflige su daño en {width}×{width}. Sólo empuja al objetivo directo."
     Parameters:
-    - Key: armorPenetration
-      Value: 0.35
-    - Key: shieldBonusDamage
-      Value: 20
+    - Key: width
+      Value: 3
     Area:
-      Shape: 0
-      SquareSize: 0
-      IncludeCenter: 0
-      UpWidth: 1
-      UpDepth: 0
-      RightWidth: 1
-      RightDepth: 0
-      DownWidth: 1
-      DownDepth: 0
-      LeftWidth: 1
-      LeftDepth: 0
+      Shape: 1
+      SquareSize: 3
+      DiamondRadius: 0
+      IncludeCenter: 1
     Cost: 4
     HealthBonus: 0
     DamageBonus: 0

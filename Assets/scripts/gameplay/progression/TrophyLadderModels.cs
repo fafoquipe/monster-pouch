@@ -29,6 +29,13 @@ namespace MonsterPouch.Gameplay.Progression
         // Optional explicit stage loss; otherwise the configured difference band applies.
         public long? DefeatLossOverride;
     }
+    // Optional local practice rule. This never upgrades a peer claim to server authority.
+    [Serializable] public sealed class TrophyLocalBotRule
+    {
+        public string SourceModeId;
+        public long WinGain;
+        public long TrophyCeiling;
+    }
     public enum TrophyMinimumRule { Unspecified, ClampToMinimum }
     [Serializable] public sealed class TrophyLadderPolicy
     {
@@ -40,9 +47,10 @@ namespace MonsterPouch.Gameplay.Progression
         public TrophyMinimumRule MinimumRule;
         public TrophyDifferenceBand[] DifferenceBands;
         public TrophyLadderStage[] Stages;
+        public TrophyLocalBotRule LocalBotRule;
     }
     public enum TrophyMatchOutcome { Unspecified, Victory, Defeat, Draw, Abandoned }
-    public enum TrophyMatchEligibility { Unverified, Rejected, ApprovedCompetitive }
+    public enum TrophyMatchEligibility { Unverified, Rejected, ApprovedCompetitive, ApprovedLocalBot }
     public enum TrophyLadderStatus
     {
         Ready, Applied, AlreadyApplied, Conflict, NotEligible, NeedsConfiguration,

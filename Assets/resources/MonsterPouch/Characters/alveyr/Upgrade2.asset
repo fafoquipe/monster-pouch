@@ -17,14 +17,17 @@ MonoBehaviour:
     Trigger: 0
     EveryAttacks: 0
     Id: alveyr-viento-disciplinado
-    Name: Viento disciplinado
-    Description: "Mientras est\xE9 por debajo del 20 % de VIDA, la reducci\xF3n y
-      el reflejo de la ulti pasan al 50 %."
+    Name: "Energía de Resistencia"
+    NameEs: "Energía de Resistencia"
+    AutoNameEs: "Energía de Resistencia"
+    NameEn: "Resilience Charge"
+    AutoNameEn: "Resilience Charge"
+    Description: "Gana {energyOnStun} de energía al quedar aturdida y {energyOnHeal} al recibir curación efectiva."
     Parameters:
-    - Key: healthThreshold
-      Value: 0.3
-    - Key: reduction
-      Value: 0.55
+    - Key: energyOnStun
+      Value: 3
+    - Key: energyOnHeal
+      Value: 1
     Cost: 3
     HealthBonus: 0
     DamageBonus: 0

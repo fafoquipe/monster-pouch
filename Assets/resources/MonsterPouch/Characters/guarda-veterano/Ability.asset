@@ -13,23 +13,37 @@ MonoBehaviour:
   m_Name: Ability
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: guarda-veterano-liana-vinculante
+    EffectId: veldor-rooting-seeds
     Trigger: 1
     EveryAttacks: 0
     Id: guarda-veterano-liana-vinculante
-    Name: Liana vinculante
-    Description: "Da\xF1o m\xE1gico: {damage}. Alcance: {range}. Ra\xEDces {rootDuration}
-      s: inmoviliza; permite atacar. Man\xE1: {manaCost}."
+    Name: Semillas Enraizantes
+    NameEs: Semillas Enraizantes
+    NameEn: Rooting Seeds
+    AutoNameEs: Semillas Enraizantes
+    AutoNameEn: Rooting Seeds
+    Description: "Planta una semilla en la casilla libre más cercana de su carril frontal, con un límite de {seedLimit} semillas activas. Enraíza durante {rootDuration} s al pisarla."
     Parameters:
-    - Key: damage
-      Value: 15
-    - Key: range
-      Value: 3
     - Key: rootDuration
-      Value: 4
+      Value: 2
+    - Key: seedLimit
+      Value: 3
+    - Key: width
+      Value: 1
+    - Key: rows
+      Value: 10
+    - Key: seedDuration
+      Value: 0
+    - Key: castDuration
+      Value: 0.3
+    - Key: holdDuration
+      Value: 0.1
+    - Key: recoveryDuration
+      Value: 0.2
     Area:
       Shape: 0
       SquareSize: 0
+      DiamondRadius: 0
       IncludeCenter: 0
       UpWidth: 1
       UpDepth: 0

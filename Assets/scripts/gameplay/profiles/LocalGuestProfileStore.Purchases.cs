@@ -10,11 +10,9 @@ namespace MonsterPouch.Gameplay.Profiles
         // Called only in the same transaction that creates a genuinely new identity.
         static void AddNewAccountWelcome(LocalGuestProfile profile)
         {
-            profile.WalletEvents.Add(new GuestWalletEvent {
-                Id = GuestPermanentEconomy.WelcomeId(profile.ProfileId), SourceId = GuestPermanentEconomy.WelcomeApprovalId,
-                TimestampUtc = DateTime.UtcNow.ToString("O"), Kind = GuestWalletEventKind.FreeCredit, PermanentPolicyVersion = GuestPermanentEconomy.CurrentPolicyVersion,
-                Amounts = new[] { new PlayerMachineAmount { Currency = PermanentCurrency.Saturncoins, Amount = GuestPermanentEconomy.WelcomeSaturnkens } }
-            });
+            // Saturnkens are now purchased only. Keep the V1 validation/constants for
+            // accounts that already hold a historical welcome receipt; no new award.
+            if(profile==null)throw new ArgumentNullException(nameof(profile));
         }
 
         public GuestAbilityPurchaseResult PreviewAbilityPurchase(MatchConfig catalogue, string characterId, string abilityId)

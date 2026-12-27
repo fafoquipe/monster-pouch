@@ -17,14 +17,24 @@ MonoBehaviour:
     Trigger: 0
     EveryAttacks: 0
     Id: canonero-del-orvek-ascuas-persistentes
-    Name: Ascuas persistentes
-    Description: 'Quemadura de Bomba: {duration} s.'
+    Name: Suelo Abrasador
+    NameEs: Suelo Abrasador
+    NameEn: Scorched Ground
+    AutoNameEs: Suelo Abrasador
+    AutoNameEn: Scorched Ground
+    Description: "Las explosiones dejan suelo abrasador: {damagePerPulse} de da\xF1o
+      cada {pulseInterval} s.\nDuraci\xF3n: {duration} s."
     Parameters:
+    - Key: damagePerPulse
+      Value: 3
     - Key: duration
-      Value: 5
+      Value: 3
+    - Key: pulseInterval
+      Value: 1
     Area:
       Shape: 0
       SquareSize: 0
+      DiamondRadius: 0
       IncludeCenter: 0
       UpWidth: 1
       UpDepth: 0
@@ -34,7 +44,7 @@ MonoBehaviour:
       DownDepth: 0
       LeftWidth: 1
       LeftDepth: 0
-    Cost: 2
+    Cost: 4
     HealthBonus: 0
     DamageBonus: 0
     AttackIntervalMultiplier: 1

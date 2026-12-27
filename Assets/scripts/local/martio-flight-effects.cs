@@ -8,7 +8,7 @@ namespace MonsterPouch.Local
 {
     public sealed partial class DocumentedBattleEffects
     {
-        sealed class MartioFlightView { public RectTransform Root; public Image[] Projectiles; }
+        sealed class MartioFlightView { public RectTransform Root; public Image[] Projectiles; public readonly ProjectileFlightHeading[] Headings=new ProjectileFlightHeading[3]; }
         sealed class MartioContactView { public RectTransform Root; public Image Impact, Wave; }
         readonly Dictionary<int, MartioFlightView> martioFlightViews = new Dictionary<int, MartioFlightView>();
         readonly Dictionary<int, MartioContactView> martioContactViews = new Dictionary<int, MartioContactView>();
@@ -17,15 +17,13 @@ namespace MonsterPouch.Local
         readonly List<int> expiredMartioIds = new List<int>();
         MartioVisualAssets martioArt;
         CombatSimulation martioSimulation;
-        float martioTick = -1, martioBetweenTicks;
 
-        void ClearMartioVisuals(bool resetClock = true)
+        void ClearMartioVisuals()
         {
             foreach (var view in martioFlightViews.Values) if (view.Root != null) Destroy(view.Root.gameObject);
             foreach (var view in martioContactViews.Values) if (view.Root != null) Destroy(view.Root.gameObject);
             martioFlightViews.Clear(); martioContactViews.Clear();
             currentMartioVolleyIds.Clear(); currentMartioContactIds.Clear(); expiredMartioIds.Clear();
-            if (resetClock) { martioTick = -1; martioBetweenTicks = 0; }
         }
         Vector3 MartioWorld(double x, double y)
         {
@@ -33,28 +31,19 @@ namespace MonsterPouch.Local
             return match.Mapper.GetWorldPosition(match.Board.GetCell(0, 0)) +
                 new Vector3((float)x * match.Mapper.CellSize.x * flip, (float)y * match.Mapper.CellSize.y * flip);
         }
-        void AdvanceMartioClock(CombatSimulation sim)
-        {
-            if (martioTick != sim.Elapsed) { martioTick = sim.Elapsed; martioBetweenTicks = 0; }
-            else martioBetweenTicks = Mathf.Min(CombatSimulation.TickDuration, martioBetweenTicks + EffectDelta);
-        }
         void DrawMartioFlights()
         {
             var sim = match.Simulation;
             if (sim != martioSimulation) { ClearMartioVisuals(); martioSimulation = sim; }
             if (sim == null || !Current(sim) || sim.Finished) { ClearMartioVisuals(); return; }
-            // Keep the interpolation clock continuous across empty frames, but do not
-            // load this character's art until its first real visual is needed.
             if (sim.MartioVolleys.Count == 0 && sim.MartioContacts.Count == 0)
             {
-                AdvanceMartioClock(sim);
-                ClearMartioVisuals(false);
+                ClearMartioVisuals();
                 return;
             }
             if (martioArt == null) martioArt = Resources.Load<MartioVisualAssets>("MonsterPouch/Martio/MartioVisualAssets");
             if (martioArt == null) return;
-            AdvanceMartioClock(sim);
-            float cellPixels = Vector2.Distance(Point(MartioWorld(0, 0)), Point(MartioWorld(1, 0)));
+            float martioBetweenTicks = sim.PresentationElapsed - sim.Elapsed;
             currentMartioVolleyIds.Clear();
             for (int volleyIndex = 0; volleyIndex < sim.MartioVolleys.Count; volleyIndex++) {
                 var volley = sim.MartioVolleys[volleyIndex];
@@ -67,13 +56,25 @@ namespace MonsterPouch.Local
                 double progress = System.Math.Max(0, volley.Flight.Progress - volley.Speed * (CombatSimulation.TickDuration - martioBetweenTicks));
                 for (int i = 0; i < 3; i++) {
                     var image = view.Projectiles[i]; var projectile = (BraidedProjectile)i;
-                    image.enabled = volley.Flight.IsActive(projectile); if (!image.enabled) continue;
+                    image.enabled = volley.Flight.IsActive(projectile); if (!image.enabled) { AttackSpeedAuraBinding.Clear(image); continue; }
                     var point = volley.Flight.PositionAt(projectile, progress);
+                    Vector3 position = MartioWorld(point.X, point.Y) + Vector3.up * .4f;
+                    float cellPixels = ContactCellPixels(position);
+                    var projected=Point(position);
+                    Vector2 initial=Vector2.zero;
+                    if(!view.Headings[i].HasSample)
+                    {
+                        var ahead=volley.Flight.PositionAt(projectile,progress+.001);
+                        initial=Point(MartioWorld(ahead.X,ahead.Y)+Vector3.up*.4f)-projected;
+                    }
                     var frames = i == 0 ? martioArt.Mars.Flight : martioArt.Moon.Flight;
                     // i is local to this three-lane group, including both lateral groups.
-                    ProjectileFlightRendering.Celestial(frames, sim.Elapsed + martioBetweenTicks, cellPixels, i != 0).Apply(image);
-                    image.rectTransform.anchoredPosition = Round(Point(MartioWorld(point.X, point.Y) + Vector3.up * .4f));
-                    SizeProjectile(image, volley.Source, image.rectTransform.sizeDelta, ProjectileVisualSource.Basic, i == 0 ? "mars" : "moons");
+                    var pose=ProjectileFlightRendering.Celestial(frames, ProjectileAnimationTime(volley.Source,sim.Elapsed+martioBetweenTicks,ProjectileVisualSource.Basic,i==0?"mars":"moons"), cellPixels, i != 0);
+                    pose.Rotation=view.Headings[i].Sample(projected,initial);
+                    pose.Apply(image);
+                    image.rectTransform.anchoredPosition = projected;
+                    SizeProjectile(image, volley.Source, image.rectTransform.sizeDelta, position, ProjectileVisualSource.Basic, i == 0 ? "mars" : "moons");
+                    OwnAttackFxRuntime.ApplyBound(image,"martio","attack",i==0?"mars":"moon",view.Headings[i].Direction,Mathf.Repeat(ProjectileAnimationTime(volley.Source,sim.Elapsed+martioBetweenTicks,ProjectileVisualSource.Basic,i==0?"mars":"moons"),1),ProjectileVisualSizing.Resolve(projectileVisuals,volley.Source,ProjectileVisualSource.Basic,i==0?"mars":"moons"),source:volley.Source);
                 }
             }
             expiredMartioIds.Clear();
@@ -99,6 +100,8 @@ namespace MonsterPouch.Local
                 float age = sim.Elapsed - contact.At + martioBetweenTicks;
                 bool mars = contact.Projectile == BraidedProjectile.Center;
                 var frames = mars ? martioArt.Mars.Impact : martioArt.Moon.Impact;
+                Vector3 impactWorld = terminal ? MartioWorld(contact.Position.X, contact.Position.Y) : match.Mapper.GetWorldPosition(contact.Cell);
+                float cellPixels = ContactCellPixels(impactWorld);
                 Vector2 impactPosition;
                 if (terminal) {
                     // Clip the terminal burst to the visible board, including flipped views.
@@ -108,22 +111,25 @@ namespace MonsterPouch.Local
                     var minimum = Vector2.Min(a, b); var maximum = Vector2.Max(a, b);
                     view.Root.anchoredPosition = (minimum + maximum) * .5f;
                     view.Root.sizeDelta = maximum - minimum;
-                    var point = Point(MartioWorld(contact.Position.X, contact.Position.Y) + Vector3.up * .4f);
+                    var point = Point(impactWorld + Vector3.up * .4f);
                     point = new Vector2(Mathf.Clamp(point.x, minimum.x, maximum.x), Mathf.Clamp(point.y, minimum.y, maximum.y));
                     impactPosition = point - view.Root.anchoredPosition;
-                } else impactPosition = Point(match.Mapper.GetWorldPosition(contact.Cell) + Vector3.up * .4f);
-                view.Impact.enabled = age < MartioVisualAssets.ImpactDuration && frames != null && frames.Length > 0;
+                } else impactPosition = Point(impactWorld + Vector3.up * .4f);
+                view.Impact.enabled = age < ProjectileFlightRendering.CelestialContactDuration && frames != null && frames.Length > 0;
                 if (view.Impact.enabled) {
-                    view.Impact.sprite = frames[Mathf.Clamp((int)(age / MartioVisualAssets.ImpactDuration * frames.Length), 0, frames.Length - 1)];
-                    view.Impact.rectTransform.anchoredPosition = Round(impactPosition);
-                    view.Impact.rectTransform.sizeDelta = Vector2.one * cellPixels * (terminal ? .16f : ImpactPresentationSettings.ContactCells(false,false)*(mars?1:.64f));
-                    view.Impact.color = new Color(1,1,1,terminal?.45f*(1-Mathf.Clamp01(age/MartioVisualAssets.ImpactDuration)):1);
+                    // These frames break up the actual planet/moon texture. Keep them
+                    // instead of replacing them with a shared toy-like contact decal.
+                    var pose=ProjectileFlightRendering.CelestialContact(frames,age,cellPixels,!mars);
+                    pose.Apply(view.Impact);
+                    view.Impact.rectTransform.anchoredPosition=impactPosition+pose.Offset;
                 }
                 view.Wave.enabled = martioArt.SampleShockwave(contact.Explodes, mars, age, out var wave, out float size, out float alpha);
                 if (view.Wave.enabled) {
                     view.Wave.sprite = wave; view.Wave.color = new Color(1, 1, 1, alpha);
                     view.Wave.rectTransform.anchoredPosition = Round(Point(match.Mapper.GetWorldPosition(contact.Cell)));
                     view.Wave.rectTransform.sizeDelta = Vector2.one * cellPixels * size;
+                    // The real contact snapshot alone enables the upgraded shockwave.
+                    // Preserve its original textured frames and existing footprint.
                 }
             }
             expiredMartioIds.Clear();

@@ -99,63 +99,14 @@ public static class MonsterPouchKazuruSetup
         var projectile = new ProjectileArt {UnitId="kazuru",Flight=new[]{rings["tilted"]},DisplaySize=27,ReferencePixels=128,OrientToTarget=false};
         projectileCatalog.Projectiles=projectileCatalog.Projectiles.Where(p=>p.UnitId!="kazuru").Concat(new[]{projectile}).ToArray();
         EditorUtility.SetDirty(projectileCatalog);
-        if(File.Exists(Source+"idle-source-v1.png")) ApplyIdle();
         AssetDatabase.SaveAssets(); AssetDatabase.Refresh(); Validate();
     }
 
-    [MenuItem("Monster Pouch/Characters/Install Kazuru idle")]
+    [Obsolete("Legacy idle installation is retired. Menu figures use PlayableMenuIdle and the current FrontIllustrations/IllustratedIdles artwork.")]
+    [MenuItem("Monster Pouch/Characters/Install Kazuru idle (retired)")]
     public static void ApplyIdle()
     {
-        if(EditorApplication.isPlayingOrWillChangePlaymode)throw new InvalidOperationException("Exit Play Mode first.");
-        const string homePath=Art+"kazuru-idle-v1.png",pixelPath=Art+"kazuru-idle-pixel-v2.png";
-        File.Copy(Source+"idle-source-v1.png",homePath,true);
-        // The compact Brief pose keeps rings close so the face fills small square slots.
-        string briefSource=Source+"brief-source-v2.png";
-        var source=Read(File.Exists(briefSource)?briefSource:homePath);
-        var bounds=OpaqueBounds(source,new RectInt(0,0,source.width,source.height));
-        const int size=128;var pixels=new Color32[size*size];var data=source.GetPixels32();
-        float scale=Mathf.Min(120f/bounds.width,120f/bounds.height);
-        int width=Mathf.RoundToInt(bounds.width*scale),height=Mathf.RoundToInt(bounds.height*scale);
-        for(int y=0;y<height;y++)for(int x=0;x<width;x++)
-        {
-            int sx=bounds.x+Mathf.Min(bounds.width-1,Mathf.FloorToInt((x+.5f)/scale));
-            int sy=bounds.y+Mathf.Min(bounds.height-1,Mathf.FloorToInt((y+.5f)/scale));
-            var color=data[sy*source.width+sx];color.a=(byte)(color.a>=128?255:0);
-            pixels[(4+y)*size+(size-width)/2+x]=color;
-        }
-        Save(pixelPath,size,size,pixels);UnityEngine.Object.DestroyImmediate(source);
-        Sprite ImportIdle(string path)
-        {
-            AssetDatabase.ImportAsset(path,ImportAssetOptions.ForceSynchronousImport);
-            var importer=(TextureImporter)AssetImporter.GetAtPath(path);
-            importer.textureType=TextureImporterType.Sprite;importer.spriteImportMode=SpriteImportMode.Single;
-            importer.filterMode=FilterMode.Point;importer.textureCompression=TextureImporterCompression.Uncompressed;
-            importer.mipmapEnabled=false;importer.alphaIsTransparency=true;importer.isReadable=true;
-            importer.npotScale=TextureImporterNPOTScale.None;importer.maxTextureSize=2048;importer.spritePixelsPerUnit=80;
-            importer.SaveAndReimport();return AssetDatabase.LoadAssetAtPath<Sprite>(path);
-        }
-        var home=ImportIdle(homePath);var pixel=ImportIdle(pixelPath);
-        LobbyFrameClip Clip(Sprite sprite,string path)
-        {
-            var texture=sprite.texture;var b=OpaqueBounds(texture,new RectInt(0,0,texture.width,texture.height));
-            return new LobbyFrameClip {id="kazuru",idleTexture=path.Substring("Assets/resources/".Length).Replace(".png",""),
-                idleRect=new[]{0f,0f,(float)texture.width,(float)texture.height},
-                idleBounds=new[]{(float)b.x,(float)b.y,(float)b.width,(float)b.height},
-                idleAnchor=new[]{b.x+b.width*.5f,(float)b.y},frames=Array.Empty<LobbyFramePose>()};
-        }
-        void StoreClip(string path,LobbyFrameClip clip)
-        {
-            var manifest=JsonUtility.FromJson<Manifest>(File.ReadAllText(path));
-            manifest.clips=manifest.clips.Where(c=>c.id!="kazuru").Concat(new[]{clip}).ToArray();
-            File.WriteAllText(path,JsonUtility.ToJson(manifest,true));AssetDatabase.ImportAsset(path);
-        }
-        StoreClip("Assets/resources/MonsterPouch/UI/LobbyFrames/clips.json",Clip(pixel,pixelPath));
-        StoreClip("Assets/resources/MonsterPouch/UI/BattleHomeIdles/clips.json",Clip(home,homePath));
-        var character=AssetDatabase.LoadAssetAtPath<CharacterDefinition>(Folder+"/Character.asset");
-        character.Portrait=character.Card=character.Icon=pixel;EditorUtility.SetDirty(character);
-        AssetDatabase.SaveAssets();
-        foreach(string field in new[]{"clips","idles","homeIdles"})
-            typeof(LobbyFrameGraphic).GetField(field,System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic)?.SetValue(null,null);
+        throw new NotSupportedException("Kazuru legacy idle installation is retired. Keep the current FrontIllustrations/IllustratedIdles artwork used by PlayableMenuIdle; combat installation remains available through Install Kazuru.");
     }
 
     static Dictionary<string,Sprite> Sprites(string name) => AssetDatabase.LoadAllAssetsAtPath(Art+name+".png").OfType<Sprite>().ToDictionary(s=>s.name);

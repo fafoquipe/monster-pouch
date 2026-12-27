@@ -13,15 +13,19 @@ MonoBehaviour:
   m_Name: "Upgrade1"
   m_EditorClassIdentifier: "MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility"
   Definition:
-    EffectId: "protectora-del-mausoleo-nombre-protegido"
+    EffectId: protectora-del-mausoleo-nombre-protegido
     Trigger: 0
     EveryAttacks: 0
-    Id: "protectora-del-mausoleo-nombre-protegido"
-    Name: "Nombre protegido"
-    Description: "Sello también da Vida +{heal}."
+    Id: protectora-del-mausoleo-nombre-protegido
+    Name: Barrera Reforzada
+    NameEs: Barrera Reforzada
+    AutoNameEs: Barrera Reforzada
+    NameEn: Reinforced Ward
+    AutoNameEn: Reinforced Ward
+    Description: El escudo del súper reduce el daño recibido un {reduction}%.
     Parameters:
-    - Key: "heal"
-      Value: 12
+    - Key: reduction
+      Value: 15
     Cost: 3
     HealthBonus: 0
     DamageBonus: 0

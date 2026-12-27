@@ -17,23 +17,49 @@ MonoBehaviour:
     Trigger: 1
     EveryAttacks: 0
     Id: serya-avance-de-la-llama
-    Name: Avance de la llama
-    Description: "{damage} f\xEDsico al objetivo; {secondaryDamage} m\xE1gico a los
-      dem\xE1s enemigos en radio {radius} alrededor de Serya. Quemadura: {burnDamage}/s,
-      {burnDuration} s. Alcance: {range}. Man\xE1: {manaCost}."
+    Name: Llama Compartida
+    NameEs: Llama Compartida
+    NameEn: Shared Flame
+    AutoNameEs: Llama Compartida
+    AutoNameEn: Shared Flame
+    Description: "Sus aliados y ella a\xF1aden quemaduras acumulables a sus ataques:
+      {burnDamage} de da\xF1o por segundo.\nQuemadura: {burnDuration} s.\nDuraci\xF3n
+      de la mejora: {duration} s."
     Parameters:
-    - Key: damage
-      Value: 12
-    - Key: secondaryDamage
+    - Key: duration
       Value: 5
     - Key: radius
       Value: 2
     - Key: burnDamage
-      Value: 2
+      Value: 1
     - Key: burnDuration
       Value: 3
-    - Key: range
-      Value: 1
+    RangeArea:
+      Shape: 0
+      SquareSize: 0
+      DiamondRadius: 0
+      IncludeCenter: 0
+      UpWidth: 1
+      UpDepth: 0
+      RightWidth: 1
+      RightDepth: 0
+      DownWidth: 1
+      DownDepth: 0
+      LeftWidth: 1
+      LeftDepth: 0
+    Area:
+      Shape: 1
+      SquareSize: 6
+      DiamondRadius: 0
+      IncludeCenter: 1
+      UpWidth: 1
+      UpDepth: 0
+      RightWidth: 1
+      RightDepth: 0
+      DownWidth: 1
+      DownDepth: 0
+      LeftWidth: 1
+      LeftDepth: 0
     Cost: 0
     HealthBonus: 0
     DamageBonus: 0

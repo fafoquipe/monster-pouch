@@ -13,15 +13,47 @@ MonoBehaviour:
   m_Name: Upgrade1
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: kayon-double-summon
+    EffectId: wudo-extra-dolls
     Trigger: 0
     EveryAttacks: 0
     Id: kayon-double-summon
-    Name: Doble Refuerzo
-    Description: "Invoca 2 Dummys con cada s\xFAper."
+    Name: Refuerzos de madera
+    NameEs: Refuerzos de madera
+    NameEn: Wooden Reinforcements
+    AutoNameEs: Refuerzos de madera
+    AutoNameEn: Wooden Reinforcements
+    Description: "Invoca {additionalSummons} mu\xF1ecos adicionales por s\xFAper."
     Parameters:
-    - Key: count
-      Value: 4
+    - Key: additionalSummons
+      Value: 2
+    - Key: maxSummons
+      Value: 10
+    RangeArea:
+      Shape: 0
+      SquareSize: 0
+      DiamondRadius: 0
+      IncludeCenter: 0
+      UpWidth: 1
+      UpDepth: 0
+      RightWidth: 1
+      RightDepth: 0
+      DownWidth: 1
+      DownDepth: 0
+      LeftWidth: 1
+      LeftDepth: 0
+    Area:
+      Shape: 0
+      SquareSize: 0
+      DiamondRadius: 0
+      IncludeCenter: 0
+      UpWidth: 1
+      UpDepth: 0
+      RightWidth: 1
+      RightDepth: 0
+      DownWidth: 1
+      DownDepth: 0
+      LeftWidth: 1
+      LeftDepth: 0
     Cost: 3
     HealthBonus: 0
     DamageBonus: 0
@@ -31,6 +63,7 @@ MonoBehaviour:
     HealOnHit: 0
     BonusEveryHits: 0
     BonusDamage: 0
+  ProjectileVisuals: []
   Icon: {fileID: 0}
   Effect: {fileID: 0}
   Sound: {fileID: 0}

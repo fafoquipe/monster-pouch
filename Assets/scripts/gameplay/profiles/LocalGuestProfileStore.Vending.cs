@@ -25,9 +25,13 @@ namespace MonsterPouch.Gameplay.Profiles
     {
         /// <summary>Explicit earned grant only; callers must supply an approved, stable receipt.</summary>
         public GuestVendingResult CreditFreeCurrency(string receiptId,string approvedSourceId,PermanentCurrency currency,long amount)
+            => CreditFreeCurrencyCore(receiptId, approvedSourceId, currency, amount, null);
+
+        GuestVendingResult CreditFreeCurrencyCore(string receiptId,string approvedSourceId,PermanentCurrency currency,long amount,string expectedDevelopmentProfile)
         {
-            if(!VendingId(receiptId,120)||!VendingId(approvedSourceId,160)||amount<=0||!Enum.IsDefined(typeof(PermanentCurrency),currency)||
-                GuestPermanentEconomy.ReservedId(receiptId)||GuestProgressionCatalogue.Reserved(receiptId)||approvedSourceId==GuestProgressionCatalogue.ApprovalId||approvedSourceId==GuestPermanentEconomy.WelcomeApprovalId||
+            if(GuestDailyGifts.Reserved(receiptId)||approvedSourceId==GuestDailyGifts.Approval||GuestFirstWeek.Reserved(receiptId)||GuestFirstWeek.Approved(approvedSourceId)||!VendingId(receiptId,120)||!VendingId(approvedSourceId,160)||amount<=0||!Enum.IsDefined(typeof(PermanentCurrency),currency)||
+                GuestMatchVictoryReward.Reserved(receiptId)||approvedSourceId==GuestMatchVictoryReward.ApprovalId||
+                GuestShopRules.Reserved(receiptId)||GuestPermanentEconomy.ReservedId(receiptId)||GuestProgressionCatalogue.Reserved(receiptId)||approvedSourceId==GuestProgressionCatalogue.ApprovalId||approvedSourceId==GuestPermanentEconomy.WelcomeApprovalId||
                 approvedSourceId==GuestPermanentEconomy.AbilityPurchaseApprovalId||receiptId.StartsWith("tutorial-pouch:",StringComparison.Ordinal)||approvedSourceId==LocalGuestProfile.TutorialPouchApproval)
                 return VendingResult(GuestVendingStatus.InvalidRequest);
             using(Lock())
@@ -35,10 +39,30 @@ namespace MonsterPouch.Gameplay.Profiles
                 var profile=LoadExisting();
                 if(NeedsRecovery)return VendingResult(GuestVendingStatus.RecoveryRequired);
                 if(profile==null)return VendingResult(GuestVendingStatus.MissingProfile);
+                bool developmentCredit = false;
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+                if (expectedDevelopmentProfile != null)
+                {
+                    if (profile.ProfileId != expectedDevelopmentProfile ||
+                        (profile.DevelopmentMode != DevelopmentAccountMode.Fresh && profile.DevelopmentMode != DevelopmentAccountMode.AllContent) ||
+#if ERONYA_CANONICAL_SHOP_SERVER || UNITY_EDITOR
+                        profile.CanonicalGeneralShopBalances != null ||
+#endif
+                        amount > DevelopmentAccountStore.MaximumResourceGrant)
+                        return VendingResult(GuestVendingStatus.InvalidRequest, profile);
+                    developmentCredit = true;
+                }
+#else
+                if (expectedDevelopmentProfile != null) return VendingResult(GuestVendingStatus.InvalidRequest, profile);
+#endif
                 var previous=profile.WalletEvents.FirstOrDefault(e=>e.Id==receiptId);
                 if(previous!=null)return VendingResult(previous.Kind==GuestWalletEventKind.FreeCredit&&previous.SourceId==approvedSourceId&&
                     previous.Amounts.Length==1&&previous.Amounts[0].Currency==currency&&previous.Amounts[0].Amount==amount?
                     GuestVendingStatus.AlreadyApplied:GuestVendingStatus.Conflict,profile,previous);
+                // Preserve normal historical retries; only the internal DEV capability can grant new Saturnkens.
+                if(currency==PermanentCurrency.Saturncoins&&!developmentCredit)return VendingResult(GuestVendingStatus.InvalidRequest,profile);
+                if (developmentCredit && profile.FreeBalance(currency) > long.MaxValue - amount)
+                    return VendingResult(GuestVendingStatus.InvalidRequest,profile);
                 var next=CloneVending(profile);var receipt=new GuestWalletEvent{
                     Id=receiptId,SourceId=approvedSourceId,TimestampUtc=DateTime.UtcNow.ToString("O"),Kind=GuestWalletEventKind.FreeCredit,
                     Amounts=new[]{new PlayerMachineAmount{Currency=currency,Amount=amount}}

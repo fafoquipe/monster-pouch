@@ -13,27 +13,19 @@ MonoBehaviour:
   m_Name: Upgrade2
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: jabalinero-red-lastrada
+    EffectId: zarek-reactive-rage
     Trigger: 0
     EveryAttacks: 0
     Id: jabalinero-red-lastrada
-    Name: Red lastrada
-    Description: "Red: ra\xEDces {rootDuration} s; inmoviliza, permite atacar."
+    Name: "Furia Reactiva"
+    NameEs: "Furia Reactiva"
+    NameEn: "Reactive Rage"
+    AutoNameEs: "Furia Reactiva"
+    AutoNameEn: "Reactive Rage"
+    Description: "Cada aumento de daño añade {attackSpeed} % de velocidad de ataque."
     Parameters:
-    - Key: rootDuration
-      Value: 4
-    Area:
-      Shape: 0
-      SquareSize: 0
-      IncludeCenter: 0
-      UpWidth: 1
-      UpDepth: 0
-      RightWidth: 1
-      RightDepth: 0
-      DownWidth: 1
-      DownDepth: 0
-      LeftWidth: 1
-      LeftDepth: 0
+    - Key: attackSpeed
+      Value: 15
     Cost: 2
     HealthBonus: 0
     DamageBonus: 0
@@ -43,7 +35,6 @@ MonoBehaviour:
     HealOnHit: 0
     BonusEveryHits: 0
     BonusDamage: 0
-  ProjectileVisuals: []
   Icon: {fileID: 21300000, guid: 59ca4055b2aa6060bb68153ced1473cc, type: 3}
   Effect: {fileID: 0}
   Sound: {fileID: 0}

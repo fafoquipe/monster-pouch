@@ -17,15 +17,16 @@ MonoBehaviour:
     Trigger: 0
     EveryAttacks: 0
     Id: cael-savia-dorada
-    Name: Savia dorada
-    Description: "Tras Torbellino: Vida +{heal} propia y +{allyHeal} al otro aliado
-      m\xE1s herido a {range} casillas."
+    Name: "Raíces Expansivas"
+    NameEs: "Raíces Expansivas"
+    AutoNameEs: "Raíces Expansivas"
+    NameEn: "Spreading Roots"
+    AutoNameEn: "Spreading Roots"
+    Description: "Propagación: +{extraPropagationTargets} rivales y +{extraPropagationWidth} al lado del área cuadrada."
     Parameters:
-    - Key: heal
-      Value: 20
-    - Key: allyHeal
-      Value: 7
-    - Key: range
+    - Key: extraPropagationTargets
+      Value: 2
+    - Key: extraPropagationWidth
       Value: 2
     Cost: 2
     HealthBonus: 0

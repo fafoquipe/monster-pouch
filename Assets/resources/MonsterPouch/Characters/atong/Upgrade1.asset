@@ -13,15 +13,19 @@ MonoBehaviour:
   m_Name: Upgrade1
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: atong-critical-damage
+    EffectId: robtron-critical-force
     Trigger: 0
     EveryAttacks: 0
     Id: atong-critical-damage
-    Name: "Cr\xEDtico Devastador"
-    Description: "Los golpes cr\xEDticos infligen 200% de da\xF1o."
+    Name: "Fuerza Crítica"
+    NameEs: "Fuerza Crítica"
+    AutoNameEs: "Fuerza Crítica"
+    NameEn: "Critical Force"
+    AutoNameEn: "Critical Force"
+    Description: "Daño crítico: {damagePercent} %."
     Parameters:
     - Key: damagePercent
-      Value: 130
+      Value: 200
     - Key: damageOverride
       Value: -1
     Cost: 3

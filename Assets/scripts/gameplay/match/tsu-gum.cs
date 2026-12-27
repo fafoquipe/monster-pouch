@@ -45,7 +45,7 @@ namespace MonsterPouch.Gameplay.Match
         }
         void ColoredGum(ActorClock actor)
         {
-            var ally = actors.Where(a => a != actor && a.Unit != null && a.Unit.IsAlive && a.Unit.CurrentCell != null && a.Unit.Side == actor.Unit.Side)
+            var ally = actors.Where(a => a != actor && a.Unit != null && a.Unit.IsAlive && !a.Unit.IsProtectedDuringJump && a.Unit.CurrentCell != null && a.Unit.Side == actor.Unit.Side)
                 .OrderBy(a => Distance(actor.Unit.CurrentCell, a.Unit.CurrentCell))
                 .ThenBy(a => a.Unit.UnitId, StringComparer.Ordinal).FirstOrDefault() ?? actor;
             gumGifts.Add(new GumGift
@@ -62,7 +62,7 @@ namespace MonsterPouch.Gameplay.Match
             foreach (var gift in gumGifts.ToArray())
             {
                 var source = gift.Source.Unit; var target = gift.Target.Unit;
-                if (target == null || !target.IsAlive || target.CombatResetVersion != gift.TargetVersion || target.CurrentCell == null)
+                if (target == null || !target.IsAlive || target.IsProtectedDuringJump || target.CombatResetVersion != gift.TargetVersion || target.CurrentCell == null)
                 { gumGifts.Remove(gift); continue; }
                 if (!gift.Released)
                 {

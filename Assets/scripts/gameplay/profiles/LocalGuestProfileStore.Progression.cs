@@ -19,42 +19,6 @@ namespace MonsterPouch.Gameplay.Profiles
         public GuestProgressionResult ClaimProgressionMilestone(MatchConfig catalogue, GuestPouchRoomConfiguration resources,
             string milestoneId, DateTime utc) => ClaimProgressionMilestoneCore(catalogue,resources,milestoneId,utc,PouchRoll);
 
-        internal GuestProgressionResult ClaimProgressionMilestoneCore(MatchConfig catalogue, GuestPouchRoomConfiguration resources,
-            string milestoneId, DateTime utc, Func<int,int> roll)
-        {
-            var milestone=GuestProgressionCatalogue.Milestone(milestoneId);
-            if(milestone==null||roll==null) return RoadResult(GuestProgressionStatus.InvalidRequest);
-            if(!RoadInputs(catalogue,resources,utc,out var approved,out var reason)) return RoadResult(GuestProgressionStatus.NeedsConfiguration,reason:reason);
-            using(Lock()) {
-                var profile=LoadExisting(); var status=RoadStatus(profile,catalogue);
-                if(status!=GuestProgressionStatus.Ready) return RoadResult(status,profile);
-                var prior=profile.ProgressionClaims.FirstOrDefault(c=>c.MilestoneId==milestoneId);
-                if(prior!=null) return RoadResult(GuestProgressionStatus.AlreadyApplied,profile,claim:prior);
-                if(profile.HighestTrophies<milestone.RequiredTrophies) return RoadResult(GuestProgressionStatus.Locked,profile);
-                var next=ClonePouchProfile(profile);
-                var claim=new GuestProgressionClaim {MilestoneId=milestoneId,TimestampUtc=utc.ToString("O",CultureInfo.InvariantCulture)};
-                if(milestone.Reward.Kind==GuestRoadRewardKind.Currency) {
-                    next.WalletEvents.Add(new GuestWalletEvent {Id=GuestProgressionCatalogue.ClaimId(milestoneId),
-                        SourceId=GuestProgressionCatalogue.ApprovalId,TimestampUtc=claim.TimestampUtc,Kind=GuestWalletEventKind.FreeCredit,
-                        Amounts=new[]{new PlayerMachineAmount {Currency=milestone.Reward.Currency,Amount=milestone.Reward.Amount}}});
-                } else {
-                    claim.PouchId="road-pouch-"+milestoneId;
-                    var order=milestone.Reward.Kind==GuestRoadRewardKind.FactionPouch?
-                        GuestProgressionCatalogue.GetWorld(milestone.WorldId).CharacterIds:Array.Empty<string>();
-                    try {
-                        // Fisher-Yates gives a uniform first eligible member after later ownership changes.
-                        for(int i=order.Length-1;i>0;i--) { int j=CheckedPouchRoll(roll,i+1); var old=order[i];order[i]=order[j];order[j]=old; }
-                        next.ProgressionPouches.Add(new GuestProgressionPouch {Id=claim.PouchId,MilestoneId=milestoneId,
-                            WorldId=milestone.WorldId,ClaimedUtc=claim.TimestampUtc,Kind=milestone.Reward.Kind,CharacterOrder=order,
-                            CharacterRoll=milestone.Reward.Kind==GuestRoadRewardKind.FactionPouch?CheckedPouchRoll(roll,10000):-1,
-                            GroupRoll=CheckedPouchRoll(roll,10000),EronyaWeight=GuestProgressionCatalogue.NewCharacterGroupWeight,LegacyWeight=GuestProgressionCatalogue.LegacyCharacterGroupWeight,
-                            ResourceRoll=CheckedPouchRoll(roll,10000),Configuration=approved});
-                    } catch(ArgumentOutOfRangeException error) {return RoadResult(GuestProgressionStatus.InvalidRequest,profile,reason:error.Message);}
-                }
-                next.ProgressionClaims.Add(claim); CommitPouchProfile(next);
-                return RoadResult(GuestProgressionStatus.Claimed,next,claim:claim);
-            }
-        }
         public GuestProgressionResult OpenProgressionPouch(MatchConfig catalogue, GuestPouchRoomConfiguration resources,
             string pouchId, DateTime utc)
         {
@@ -72,11 +36,14 @@ namespace MonsterPouch.Gameplay.Profiles
                 var next=ClonePouchProfile(profile);
                 var eligible=pouch.CharacterOrder.Where(id=>!next.OwnsCharacter(id)).ToArray();
                 var opening=new GuestProgressionOpening {PouchId=pouch.Id,TimestampUtc=utc.ToString("O",CultureInfo.InvariantCulture),
-                    EligibleCharacterIds=eligible,RewardKind=GuestProgressionCatalogue.CharacterPrize(pouch.CharacterRoll,eligible.Length)?
+                    EligibleCharacterIds=eligible,RewardKind=(pouch.Kind==GuestRoadRewardKind.BasicPouch?
+                        GuestNormalPouchPolicy.CharacterPrize(pouch.Configuration,pouch.CharacterRoll,eligible.Length):
+                        GuestProgressionCatalogue.CharacterPrize(pouch.CharacterRoll,eligible.Length,pouch.Configuration))?
                         GuestPouchRewardKind.Character:GuestPouchRewardKind.Resources};
                 string grantId=GuestProgressionCatalogue.OpenId(pouchId);
                 if(opening.RewardKind==GuestPouchRewardKind.Character) {
-                    opening.CharacterId=GuestProgressionCatalogue.SelectCharacter(eligible,pouch.GroupRoll,pouch.EronyaWeight,pouch.LegacyWeight);
+                    opening.CharacterId=pouch.Kind==GuestRoadRewardKind.BasicPouch?eligible[0]:
+                        GuestProgressionCatalogue.SelectCharacter(eligible,pouch.GroupRoll,pouch.EronyaWeight,pouch.LegacyWeight);
                     next.CharacterUnlocks.Add(new GuestCharacterUnlockReceipt {ReceiptId=grantId,CharacterId=opening.CharacterId,
                         Source=GuestUnlockSource.NormalPouch,TimestampUtc=opening.TimestampUtc});
                 } else {
@@ -85,6 +52,8 @@ namespace MonsterPouch.Gameplay.Profiles
                     next.WalletEvents.Add(new GuestWalletEvent {Id=grantId,SourceId=GuestProgressionCatalogue.ApprovalId,
                         TimestampUtc=opening.TimestampUtc,Kind=GuestWalletEventKind.FreeCredit,Amounts=opening.Amounts});
                 }
+                if(opening.RewardKind==GuestPouchRewardKind.Character)
+                    EnsureCharacterTricks(next,catalogue,opening.CharacterId,GuestUnlockSource.NormalPouch,opening.TimestampUtc);
                 next.ProgressionOpenings.Add(opening); CommitPouchProfile(next);
                 return RoadResult(GuestProgressionStatus.Opened,next,opening:opening);
             }
@@ -114,7 +83,7 @@ namespace MonsterPouch.Gameplay.Profiles
         static GuestProgressionResult RoadResult(GuestProgressionStatus status,LocalGuestProfile profile=null,
             GuestProgressionClaim claim=null,GuestProgressionOpening opening=null,string reason=null) => new GuestProgressionResult {
                 Status=status,Profile=profile,Snapshot=profile==null?null:GuestProgressionView.Create(profile),
-                ClaimReceipt=claim,OpenReceipt=opening,Reason=reason
+                ClaimReceipt=claim,OpenReceipt=opening,Reason=reason,EconomyRewardId=claim?.EconomyRewardId
             };
     }
     public static class GuestProgressionView
@@ -124,24 +93,45 @@ namespace MonsterPouch.Gameplay.Profiles
             if(profile==null)throw new ArgumentNullException(nameof(profile));
             var current=GuestProgressionCatalogue.CurrentWorld(profile.Trophies);
             var reached=GuestProgressionCatalogue.ReachedWorldIds(profile);
+            GuestProgressionMilestone[] milestones;
+            try { milestones=GuestProgressionCatalogue.Milestones; }
+            catch(ArgumentException) {
+                milestones=GuestProgressionCatalogue.MetadataMilestones;
+                foreach(var m in milestones) {
+                    var claimed=profile.ProgressionClaims.FirstOrDefault(c=>c.MilestoneId==m.Id);
+                    if(m.Reward.Kind==GuestRoadRewardKind.Currency&&claimed!=null)
+                        m.Reward.Amount=claimed.RewardVersion==2?claimed.RewardAmounts.Single().Amount:20;
+                }
+            }
+            // Claimed tooltips show what was actually committed, not today's editable table.
+            foreach(var m in milestones.Where(m=>m.Reward.Kind==GuestRoadRewardKind.Currency)) {
+                var claimed=profile.ProgressionClaims.FirstOrDefault(c=>c.MilestoneId==m.Id);
+                if(claimed!=null)m.Reward.Amount=claimed.RewardVersion==2?claimed.RewardAmounts.Single().Amount:20;
+            }
             return new GuestProgressionSnapshot {
                 CurrentTrophies=profile.Trophies,HighestTrophies=profile.HighestTrophies,CurrentWorldId=current,
-                CurrentStep=GuestProgressionCatalogue.CurrentStep(profile.Trophies),Completed=profile.HighestTrophies>=1500,IsAtFinalWorld=profile.Trophies>=1500,
-                Worlds=GuestProgressionCatalogue.Worlds.Select(w=>{
+                CurrentStep=GuestProgressionCatalogue.CurrentStep(profile.Trophies),Completed=profile.HighestTrophies>=GuestProgressionCatalogue.FinalTrophies,IsAtFinalWorld=profile.Trophies>=GuestProgressionCatalogue.RoyalEntrance,
+                Worlds=GuestProgressionCatalogue.RoadWorlds.Select(w=>{
                     bool available=w.CharacterIds.Any(id=>!profile.OwnsCharacter(id));
                     return new GuestProgressionWorldSnapshot {Id=w.Id,BoardId=w.BoardId,StartTrophies=w.StartTrophies,EndTrophies=w.EndTrophies,
-                        Reached=reached.Contains(w.Id),IsCurrent=current==w.Id,CanReceiveNewCharacter=available,
-                        CharacterChanceBasisPoints=available?2000:0,
+                        Reached=w.Id=="royal"?profile.HighestTrophies>=w.StartTrophies:reached.Contains(w.Id),IsCurrent=current==w.Id,CanReceiveNewCharacter=available,
+                        CharacterChanceBasisPoints=available?GuestProgressionCatalogue.CharacterChanceBasisPoints:0,
                         Characters=w.CharacterIds.Select(id=>new GuestProgressionCharacterSnapshot {Id=id,Owned=profile.OwnsCharacter(id)}).ToArray()};
                 }).ToArray(),
-                Milestones=GuestProgressionCatalogue.Milestones.Select(m=>new GuestProgressionMilestoneSnapshot {Id=m.Id,WorldId=m.WorldId,
+                Milestones=milestones.Select(m=>new GuestProgressionMilestoneSnapshot {Id=m.Id,WorldId=m.WorldId,
                     RequiredTrophies=m.RequiredTrophies,Reward=m.Reward,State=profile.ProgressionClaims.Any(c=>c.MilestoneId==m.Id)?GuestMilestoneState.Claimed:
-                        profile.HighestTrophies>=m.RequiredTrophies?GuestMilestoneState.Claimable:GuestMilestoneState.Locked}).ToArray(),
+                        profile.Trophies>=m.RequiredTrophies?GuestMilestoneState.Claimable:GuestMilestoneState.Locked}).ToArray(),
                 Pouches=profile.ProgressionPouches.Select(p=>{
                     bool opened=profile.ProgressionOpenings.Any(o=>o.PouchId==p.Id),available=p.CharacterOrder.Any(id=>!profile.OwnsCharacter(id));
                     return new GuestProgressionPouchSnapshot {Id=p.Id,WorldId=p.WorldId,Kind=p.Kind,Opened=opened,CanOpen=!opened,
-                        CanReceiveNewCharacter=available,CharacterChanceBasisPoints=available?2000:0};
-                }).ToArray()
+                        CanReceiveNewCharacter=available,CharacterChanceBasisPoints=available?(p.Kind==GuestRoadRewardKind.BasicPouch?p.Configuration.BasicCharacterChanceBasisPoints:GuestProgressionCatalogue.FactionCharacterChance(p.Configuration)):0};
+                }).Concat(profile.EconomyPouches.Where(p=>p.SourceId.StartsWith("road-reward-v2-",StringComparison.Ordinal)).Select(p=> {
+                    bool opened=profile.EconomyOpenings.Any(o=>o.PouchId==p.Instance.Id);
+                    int chance=(int)(GuestEconomyRewards.Odds(profile,p).EffectiveCharacterPercentage*100);
+                    return new GuestProgressionPouchSnapshot {Id=p.Instance.Id,WorldId=p.Instance.WorldId,
+                        Kind=p.Table.Id=="royal"?GuestRoadRewardKind.RoyalPouch:p.Table.Id=="faction"?GuestRoadRewardKind.FactionPouch:GuestRoadRewardKind.BasicPouch,
+                        Opened=opened,CanOpen=!opened,CanReceiveNewCharacter=chance>0,CharacterChanceBasisPoints=chance};
+                })).ToArray()
             };
         }
     }

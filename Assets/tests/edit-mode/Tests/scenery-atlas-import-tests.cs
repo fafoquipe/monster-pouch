@@ -1,3 +1,4 @@
+using MonsterPouch.Gameplay.Presentation;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEditor.U2D;
@@ -5,16 +6,33 @@ using UnityEngine;
 
 public sealed class SceneryAtlasImportTests
 {
-    [Test] public void ParkAtlasPreservesPixelFilteringAndAndroidCompression()
+    [TestCase("classic")]
+    [TestCase("lounge")]
+    [TestCase("royal")]
+    [TestCase("naturalis")]
+    [TestCase("aquarion")]
+    [TestCase("geothar")]
+    [TestCase("volkanar")]
+    [TestCase("casino-night")]
+    [TestCase("aireola")]
+    public void SelectableMapKeepsItsCurrentBoardLobbyAndMiniature(string id)
     {
-        AssertPixelAtlas("Assets/art/ambientations/modular/park-pieces.spriteatlasv2");
+        var board=Resources.Load<NationBoardArtwork>("MonsterPouch/Styles/Nations/"+id);
+        var lobby=LobbyArtwork.Find(id);
+        Assert.IsNotNull(board,id);
+        Assert.AreEqual(id,board.NationId);
+        Assert.IsNotNull(board.CombatPanorama,id+" combat panorama");
+        Assert.IsNotNull(board.EnvironmentPlate,id+" environment plate");
+        Assert.IsNotNull(board.RegisteredFrame,id+" registered frame");
+        Assert.IsNotNull(board.LobbyBackground,id+" menu background");
+        Assert.IsNotNull(board.Miniature,id+" miniature");
+        Assert.IsNotNull(lobby,id+" lobby");
+        Assert.IsNotNull(lobby.Background,id+" clean lobby background");
+        Assert.IsNotNull(lobby.Pedestal,id+" separate pedestal");
     }
-
     [TestCase("brief-classic-cabinet-v2")]
     [TestCase("brief-lounge-cabinet-v2")]
     [TestCase("brief-royal-cabinet-v2")]
-    [TestCase("casino-accessories-props")]
-    [TestCase("royal-props")]
     [TestCase("furniture-props")]
     public void ModularAtlasPreservesPixelFilteringAndAndroidCompression(string sheet)
     {

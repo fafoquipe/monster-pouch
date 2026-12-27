@@ -5,8 +5,15 @@ using UnityEngine;
 
 namespace MonsterPouch.Gameplay.Match
 {
-    public enum FormationPreference { Front, Middle, Back }
-    public enum TargetPolicy { NearestReachable, LowestHealth }
+    public enum FormationPreference
+    {
+        [InspectorName("1 · Front")] Front = 0,
+        [InspectorName("3 · Middle")] Middle = 1,
+        [InspectorName("5 · Back")] Back = 2,
+        [InspectorName("2 · Front-middle")] FrontMiddle = 3,
+        [InspectorName("4 · Back-middle")] BackMiddle = 4
+    }
+    public enum TargetPolicy { NearestReachable, LowestHealth, FarthestReachable, MostMissingHealth }
     public enum AttackKind { Melee, Ranged }
     public enum AbilityTrigger { Passive, Energy, EveryAttacks }
 
@@ -20,14 +27,27 @@ namespace MonsterPouch.Gameplay.Match
     [Serializable]
     public sealed class TrickDefinition
     {
+#if !ERONYA_BOT_BETA
+        internal TrickDefinition WithResolvedParameters(AbilityParameter[] parameters)
+        {
+            var copy = (TrickDefinition)MemberwiseClone();
+            copy.Parameters = parameters;
+            return copy;
+        }
+#endif
         // Stable behavior key. Description is presentation only and never parsed by combat.
         public string EffectId;
         public AbilityTrigger Trigger;
         [Min(0)] public int EveryAttacks;
         public string Id;
         public string Name;
+        // Optional authored translations. Legacy Name and stable IDs remain intact.
+        public string NameEs,NameEn;
+        [HideInInspector] public string AutoNameEs,AutoNameEn;
         [TextArea] public string Description;
         public AbilityParameter[] Parameters = Array.Empty<AbilityParameter>();
+        // Target acquisition and effect footprints are independent. Original preserves range parameters.
+        public AbilityAreaDefinition RangeArea = new AbilityAreaDefinition();
         public AbilityAreaDefinition Area = new AbilityAreaDefinition();
         [Min(0)] public int Cost;
         [Min(0)] public int HealthBonus;
@@ -43,14 +63,69 @@ namespace MonsterPouch.Gameplay.Match
     [Serializable]
     public sealed class UnitDefinition
     {
+#if !ERONYA_BOT_BETA
+        // Both modes apply the same landing bonus. Only solo uses the faster first cadence.
+        public UnitDefinition ForSoloBalance() => WithPinnyBalance(true);
+        internal UnitDefinition WithPinnyBalance(bool solo)
+        {
+            if (Id != "bugui" || !UsesDocumentedRules || BaseAbility?.EffectId != "pinny-landed-escalation")
+                return this;
+
+            const float previousInterval = 2.8f, revisedInterval = 2.1f;
+            var parameters = AbilityBalance.Resolve(BaseAbility);
+            var initial = Array.Find(parameters, p => p.Key == "initialInterval");
+            if (initial == null) return this;
+            // Preserve a custom attack interval, or a legacy ability-only edit.
+            // Always supply the same interval to the sheet and the precision clock.
+            float interval = AttackInterval;
+            if (solo && Mathf.Approximately(interval, previousInterval))
+                interval = initial.Value > 0 && !Mathf.Approximately(initial.Value, previousInterval)
+                    ? initial.Value : revisedInterval;
+            var escalation = Effects?.Escalator;
+            var speed = Array.Find(parameters, p => p.Key == "speedPercent");
+            int row = escalation == null ? -1 : Array.FindIndex(escalation, e => e != null && e.Enabled &&
+                e.RequiredTrick < 0 && e.Trigger == EffectTrigger.BasicHits && e.Payloads != null);
+            int slot = row < 0 ? -1 : Array.FindIndex(escalation[row].Payloads, e => e != null &&
+                e.Effect == RuleEffectId.Enrage && e.Target == EffectTarget.Self && e.Stacking == EffectStacking.Accumulate);
+            bool buff = slot >= 0 && speed != null && Mathf.Approximately(escalation[row].Payloads[slot].Amount,15f);
+            if (!buff && Mathf.Approximately(AttackInterval, interval) && Mathf.Approximately(initial.Value, interval))
+                return this;
+            var copy = (UnitDefinition)MemberwiseClone();
+            copy.AttackInterval = initial.Value = interval;
+            // Copy only the edited path. The signed catalogue and other teams may share
+            // every original object. No work is done per attack or per simulation tick.
+            if (buff)
+            {
+                speed.Value = 25f;
+                copy.Effects = Effects.WithEscalationAmount(row, slot, speed.Value);
+            }
+            copy.BaseAbility = BaseAbility.WithResolvedParameters(parameters);
+            return copy;
+        }
+#endif
         public CombatRuleset Ruleset;
         public CombatDamageType BasicDamageType;
         [HideInInspector] public int BaseArmor; // Save compatibility; no gameplay effect.
         public TrickDefinition PassiveAbility;
         public bool UsesDocumentedRules;
+        public CharacterEffectProfiles Effects = new CharacterEffectProfiles();
+        [Range(0,100)] public float BasicSlowPercent;
+        [Min(0)] public float BasicSlowDuration;
+        [Min(0)] public float BasicBurnDamage,BasicBurnDuration;
+        [Min(0)] public float BasicStunDuration;
+        public bool BasicEffectsAuthored;
+        public BasicEffectAssignment[] BasicEffects=Array.Empty<BasicEffectAssignment>();
+        public bool BasicPiercing;
+        [Min(0)] public float BasicAllyHeal,BasicProjectileRange,BasicProjectileWidth;
+        [Min(0)] public float BasicEnergyDrain,BasicDisarmDuration;
+        public AbilityAreaDefinition BasicRangeArea=new AbilityAreaDefinition();
+        public AbilityAreaDefinition BasicImpactArea=new AbilityAreaDefinition();
+        public bool BasicImpactAtCaster;
         public AttackKind AttackKind;
         public string BasicAttackName;
+        public string BasicAttackNameEs,BasicAttackNameEn;
         [TextArea] public string BasicAttackDescription;
+        [HideInInspector] public int MechanicsRevision;
         public string SourceDocument;
         public string SourcePages;
         [Tooltip("Base stats, costs and energy rates are provisional where the source omits them.")]
@@ -81,6 +156,35 @@ namespace MonsterPouch.Gameplay.Match
         public FormationPreference Formation = FormationPreference.Front;
         public TrickDefinition BaseAbility = new TrickDefinition();
         public TrickDefinition[] Tricks = new TrickDefinition[3];
+
+        // Purchases, animation profiles and artwork keep their original slot keys.
+        static readonly Dictionary<string, string[]> trickSheetOrder = new Dictionary<string, string[]>(StringComparer.Ordinal)
+        {
+            { "anuik", new[] { "anuik-second-revive", "anuik-bounce", "anuik-revive-impact" } },
+            { "gochan", new[] { "gochan-burn", "gochar-expanded-leaf", "gochan-anti-heal" } },
+            { "jazar", new[] { "jazzy-potent-slow", "jazzy-wide-barrels", "jazzy-extra-barrels" } },
+            { "kayon", new[] { "wudo-extra-dolls", "wudo-reinforced-dolls", "wudo-doll-legacy" } }
+        };
+
+        public List<int> TrickDisplayOrder()
+        {
+            int count = Math.Min(3, Tricks?.Length ?? 0);
+            var slots = new List<int>(count);
+            if (Id != null && trickSheetOrder.TryGetValue(Id, out var effects))
+            {
+                foreach (string effect in effects)
+                {
+                    int index = Array.FindIndex(Tricks ?? Array.Empty<TrickDefinition>(), 0, count,
+                        trick => (trick?.EffectId ?? trick?.Id) == effect);
+                    if (index >= 0) slots.Add(index);
+                }
+            }
+            // Include custom or legacy abilities that are absent from the character sheet.
+            for (int index = 0; index < count; index++)
+                if (!slots.Contains(index)) slots.Add(index);
+            return slots;
+        }
+
         public TrickDefinition MonsterUpgrade;
         [Min(0)] public int RevivesPerCombat;
         [Range(.01f, 1f)] public float ReviveHealthFraction = .5f;
@@ -99,6 +203,8 @@ namespace MonsterPouch.Gameplay.Match
     [CreateAssetMenu(menuName = "Monster Pouch/Match Config", fileName = "match-config")]
     public sealed class MatchConfig : ScriptableObject
     {
+        public GlobalEffectRules GlobalEffects = new GlobalEffectRules();
+        [InspectorName("Frenesí final")] public FrenzySettings Frenzy = new FrenzySettings();
         public const int CopiesPerWhelp = 4;
         public const int OfferSlots = 3;
         public const int FreeRerollsPerRound = 4;
@@ -123,7 +229,19 @@ namespace MonsterPouch.Gameplay.Match
         public UnitDefinition[] Units = DefaultUnits();
         public MatchConfig CreateRuntimeConfig()
         {
+            // Do not pass the live roster back through Unity's native object cloner.
+            // Serializing a running config can materialize null managed fields on the source.
+            // The opponent needs its own balance, without touching the signed online catalogue.
+#if ERONYA_BOT_BETA
             var copy=Instantiate(this);
+#else
+            var copy=Characters!=null && Characters.Length>0 ? Instantiate(this) : CreateInstance<MatchConfig>();
+            copy.OpeningAbilityWindowSeconds=OpeningAbilityWindowSeconds;
+            copy.ReturnSoldCopies=ReturnSoldCopies;
+            copy.TeamWhelpLimit=TeamWhelpLimit;
+#endif
+            copy.GlobalEffects=JsonUtility.FromJson<GlobalEffectRules>(JsonUtility.ToJson(GlobalEffects??new GlobalEffectRules()));
+            copy.Frenzy=(Frenzy??new FrenzySettings()).Snapshot();
             copy.RoundUI=JsonUtility.FromJson<RoundPresentationSettings>(JsonUtility.ToJson(RoundUI??new RoundPresentationSettings()));
             if(Characters!=null&&Characters.Length>0)
             {
@@ -140,6 +258,15 @@ namespace MonsterPouch.Gameplay.Match
                 copy.Units=new UnitDefinition[Units.Length];
                 for(int i=0;i<Units.Length;i++)copy.Units[i]=Units[i]==null?null:JsonUtility.FromJson<UnitDefinition>(JsonUtility.ToJson(Units[i]));
             }
+#if ERONYA_BOT_BETA
+            // The stand-alone preview has its own roster and no Miko progression.
+            copy.Units=Array.FindAll(copy.Units,u=>u==null||u.Id!="miko");
+#endif
+#if !ERONYA_BOT_BETA
+            for(int i=0;i<copy.Units.Length;i++)
+                if(copy.Units[i]?.Id=="bugui")copy.Units[i]=copy.Units[i].WithPinnyBalance(false);
+#endif
+            foreach(var definition in copy.Units)SeloraSheetDefinition.Apply(definition);
             // Only plain gameplay values belong to a running match and its network fingerprint.
             copy.Characters=Array.Empty<MonsterPouch.Gameplay.Characters.CharacterDefinition>();
             copy.RoundIncome=RoundIncome==null?Array.Empty<int>():(int[])RoundIncome.Clone();
@@ -235,8 +362,15 @@ namespace MonsterPouch.Gameplay.Match
                 back = side == BoardSide.Blue ? Mathf.Max(back, cell.y) : Mathf.Min(back, cell.y);
             }
             FormationPreference preference = definition != null ? definition.Formation : FormationPreference.Middle;
-            float preferredY = preference == FormationPreference.Front ? front :
-                preference == FormationPreference.Back ? back : (front + back) * 0.5f;
+            float depthFraction = .5f;
+            switch (preference)
+            {
+                case FormationPreference.Front: depthFraction = 0f; break;
+                case FormationPreference.FrontMiddle: depthFraction = .25f; break;
+                case FormationPreference.BackMiddle: depthFraction = .75f; break;
+                case FormationPreference.Back: depthFraction = 1f; break;
+            }
+            float preferredY = Mathf.Lerp(front, back, depthFraction);
             result.Sort((a, b) =>
             {
                 int depth = Mathf.Abs(a.y - preferredY).CompareTo(Mathf.Abs(b.y - preferredY));

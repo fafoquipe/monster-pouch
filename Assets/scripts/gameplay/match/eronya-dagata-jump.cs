@@ -21,20 +21,28 @@ namespace MonsterPouch.Gameplay.Match
         int DagataPhaseTicks(ActorClock actor,string key,float fallback)=>
             AbilityTiming.Ticks(Math.Max(0,V(actor,DagataOpeningEffect,key,fallback)));
 
-        void BeginDagataJump(ActorClock actor,EronyaVolkanarState state,ActorClock target,BoardCell destination)
+        bool BeginDagataJump(ActorClock actor,EronyaVolkanarState state,ActorClock target,BoardCell destination)
         {
             if(!EronyaValidActor(actor)||actor.Unit.IsStunned||actor.Unit.IsRooted||actor.Unit.IsBeingPulled||
-                actor.Unit.IsFlying||actor.StunUntil>tick||actor.RootUntil>tick||!board.TryReserveCell(actor.Unit,destination))return;
-            state.JumpFrom=actor.Unit.CurrentCell;state.JumpTo=destination;state.JumpTarget=target;
-            state.JumpTargetVersion=target.Unit.CombatResetVersion;state.JumpLanded=false;state.JumpActive=true;
-            state.JumpTiming=new DagataJumpTiming(tick,DagataPhaseTicks(actor,"castDuration",.2f),
-                DagataPhaseTicks(actor,"travelDuration",.4f),DagataPhaseTicks(actor,"holdDuration",.1f),
-                DagataPhaseTicks(actor,"recoveryDuration",.2f));
-            actor.AbilityMotionUntil=Math.Max(actor.AbilityMotionUntil,state.JumpTiming.End);
-            actor.NextAttack=Math.Max(actor.NextAttack,state.JumpTiming.End);
-            actor.NextMove=Math.Max(actor.NextMove,state.JumpTiming.End);
-            actor.Unit.SetState(UnitState.Moving);
-            AdvanceDagataJump(actor,state); // Explicit zero phases complete immediately, once.
+                actor.Unit.IsFlying||actor.StunUntil>tick||actor.RootUntil>tick||!board.TryReserveCell(actor.Unit,destination))return false;
+            try
+            {
+                state.JumpFrom=actor.Unit.CurrentCell;state.JumpTo=destination;state.JumpTarget=target;
+                state.JumpTargetVersion=target.Unit.CombatResetVersion;state.JumpLanded=false;state.JumpActive=true;state.HiddenBladeReady=false;
+                state.JumpTiming=new DagataJumpTiming(tick,DagataPhaseTicks(actor,"castDuration",.2f),
+                    DagataPhaseTicks(actor,"travelDuration",.4f),DagataPhaseTicks(actor,"holdDuration",.1f),
+                    DagataPhaseTicks(actor,"recoveryDuration",.2f));
+                actor.AbilityMotionUntil=Math.Max(actor.AbilityMotionUntil,state.JumpTiming.End);
+                actor.NextAttack=Math.Max(actor.NextAttack,state.JumpTiming.End);
+                actor.NextMove=Math.Max(actor.NextMove,state.JumpTiming.End);
+                actor.Unit.SetState(UnitState.Moving);
+                actor.Unit.BindJumpProtection(()=>state.JumpActive&&!state.JumpLanded&&
+                    state.ResetVersion==actor.Unit.CombatResetVersion&&tick>=state.JumpTiming.Depart&&tick<state.JumpTiming.Land&&
+                    V(actor,DagataOpeningEffect,"airborneProtection",1f)>0);
+                AdvanceDagataJump(actor,state); // Explicit zero phases complete immediately, once.
+                return true;
+            }
+            catch { CancelDagataJump(actor,state);board.CancelReservation(actor.Unit);throw; }
         }
 
         void CancelDagataJump(ActorClock actor,EronyaVolkanarState state)
@@ -46,6 +54,7 @@ namespace MonsterPouch.Gameplay.Match
             if(actor.NextAttack==end)actor.NextAttack=tick;
             if(actor.NextMove==end)actor.NextMove=tick;
             state.JumpActive=false;
+            if(actor.Unit!=null)actor.Unit.BindJumpProtection(null);
             if(!state.JumpLanded)state.HiddenBladeReady=false;
             if(actor.Unit!=null&&actor.Unit.IsAlive)actor.Unit.SetState(UnitState.Idle);
         }
@@ -77,16 +86,24 @@ namespace MonsterPouch.Gameplay.Match
                 !ReferenceEquals(actor.Unit.ReservedCell,state.JumpTo)||!ReferenceEquals(state.JumpTo?.ReservedBy,actor.Unit)||
                 !EronyaValidActor(state.JumpTarget)||state.JumpTarget.Unit.CombatResetVersion!=state.JumpTargetVersion;
             else invalid|=!ReferenceEquals(actor.Unit.CurrentCell,state.JumpTo);
-            if(invalid){CancelDagataJump(actor,state);return;}
+            if(invalid)
+            {
+                bool targetDied=!state.JumpLanded&&state.JumpTarget?.Unit!=null&&!state.JumpTarget.Unit.IsAlive;
+                CancelDagataJump(actor,state);
+                if(targetDied&&EronyaValidActor(actor))EronyaVolkanarOpeningJump(actor,state);
+                return;
+            }
             if(!state.JumpLanded&&tick>=state.JumpTiming.Land)
             {
                 if(!board.ConfirmMove(actor.Unit)){CancelDagataJump(actor,state);return;}
                 state.JumpLanded=true;actor.LastCell=state.JumpTo;lastChangeTick=tick;
                 EronyaSetBasicTarget(actor,state.JumpTarget);
-                state.HiddenBladeReady=EronyaHasTrick(actor,0);
-                if(EronyaHasTrick(actor,1))
-                    EronyaShield(actor,actor,"dagata-humo-protector",EronyaVolkanarInt(actor,"dagata-humo-protector","shield",10),
-                        EronyaVolkanarTicks(actor,"dagata-humo-protector","duration",3));
+                state.HiddenBladeReady=true;
+                if(EronyaHasTrick(actor,0))
+                {
+                    actor.StealthUntil=tick + FrenzyDuration(RuleEffectId.Invisible, EffectDurationTicks(V(actor,"dagata-hoja-oculta","duration",1)));
+                    actor.Unit.IsInvisible=actor.StealthUntil>tick;
+                }
                 EronyaState(actor).Module?.Moved?.Invoke(state.JumpFrom,state.JumpTo,false);
                 EronyaPublishDisplacement(new CombatDisplacementSnapshot(actor.Unit,state.JumpFrom,state.JumpTo,
                     CombatDisplacementKind.OpeningJump,++eronyaEventSequence,state.JumpTiming.Start,tick,false));

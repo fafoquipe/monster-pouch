@@ -44,12 +44,58 @@ public sealed class DevelopmentAccountModeTests
         if (Directory.Exists(directory)) Directory.Delete(directory, true);
     }
 
-    [Test] public void DefaultDevelopmentOwnsAll44AndAbilitiesWithoutWalletOrCombatChanges()
+    [TestCase(PermanentCurrency.Earthcoins)]
+    [TestCase(PermanentCurrency.Suncoins)]
+    [TestCase(PermanentCurrency.Saturncoins)]
+    public void ResourceGrantAdds20ExactlyOnceAndPersists(PermanentCurrency currency)
+    {
+        var before=accounts.Open(catalogue); long balance=before.FreeBalance(currency);
+        string generation=accounts.GenerationId,request=Guid.NewGuid().ToString("N");
+        var result=accounts.CreditResources(generation,before.ProfileId,request,currency,20);
+        Assert.AreEqual(GuestVendingStatus.Committed,result.Status);
+        Assert.AreEqual(balance+20,result.Profile.FreeBalance(currency));
+        string saved=File.ReadAllText(ProfilePath);
+        Assert.AreEqual(GuestVendingStatus.AlreadyApplied,accounts.CreditResources(generation,before.ProfileId,request,currency,20).Status);
+        Assert.AreEqual(saved,File.ReadAllText(ProfilePath));
+        Assert.AreEqual(GuestVendingStatus.Conflict,accounts.CreditResources(generation,before.ProfileId,request,currency,21).Status);
+        Assert.AreEqual(balance+20,new DevelopmentAccountStore(directory).Open(catalogue).FreeBalance(currency));
+        Assert.AreEqual(saved,File.ReadAllText(ProfilePath));
+        foreach(PermanentCurrency other in Enum.GetValues(typeof(PermanentCurrency)))
+            if(other!=currency)Assert.AreEqual(before.FreeBalance(other),result.Profile.FreeBalance(other));
+        Assert.AreEqual(before.Trophies,result.Profile.Trophies);
+        CollectionAssert.AreEquivalent(before.GetOwnedCharacterIds(),result.Profile.GetOwnedCharacterIds());
+    }
+
+    [Test] public void ResourceGrantRejectsLimitsIdentityOldGenerationAndNormalAccount()
+    {
+        var profile=accounts.Open(catalogue); string generation=accounts.GenerationId;
+        string normalDirectory=Path.Combine(directory,"GuestProfile");
+        var normal=new LocalGuestProfileStore(normalDirectory); var normalProfile=normal.OpenOrCreate(false);
+        string normalPath=Path.Combine(normalDirectory,"guest-profile.json"),normalBytes=File.ReadAllText(normalPath);
+        string saved=File.ReadAllText(ProfilePath);
+        foreach(long amount in new[]{0L,-1L,DevelopmentAccountStore.MaximumResourceGrant+1,long.MaxValue})
+            Assert.AreEqual(GuestVendingStatus.InvalidRequest,accounts.CreditResources(generation,profile.ProfileId,Guid.NewGuid().ToString("N"),PermanentCurrency.Saturncoins,amount).Status);
+        Assert.AreEqual(GuestVendingStatus.InvalidRequest,accounts.CreditResources(generation,normalProfile.ProfileId,Guid.NewGuid().ToString("N"),PermanentCurrency.Saturncoins,20).Status);
+        Assert.AreEqual(GuestVendingStatus.InvalidRequest,accounts.CreditResources(generation,profile.ProfileId,Guid.NewGuid().ToString("N"),(PermanentCurrency)999,20).Status);
+        Assert.AreEqual(GuestVendingStatus.InvalidRequest,normal.CreditFreeCurrency("dev-resources:"+Guid.NewGuid().ToString("N"),"dev-resources:"+generation,PermanentCurrency.Saturncoins,20).Status);
+        Assert.AreEqual(GuestVendingStatus.InvalidRequest,GuestStore.CreditFreeCurrency("public-dev-bypass","manual",PermanentCurrency.Saturncoins,20).Status);
+        Assert.AreEqual(saved,File.ReadAllText(ProfilePath)); Assert.AreEqual(normalBytes,File.ReadAllText(normalPath));
+        Assert.AreEqual(GuestVendingStatus.Committed,accounts.CreditResources(generation,profile.ProfileId,Guid.NewGuid().ToString("N"),PermanentCurrency.Earthcoins,DevelopmentAccountStore.MaximumResourceGrant).Status);
+        accounts.StartFresh(generation,Guid.NewGuid().ToString("N"),catalogue);
+        string fresh=File.ReadAllText(ProfilePath);
+        Assert.Throws<InvalidOperationException>(()=>accounts.CreditResources(generation,profile.ProfileId,Guid.NewGuid().ToString("N"),PermanentCurrency.Saturncoins,20));
+        Assert.AreEqual(fresh,File.ReadAllText(ProfilePath)); Assert.AreEqual(normalBytes,File.ReadAllText(normalPath));
+        var freshProfile=accounts.Profile;
+        Assert.AreEqual(GuestVendingStatus.Committed,accounts.CreditResources(accounts.GenerationId,freshProfile.ProfileId,Guid.NewGuid().ToString("N"),PermanentCurrency.Saturncoins,20).Status);
+        Assert.AreEqual(20L,new DevelopmentAccountStore(directory).Open(catalogue).FreeBalance(PermanentCurrency.Saturncoins));
+    }
+
+    [Test] public void DefaultDevelopmentOwnsAll45AndAbilitiesWithoutWalletOrCombatChanges()
     {
         var normal = new LocalGuestProfileStore(Path.Combine(directory, "NormalFixture")).OpenOrCreate(false);
         string catalogueBefore = JsonUtility.ToJson(catalogue);
         var profile = accounts.Open(catalogue);
-        Assert.AreEqual(44, catalogue.Units.Count(u => u != null));
+        Assert.AreEqual(45, catalogue.Units.Count(u => u != null));
         CollectionAssert.AreEquivalent(catalogue.Units.Select(u => u.Id), profile.GetOwnedCharacterIds());
         foreach (var unit in catalogue.Units)
             CollectionAssert.AreEquivalent(unit.Tricks.Select(a => a.Id), profile.GetOwnedAbilityIds(unit.Id));
@@ -85,18 +131,18 @@ public sealed class DevelopmentAccountModeTests
         Assert.IsEmpty(profile.Pouches);
         Assert.IsEmpty(profile.TutorialPouches);
         Assert.AreEqual(0, profile.Trophies);
-        Assert.AreEqual(GuestPermanentEconomy.WelcomeSaturnkens, profile.FreeBalance(PermanentCurrency.Saturncoins));
+        Assert.AreEqual(0L, profile.FreeBalance(PermanentCurrency.Saturncoins));
         Assert.AreEqual(0, profile.FreeBalance(PermanentCurrency.Earthcoins));
         Assert.AreEqual(0, profile.FreeBalance(PermanentCurrency.Suncoins));
         Assert.IsFalse(Directory.Exists(Path.Combine(accounts.AccountDirectory, "PlayerProgress")));
         Assert.IsFalse(Directory.Exists(Path.Combine(accounts.AccountDirectory, "PlayerDecks")));
-        Assert.AreEqual(LocalGuestProfileStore.SelectionResult.Selected, GuestStore.ChooseStarter(catalogue, "popow"));
+        Assert.AreEqual(LocalGuestProfileStore.SelectionResult.Selected, GuestStore.ChooseStarter(catalogue, "cael"));
         var restarted = new DevelopmentAccountStore(directory);
         var after = restarted.Open(catalogue);
         Assert.AreEqual(profile.ProfileId, after.ProfileId);
         Assert.AreEqual(DevelopmentAccountMode.Fresh, after.DevelopmentMode);
         Assert.AreEqual(GuestTutorialModules.FirstContact, after.NextTutorialModuleId);
-        CollectionAssert.AreEquivalent(new[] { "popow" }.Concat(StarterRoster.Whelps), after.GetOwnedCharacterIds());
+        CollectionAssert.AreEquivalent(new[] { "cael" }.Concat(StarterRoster.QuickWhelps), after.GetOwnedCharacterIds());
         Assert.AreEqual(GuestOnboardingStage.Tutorial, after.OnboardingStage);
         Assert.IsFalse(AndroidDeveloperContent.IsUnlocked(after));
         string saved = File.ReadAllText(ProfilePath);
@@ -133,7 +179,7 @@ public sealed class DevelopmentAccountModeTests
         accounts.Open(catalogue);
         string oldGeneration = accounts.GenerationId, request = Guid.NewGuid().ToString("N");
         var fresh = accounts.StartFresh(oldGeneration, request, catalogue);
-        GuestStore.ChooseStarter(catalogue, "bugaloo");
+        Assert.AreEqual(LocalGuestProfileStore.SelectionResult.Selected,GuestStore.ChooseStarter(catalogue, "cael"));
         string bytes = File.ReadAllText(ProfilePath), pointer = File.ReadAllText(Pointer);
         var repeated = accounts.StartFresh(oldGeneration, request, catalogue);
         Assert.AreEqual(fresh.ProfileId, repeated.ProfileId);
@@ -150,12 +196,13 @@ public sealed class DevelopmentAccountModeTests
     {
         accounts.Open(catalogue);
         accounts.StartFresh(accounts.GenerationId, Guid.NewGuid().ToString("N"), catalogue);
-        GuestStore.ChooseStarter(catalogue, "popow");
-        GuestStore.CompleteTutorialModule(GuestTutorialModules.FirstContact);
+        Assert.AreEqual(LocalGuestProfileStore.SelectionResult.Selected,GuestStore.ChooseStarter(catalogue, "cael"));
+        GuestStore.CompleteTutorialModule(GuestTutorialModules.FirstContact,catalogue);
+        CollectionAssert.Contains(GuestStore.Reload().CompletedTutorialModules,GuestTutorialModules.FirstContact);
         var before = GuestStore.Reload();
         var after = accounts.UnlockAll(accounts.GenerationId, catalogue);
         Assert.AreEqual(before.ProfileId, after.ProfileId);
-        Assert.AreEqual("popow", after.Starter.Deck.Monster);
+        Assert.AreEqual("cael", after.Starter.Deck.Monster);
         CollectionAssert.AreEqual(before.CompletedTutorialModules, after.CompletedTutorialModules);
         Assert.AreEqual(JsonUtility.ToJson(before.TrophyLadder), JsonUtility.ToJson(after.TrophyLadder));
         CollectionAssert.AreEqual(before.WalletEvents.Select(e => JsonUtility.ToJson(e)), after.WalletEvents.Select(e => JsonUtility.ToJson(e)));
@@ -163,18 +210,19 @@ public sealed class DevelopmentAccountModeTests
         Assert.IsTrue(AndroidDeveloperContent.IsUnlocked(new DevelopmentAccountStore(directory).Open(catalogue)));
     }
 
-    [Test] public void NormalProfilesKeepOnboardingAndFreshPurchasesKeepTheirActualCosts()
+    [Test] public void NormalProfilesKeepOnboardingAndFreshAccountsCannotBuyLockedOrGrantedTricks()
     {
         var normal = new LocalGuestProfileStore(Path.Combine(directory, "NormalFixture"));
         Assert.IsTrue(normal.OpenOrCreate(false).OnboardingRequired);
-        Assert.AreEqual(LocalGuestProfileStore.SelectionResult.Selected, normal.ChooseStarter(catalogue, "bugaloo"));
+        Assert.AreEqual(LocalGuestProfileStore.SelectionResult.Selected, normal.ChooseStarter(catalogue, "cael"));
         Assert.AreEqual(GuestTutorialModules.FirstContact, normal.Reload().NextTutorialModuleId);
         accounts.Open(catalogue);
         accounts.StartFresh(accounts.GenerationId, Guid.NewGuid().ToString("N"), catalogue);
-        GuestStore.ChooseStarter(catalogue, "bugaloo");
+        Assert.AreEqual(LocalGuestProfileStore.SelectionResult.Selected,GuestStore.ChooseStarter(catalogue, "cael"));
         string ability = catalogue.Get("bugaloo").Tricks[0].Id;
         string before = File.ReadAllText(ProfilePath);
-        Assert.AreEqual(GuestAbilityPurchaseStatus.InsufficientFunds, GuestStore.PurchaseAbility(catalogue, "dev-no-free-purchase", "bugaloo", ability).Status);
+        Assert.AreEqual(GuestAbilityPurchaseStatus.AlreadyOwned, GuestStore.PurchaseAbility(catalogue, "dev-starter-owned", "cael", catalogue.Get("cael").Tricks[0].Id).Status);
+        Assert.AreEqual(GuestAbilityPurchaseStatus.CharacterLocked, GuestStore.PurchaseAbility(catalogue, "dev-no-free-purchase", "bugaloo", ability).Status);
         Assert.AreEqual(before, File.ReadAllText(ProfilePath));
         accounts.UnlockAll(accounts.GenerationId, catalogue);
         before = File.ReadAllText(ProfilePath);
@@ -219,8 +267,12 @@ public sealed class DevelopmentAccountModeTests
             Assert.Throws<IOException>(() => accounts.StartFresh(generation, request, catalogue));
         Assert.AreEqual(pointer, File.ReadAllText(Pointer));
         Assert.AreEqual(generation, accounts.GenerationId);
-        Assert.AreEqual(GuestTrophyResultStatus.Applied, GuestStore.RecordTrophyResult(new GuestTrophyResultRequest {
+        string prior=File.ReadAllText(ProfilePath);
+        Assert.AreEqual(GuestTrophyResultStatus.Ineligible, GuestStore.RecordTrophyResult(new GuestTrophyResultRequest {
             MatchId = Guid.NewGuid().ToString("N"), OpponentId = "fixture", SourceModeId = "online", VerifiedDigest = new string('A', 64), PlayerWins = 3, OpponentWins = 0 }).Status);
+        Assert.AreEqual(prior,File.ReadAllText(ProfilePath),"A peer result must never award trophies.");
+        Assert.AreEqual(GuestVendingStatus.Committed,accounts.CreditResources(generation,accounts.Profile.ProfileId,Guid.NewGuid().ToString("N"),PermanentCurrency.Earthcoins,20).Status);
+        Assert.AreNotEqual(prior,File.ReadAllText(ProfilePath),"The backup must now be stale.");
         Assert.Throws<InvalidDataException>(() => accounts.StartFresh(generation, request, catalogue));
         Assert.AreEqual(pointer, File.ReadAllText(Pointer));
         string latest = File.ReadAllText(ProfilePath);

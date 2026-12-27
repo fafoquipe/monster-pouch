@@ -17,11 +17,19 @@ MonoBehaviour:
     Trigger: 0
     EveryAttacks: 0
     Id: serya-combustion
-    Name: "Combusti\xF3n"
-    Description: "Vel. de ataque +{attackSpeed}% mientras el objetivo est\xE9 quemado."
+    Name: "Fuego Propagado"
+    NameEs: "Fuego Propagado"
+    AutoNameEs: "Fuego Propagado"
+    NameEn: "Spreading Flame"
+    AutoNameEn: "Spreading Flame"
+    Description: "Sus quemaduras y las de sus aliados se propagan a {propagationTargets} rivales en {propagationWidth}×{propagationWidth}, uno cada {propagationInterval} s."
     Parameters:
-    - Key: attackSpeed
-      Value: 15
+    - Key: propagationWidth
+      Value: 3
+    - Key: propagationTargets
+      Value: 2
+    - Key: propagationInterval
+      Value: 0.5
     Cost: 2
     HealthBonus: 0
     DamageBonus: 0

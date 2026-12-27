@@ -21,7 +21,7 @@ public sealed class AbilityDescriptionPlayTests
     {
         GameText.SetLanguage(es);
         foreach(var unit in DocumentedRoster.CreateAll())
-        foreach(var ability in new[]{unit.BaseAbility}.Concat(unit.Tricks))
+        foreach(var ability in new[]{unit.BaseAbility,unit.Id=="dagata"?unit.PassiveAbility:null}.Concat(unit.Tricks).Where(a=>a!=null))
         {
             string text=LocalGameUI.AbilityDetailText(new OwnedUnit(unit),ability);
             Assert.IsNotEmpty(text,ability.Id);
@@ -29,10 +29,10 @@ public sealed class AbilityDescriptionPlayTests
             Assert.AreEqual(GameText.AbilityDescription(ability,unit),text,ability.Id);
         }
         var tokoro=DocumentedRoster.CreateTokoro();tokoro.Damage=99;
-        Assert.That(LocalGameUI.AbilityDetailText(new OwnedUnit(tokoro),tokoro.BaseAbility),Does.Contain("10").And.Not.Contain("×2").And.Not.Contain("198"));
+        Assert.That(LocalGameUI.AbilityDetailText(new OwnedUnit(tokoro),tokoro.BaseAbility),Does.Not.Contain("×2").And.Not.Contain("198"));
         // The current roster uses fixed damage; explicitly select the formula for this case.
         tokoro.BaseAbility.Parameters=new[]{new AbilityParameter{Key="damageOverride",Value=-1}};
-        Assert.That(LocalGameUI.AbilityDetailText(new OwnedUnit(tokoro),tokoro.BaseAbility),Does.Contain("10").And.Not.Contain("99").And.Not.Contain("100 %"));
+        Assert.That(LocalGameUI.AbilityDetailText(new OwnedUnit(tokoro),tokoro.BaseAbility),Does.Not.Contain("99").And.Not.Contain("100 %"));
         tokoro.BaseAbility.Parameters=new[]{new AbilityParameter{Key="damageOverride",Value=17}};
         Assert.That(LocalGameUI.AbilityDetailText(new OwnedUnit(tokoro),tokoro.BaseAbility),Does.Contain("17").And.Not.Contain("×2"));
         var blotan=DocumentedRoster.CreateBlotan();

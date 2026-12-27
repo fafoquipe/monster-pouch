@@ -13,23 +13,36 @@ MonoBehaviour:
   m_Name: Ability
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: arboreo-abrazo-del-bosque
+    EffectId: brol-tree
     Trigger: 1
     EveryAttacks: 0
     Id: arboreo-abrazo-del-bosque
-    Name: Abrazo del bosque
-    Description: "Da\xF1o f\xEDsico: {damage} a enemigos adyacentes; provoca {tauntDuration}
-      s. Requiere un objetivo. Man\xE1: {manaCost}."
+    Name: "\xC1rbol del bosque"
+    NameEs: "\xC1rbol del bosque"
+    NameEn: Forest Tree
+    AutoNameEs: "\xC1rbol del bosque"
+    AutoNameEn: Forest Tree
+    Description: "Planta un \xE1rbol con {health} PV en el centro de los enemigos."
     Parameters:
-    - Key: damage
-      Value: 15
-    - Key: radius
-      Value: 1
-    - Key: tauntDuration
-      Value: 2
+    - Key: health
+      Value: 10
+    RangeArea:
+      Shape: 0
+      SquareSize: 0
+      DiamondRadius: 0
+      IncludeCenter: 0
+      UpWidth: 1
+      UpDepth: 0
+      RightWidth: 1
+      RightDepth: 0
+      DownWidth: 1
+      DownDepth: 0
+      LeftWidth: 1
+      LeftDepth: 0
     Area:
-      Shape: 1
-      SquareSize: 3
+      Shape: 0
+      SquareSize: 0
+      DiamondRadius: 0
       IncludeCenter: 0
       UpWidth: 1
       UpDepth: 0

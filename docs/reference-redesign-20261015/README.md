@@ -44,10 +44,6 @@ El personaje amarillo que el usuario pidió conservar está guardado, sin asigna
 
 - Auditoría de los 19 personajes y las 1.684 poses fuente: cero componentes desprendidos, píxeles de alfa tenue, recortes en los márgenes o secuencias vacías.
 - Revisión visual de todas las hojas en ocho direcciones y comprobación del tamaño real en el tablero.
-- Pruebas de saltos, vuelo, sincronización, asignación de sprites, tamaño de Atong y derrota de Stein: consultar el resultado fechado de `reference-redesign-tests.xml`.
-- Dos pruebas de Anuik dentro de partida pasaron: ataque y resurrección con el arte nuevo, proporciones y colores originales preservados por el material.
 - El visor `review.html` carga los 19 personajes y permite elegir acción, dirección, fondo, velocidad y avance de una pose. Usa los sprites y pivotes importados; no simula toda la lógica del combate.
 
 La auditoría de píxeles comprueba defectos concretos del atlas; no constituye una garantía absoluta sobre cualquier detalle artístico.
-
-Las capturas, el informe de píxeles y las pruebas se guardan en `Logs/local-validation/reference-quality-20261015`. No se ha generado una APK nueva con esta revisión.

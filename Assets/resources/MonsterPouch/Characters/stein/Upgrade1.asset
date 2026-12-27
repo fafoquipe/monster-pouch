@@ -13,17 +13,19 @@ MonoBehaviour:
   m_Name: Upgrade1
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: stein-long-stun
+    EffectId: stenko-more-targets
     Trigger: 0
     EveryAttacks: 0
     Id: stein-long-stun
-    Name: Aturdimiento prolongado
-    Description: "El s\xFAper aturde 1,5 segundos m\xE1s: 3,5 segundos en total."
+    Name: "Cadena Ampliada"
+    NameEs: "Cadena Ampliada"
+    NameEn: "Extended Chain"
+    AutoNameEs: "Cadena Ampliada"
+    AutoNameEn: "Extended Chain"
+    Description: "Objetivos del súper: +{targetBonus}."
     Parameters:
-    - Key: extraDuration
-      Value: 1.5
-    - Key: duration
-      Value: 3.5
+    - Key: targetBonus
+      Value: 2
     Cost: 3
     HealthBonus: 0
     DamageBonus: 0

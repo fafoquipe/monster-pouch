@@ -39,6 +39,7 @@ namespace MonsterPouch.Local
             get
             {
                 string style = CardTableTheme.LobbyDefinition != null ? CardTableTheme.LobbyDefinition.Id : "classic";
+                if (style == "casino-night") style = "lounge";
                 if (cabinetFurniture == null || cabinetStyle != style)
                 {
                     cabinetStyle = style;
@@ -48,31 +49,27 @@ namespace MonsterPouch.Local
             }
         }
 
-        Material CabinetMaterial(LobbyFurnitureDefinition skin,bool backing=false)
+        Material CabinetMaterial(Transform parent,LobbyFurnitureDefinition skin,bool backing=false)
         {
-            var palette = page.GetComponentInChildren<LobbyCabinetPalette>();
+            var palette = parent.GetComponentInParent<LobbyCabinetPalette>();
             if (palette == null)
             {
-                // Page children move together when a swipe preview becomes the live
-                // page. Keep the material owner with that content, not on the
-                // temporary page root that is destroyed at the end of the swipe.
-                var owner = Panel(page, "Cabinet palette", new Rect(), Color.clear, false);
-                palette = owner.gameObject.AddComponent<LobbyCabinetPalette>();
+                palette = parent.gameObject.AddComponent<LobbyCabinetPalette>();
             }
             return backing?palette.GetBacking(skin):palette.Get(skin);
         }
 
-        Image FurnitureImage(string name, Sprite sprite, Rect rect, bool tiled = false, LobbyFurnitureDefinition skin = null)
+        Image FurnitureImage(Transform parent,string name, Sprite sprite, Rect rect, bool tiled = false, LobbyFurnitureDefinition skin = null)
         {
             if (sprite == null) return null;
-            var target = Panel(page, name, rect, Color.clear, false);
+            var target = Panel(parent, name, rect, Color.clear, false);
             var image = target.gameObject.AddComponent<Image>();
             image.sprite = sprite; image.raycastTarget = false;
             image.type = tiled ? UnityEngine.UI.Image.Type.Tiled : UnityEngine.UI.Image.Type.Simple;
             if (skin != null)
             {
                 image.color = Color.white;
-                image.material = CabinetMaterial(skin);
+                image.material = CabinetMaterial(parent,skin);
                 if (tiled)
                 {
                     // Preserve the source depth of a shelf and width of a post.
@@ -96,33 +93,33 @@ namespace MonsterPouch.Local
             return image;
         }
 
-        void Podium(string name, float center, float foot, float width, LobbyFurnitureDefinition skin = null)
+        void Podium(Transform parent,string name, float center, float foot, float width, LobbyFurnitureDefinition skin = null)
         {
             var definition = skin != null ? skin : Furniture;
             if (definition?.Pedestal == null) return;
             var sprite = definition.Pedestal;
             float height = width * sprite.rect.height / sprite.rect.width;
-            FurnitureImage(name, sprite, new Rect(center - width * .5f, foot - height * definition.PedestalFootHeight, width, height), false, skin);
+            FurnitureImage(parent,name, sprite, new Rect(center - width * .5f, foot - height * definition.PedestalFootHeight, width, height), false, skin);
         }
 
         void Pedestal(Rect rect)
         {
             // Reuse the active environment's existing pedestal and palette.
             var skin = CabinetFurniture;
-            if (skin?.Pedestal != null) { Podium("Home wooden pedestal", rect.center.x, rect.y + 7, rect.width * .85f, skin); return; }
+            if (skin?.Pedestal != null) { Podium(page,"Home wooden pedestal", rect.center.x, rect.y + 7, rect.width * .85f, skin); return; }
             var p = Panel(page, "Figure platform", rect, Color.clear, false);
             p.gameObject.AddComponent<LobbyPedestalGraphic>();
         }
 
-        void CabinetBacking(string name, Sprite sprite, Rect rect, LobbyFurnitureDefinition skin)
+        void CabinetBacking(Transform parent,string name, Sprite sprite, Rect rect, LobbyFurnitureDefinition skin)
         {
             if (sprite == null) return;
-            var target = Panel(page, name, rect, Color.clear, false);
+            var target = Panel(parent, name, rect, Color.clear, false);
             var graphic = target.gameObject.AddComponent<LobbyCabinetBacking>();
-            graphic.Configure(sprite, CabinetMaterial(skin,true));
+            graphic.Configure(sprite, CabinetMaterial(parent,skin,true));
         }
 
-        void DisplayCabinet()
+        void DisplayCabinet(RectTransform cabinet,RectTransform bays)
         {
             var skin = CabinetFurniture;
             if (skin == null || skin.Pedestal == null || skin.Shelf == null) return;
@@ -137,36 +134,44 @@ namespace MonsterPouch.Local
 
             // The backing, supports, shelves, crest and podiums are separate layers.
             // Extra screen area shows the existing room; the cabinet remains centered.
-            CabinetBacking("Cabinet upper lining", skin.UpperBacking, new Rect(34, 147, 472, upper + depth - 147), skin);
-            var lining=CardTableTheme.IsLounge?skin.UpperBacking??skin.Backing:skin.Backing;
-            CabinetBacking("Cabinet middle lining", lining,
+            CabinetBacking(bays,"Cabinet upper lining", skin.UpperBacking, new Rect(34, 147, 472, upper + depth - 147), skin);
+            var lining=cabinetStyle=="lounge"?skin.UpperBacking??skin.Backing:skin.Backing;
+            CabinetBacking(bays,"Cabinet middle lining", lining,
                 new Rect(34, upper + skin.ShelfHeight - 5, 472, middle + depth - upper - skin.ShelfHeight + 5), skin);
-            CabinetBacking("Cabinet lower lining", lining,
+            CabinetBacking(bays,"Cabinet lower lining", lining,
                 new Rect(34, middle + skin.ShelfHeight - 5, 472, lower + depth - middle - skin.ShelfHeight + 5), skin);
 
             float bottom = lower + skin.ShelfHeight;
-            FurnitureImage("Cabinet left post", skin.Post, new Rect(16, 141, skin.PostWidth, bottom - 141), true, skin);
-            FurnitureImage("Cabinet right post", skin.Post, new Rect(524 - skin.PostWidth, 141, skin.PostWidth, bottom - 141), true, skin);
-            FurnitureImage("Cabinet cornice", skin.Cornice, new Rect(16, 128, 508, skin.CorniceHeight), true, skin);
-            if(CardTableTheme.Lobby==TableStyle.GrandCasaHotel) {
-                var crest=Panel(page,"Cabinet crest",new Rect(68,12,404,128),Color.clear,false);
-                crest.gameObject.AddComponent<LobbyCabinetCrest>().AddLettering();
+            FurnitureImage(bays,"Cabinet left post", skin.Post, new Rect(16, 141, skin.PostWidth, bottom - 141), true, skin);
+            FurnitureImage(bays,"Cabinet right post", skin.Post, new Rect(524 - skin.PostWidth, 141, skin.PostWidth, bottom - 141), true, skin);
+            FurnitureImage(cabinet,"Cabinet cornice", skin.Cornice, new Rect(16, 128, 508, skin.CorniceHeight), true, skin);
+            var crown=Panel(cabinet,"Cabinet header",new Rect(0,0,540,140),Color.clear,false);
+            if(cabinetStyle=="lounge") {
+                // The temple has its own roof; its room and existing furniture stay intact.
+                if(CardTableTheme.Lobby!=TableStyle.CasinoNight) {
+                    var crest=Panel(crown,"Cabinet crest",new Rect(68,12,404,128),Color.clear,false);
+                    crest.gameObject.AddComponent<LobbyCabinetCrest>().AddLettering();
+                } else {
+                    var roof=FurnitureImage(crown,"Infinite Temple roof header",
+                        Resources.Load<Sprite>("MonsterPouch/UI/Lobby/infinite-temple-roof-v1"),new Rect(16,-6,508,170));
+                    if(roof!=null) { roof.color=Color.white;roof.preserveAspect=true; }
+                }
             } else {
-                var crest=FurnitureImage("Cabinet crest",skin.Crest,new Rect(70,12,400,126),false,skin);
+                var crest=FurnitureImage(crown,"Cabinet crest",skin.Crest,new Rect(70,12,400,126),false,skin);
                 if(crest!=null) {
                     crest.preserveAspect=true;crest.rectTransform.pivot=Vector2.one*.5f;
                     crest.rectTransform.anchoredPosition=new Vector2(270,-75);
                 }
             }
-            FurnitureImage("Cabinet upper shelf", skin.Shelf, new Rect(16, upper, 508, skin.ShelfHeight), true, skin);
-            FurnitureImage("Cabinet middle shelf", skin.Shelf, new Rect(16, middle, 508, skin.ShelfHeight), true, skin);
-            FurnitureImage("Cabinet lower shelf", skin.Shelf, new Rect(16, lower, 508, skin.ShelfHeight), true, skin);
+            FurnitureImage(bays,"Cabinet upper shelf", skin.Shelf, new Rect(16, upper, 508, skin.ShelfHeight), true, skin);
+            FurnitureImage(bays,"Cabinet middle shelf", skin.Shelf, new Rect(16, middle, 508, skin.ShelfHeight), true, skin);
+            FurnitureImage(bays,"Cabinet lower shelf", skin.Shelf, new Rect(16, lower, 508, skin.ShelfHeight), true, skin);
 
-            if (HasLobbyCharacter(chosen)) Podium("Monster wooden pedestal", 270, 291, skin.FeaturedPedestalWidth, skin);
+            if (HasLobbyCharacter(chosen)) Podium(bays,"Monster wooden pedestal", 270, 291, skin.FeaturedPedestalWidth, skin);
             for (int i = 0; i < 4; i++)
-                if (HasLobbyCharacter(decks.Current.Whelps[i])) Podium("Whelp wooden pedestal " + i, 84 + i * 124, 514, 110, skin);
+                if (HasLobbyCharacter(decks.Current.Whelps[i])) Podium(bays,"Whelp wooden pedestal " + i, 84 + i * 124, 514, 110, skin);
             for (int i = 0; i < 3; i++)
-                if (HasLobbyCharacter(decks.Current.Whelps[i + 4])) Podium("Whelp wooden pedestal " + (i + 4), new[] { 100f, 270, 440 }[i], 710, 130, skin);
+                if (HasLobbyCharacter(decks.Current.Whelps[i + 4])) Podium(bays,"Whelp wooden pedestal " + (i + 4), new[] { 100f, 270, 440 }[i], 710, 130, skin);
         }
     }
 }

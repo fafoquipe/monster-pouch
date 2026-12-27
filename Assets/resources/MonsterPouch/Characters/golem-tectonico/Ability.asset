@@ -17,30 +17,28 @@ MonoBehaviour:
     Trigger: 1
     EveryAttacks: 0
     Id: golem-tectonico-guardia-de-piedra
-    Name: Guardia de piedra
-    Description: "Escudo: {shield}, {duration} s. Provoca a su objetivo b\xE1sico
-      a alcance {range}: {tauntDuration} s. Man\xE1: {manaCost}."
+    Name: "Golpe Tectónico"
+    NameEs: "Golpe Tectónico"
+    AutoNameEs: "Golpe Tectónico"
+    NameEn: "Tectonic Slam"
+    AutoNameEn: "Tectonic Slam"
+    Description: "Golpea el suelo en {width}×{width}: {damage} de daño y aturdimiento.\nAturdimiento: {stunDuration} s."
     Parameters:
-    - Key: shield
-      Value: 25
-    - Key: duration
-      Value: 2
-    - Key: tauntDuration
-      Value: 2
+    - Key: damage
+      Value: 5
+    - Key: width
+      Value: 3
     - Key: range
+      Value: 1
+    - Key: stunDuration
+      Value: 2
+    - Key: rechargePerTarget
       Value: 1
     Area:
       Shape: 0
       SquareSize: 0
-      IncludeCenter: 0
-      UpWidth: 1
-      UpDepth: 0
-      RightWidth: 1
-      RightDepth: 0
-      DownWidth: 1
-      DownDepth: 0
-      LeftWidth: 1
-      LeftDepth: 0
+      DiamondRadius: 0
+      IncludeCenter: 1
     Cost: 0
     HealthBonus: 0
     DamageBonus: 0

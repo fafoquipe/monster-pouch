@@ -12,6 +12,12 @@ using Object=UnityEngine.Object;
 
 public sealed class ProjectileDefaultSizeAddendumTests
 {
+    [Test] public void ZarekKeepsItsBasicProjectileAndDoesNotExposeTheRetiredSuper()
+    {
+        var c=AssetDatabase.LoadAssetAtPath<CharacterDefinition>("Assets/resources/MonsterPouch/Characters/jabalinero/Character.asset");
+        Assert.NotNull(c);Assert.IsNull(c.Ability);Assert.IsNull(c.CreateRuntimeDefinition().BaseAbility);
+        Assert.NotNull(ProjectileVisualSizing.Resolve(c,ProjectileVisualSource.Basic,"flight"));
+    }
     const int Pixels=256;
     const float Cell=64;
     [Serializable] public sealed class SampleRow
@@ -23,7 +29,6 @@ public sealed class ProjectileDefaultSizeAddendumTests
     [TestCase("zephalontropo",true,"flight","aireola-sphere")]
     [TestCase("alboguera",false,"flight","aireola-note")]
     [TestCase("jabalinero",false,"flight","aquarion-javelin")]
-    [TestCase("jabalinero",true,"binding-javelin","aquarion-binding-javelin")]
     [TestCase("canonero-del-orvek",false,"slag-flight","volkanar-slag")]
     public void RealFlightRendersDefaultAndRecoversAfterZero(string id,bool ability,string variant,string renderer)
     {

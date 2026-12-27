@@ -2,7 +2,7 @@ using System;
 
 namespace MonsterPouch.Local.Boards
 {
-    public enum BoardOptionStatus { Unspecified, Available, LockedByTrophies, OwnedCosmetic, PaidCosmetic }
+    public enum BoardOptionStatus { Unspecified, Available, LockedByTrophies, OwnedCosmetic, PaidCosmetic, FirstWeekReward }
 
     [Serializable] public sealed class BoardSelectionOption
     {
@@ -18,6 +18,7 @@ namespace MonsterPouch.Local.Boards
     {
         public bool Spanish;
         public long Trophies;
+        public long HighestTrophies;
         public string CurrentBoardId;
         public long StageMinimum;
         public long? NextStageAt;

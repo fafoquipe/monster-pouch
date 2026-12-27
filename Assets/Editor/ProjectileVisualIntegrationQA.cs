@@ -122,12 +122,13 @@ public static class ProjectileVisualIntegrationQA
     }
     [Serializable] public sealed class VisualReview { public string id,note; public bool passed; }
     public static string ImportFaction(string faction)=>EronyaThreeFactionImportValidation.ValidateBatch(faction,false);
+    // Compatibility entry points inspect and reimport the current front illustrations.
     public static string InspectGestureImport()
     {
         var rows=new List<object>();
         foreach(var id in new[]{"cael","guarda-veterano","arboreo","antidota"})
         {
-            string path="Assets/resources/MonsterPouch/Characters/"+id+"/Art/lobby-gesture.png";
+            string path="Assets/resources/MonsterPouch/UI/FrontIllustrations/"+id+".png";
             var ti=(TextureImporter)AssetImporter.GetAtPath(path);ti.GetSourceTextureWidthAndHeight(out int w,out int h);
             var sprite=AssetDatabase.LoadAssetAtPath<Sprite>(path);
             rows.Add(new{id,path,sourceWidth=w,sourceHeight=h,maxSize=ti.maxTextureSize,
@@ -139,7 +140,7 @@ public static class ProjectileVisualIntegrationQA
     public static string ReimportNaturalisGestures()
     {
         if(EditorApplication.isPlayingOrWillChangePlaymode||EditorApplication.isCompiling)throw new InvalidOperationException("Exit Play first.");
-        var paths=new[]{"cael","guarda-veterano","arboreo","antidota"}.Select(id=>"Assets/resources/MonsterPouch/Characters/"+id+"/Art/lobby-gesture.png").ToArray();
+        var paths=new[]{"cael","guarda-veterano","arboreo","antidota"}.Select(id=>"Assets/resources/MonsterPouch/UI/FrontIllustrations/"+id+".png").ToArray();
         foreach(var path in paths)if(EditorUtility.IsDirty(AssetImporter.GetAtPath(path)))throw new InvalidOperationException("Dirty importer: "+path);
         foreach(var path in paths)AssetDatabase.ImportAsset(path,ImportAssetOptions.ForceUpdate|ImportAssetOptions.ForceSynchronousImport);
         return InspectGestureImport();

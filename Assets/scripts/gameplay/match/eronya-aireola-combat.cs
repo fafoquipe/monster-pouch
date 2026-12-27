@@ -23,7 +23,8 @@ namespace MonsterPouch.Gameplay.Match
         private sealed class EronyaAireolaActorState
         {
             public int ResetVersion;
-            public int WindsUntil;
+            public int WindsAppliedTick, WindsUntil;
+            public long WindsInstanceId, WindsRevision;
             public decimal ReceivedDamage;
             public decimal ManaGranted;
         }
@@ -46,32 +47,23 @@ namespace MonsterPouch.Gameplay.Match
 
         private static int EronyaAireolaInteger(ActorClock actor, string effect, string key, float fallback) =>
             Math.Max(0, (int)Math.Round(V(actor, effect, key, fallback), MidpointRounding.AwayFromZero));
-        private static int EronyaAireolaTicks(ActorClock actor, string effect, string key, float fallback) =>
-            Math.Max(0, (int)Math.Round(V(actor, effect, key, fallback) * 10d, MidpointRounding.AwayFromZero));
+        private int EronyaAireolaTicks(ActorClock actor, string effect, string key, float fallback) =>
+            FactionParameterTicks(key, V(actor, effect, key, fallback));
 
         private void EronyaAireolaBegin(ActorClock actor)
         {
             if (!EronyaAireolaOwns(actor)) return;
             EronyaAireolaStates[actor] = new EronyaAireolaActorState { ResetVersion = actor.Unit.CombatResetVersion };
-            if (Id(actor) == "alveyr")
-            {
-                const string effect = "alveyr-anillo-al-cielo";
-                var origin = actor.Unit.CurrentCell;
-                var target = EronyaEnemies(actor, int.MaxValue).FirstOrDefault(enemy =>
-                    enemy.Unit.CurrentCell.X == origin.X &&
-                    (enemy.Unit.CurrentCell.Y - origin.Y) * Forward(actor.Unit) > 0);
-                if (target == null) return;
-                EronyaSetDamageSuppressed(target, effect,
-                    EronyaNowTick + EronyaAireolaTicks(actor, effect, "duration", 3));
-                EronyaEmitAbility(actor, effect, new[] { target.Unit.CurrentCell });
-            }
-            else if (Id(actor) == "alboguera")
+            BeginAlvora(actor);
+            if (Id(actor) == "alboguera"&&!CurrentAlvora(actor))
             {
                 const string effect = "alboguera-afinacion";
                 var allies = SelectAbilityArea(actor,effect,actor.Unit.CurrentCell,actor.Unit.Side,
                     ()=>EronyaAllies(actor,1,false),includeSource:false,excluded:actor.Unit.CurrentCell);
-                foreach (var ally in allies) EronyaAddMana(ally, V(actor, effect, "mana", 10));
-                EronyaEmitAbility(actor, effect, allies.Select(a => a.Unit.CurrentCell).ToArray());
+                PrepareOpeningFlash(actor,effect,() => {
+                    foreach(var ally in allies)if(EronyaValidActor(ally))VisualGrantMana(ally,V(actor,effect,"mana",10));
+                    EronyaEmitAbility(actor,effect,allies.Where(EronyaValidActor).Select(a=>a.Unit.CurrentCell).ToArray());
+                });
             }
             // Palista's stun immunity is enforced by core before control side effects.
         }
@@ -82,16 +74,23 @@ namespace MonsterPouch.Gameplay.Match
             return state != null && state.WindsUntil > EronyaNowTick;
         }
 
-        // Read-only projection of the existing authoritative status slot. No UI timer or extra HUD badge.
+        // The super can still reflect after another reduction wins the slot or Frenzy
+        // shortens its protection. Read the cast's clock without creating a status.
         public bool TryCaptureAireolaWinds(MonsterPouch.Gameplay.Units.BattleUnit unit, out CombatStatusSnapshot snapshot)
         {
             snapshot = default;
             var actor = unit == null ? null : Clock(unit);
-            if (!begun || Finished || actor == null || !unit.IsAlive || unit.IsReviving || !EronyaAireolaWindsActive(actor)) return false;
-            var slot = EronyaState(actor).AttackBlocked;
-            if (!slot.Active(tick) || slot.EffectId != EronyaAireolaWinds) return false;
-            snapshot = new CombatStatusSnapshot("attack-blocked", slot.EffectId, slot.SourceId, slot.InstanceId,
-                unit.CombatResetVersion, slot.AppliedTick, slot.Until, 0, (float)slot.Magnitude, tick, slot.ApplicationRevision);
+            var winds = EronyaAireolaState(actor);
+            if (!begun || Finished || winds == null || !unit.IsAlive || unit.IsReviving || winds.WindsUntil <= tick) return false;
+            float reduction = 0f;
+            if (eronyaStates.TryGetValue(actor, out var state) &&
+                state.Statuses.TryGetValue(EronyaStatusKind.DamageReduction, out var slot) &&
+                slot.Active(tick) && slot.EffectId == EronyaAireolaWinds)
+                reduction = (float)slot.Magnitude;
+            else if (!InFrenzy)
+                reduction = V(actor,EronyaAireolaWinds,"reduction",.4f);
+            snapshot = new CombatStatusSnapshot("damage-reduction", EronyaAireolaWinds, unit.UnitId, winds.WindsInstanceId,
+                unit.CombatResetVersion, winds.WindsAppliedTick, winds.WindsUntil, 0, reduction, tick, winds.WindsRevision);
             return true;
         }
 
@@ -101,12 +100,44 @@ namespace MonsterPouch.Gameplay.Match
             if (state == null || state.WindsUntil == 0 || state.WindsUntil > EronyaNowTick) return;
             state.WindsUntil = 0;
             state.ReceivedDamage = state.ManaGranted = 0m;
-            if (actor.Unit.IsAlive && Has(actor, EronyaAireolaCloudStep))
-                EronyaApplyStatus(actor, actor, EronyaStatusKind.AttackSpeed, EronyaAireolaCloudStep,
-                    V(actor, EronyaAireolaCloudStep, "attackSpeed", .2f),
-                    EronyaAireolaTicks(actor, EronyaAireolaCloudStep, "duration", 3));
         }
-        private void EronyaAireolaTick(ActorClock actor) { EronyaAireolaFinishWinds(actor); }
+        private void EronyaAireolaTick(ActorClock actor)
+        {
+            EronyaAireolaFinishWinds(actor);
+        }
+        // Only settled enemy impacts belonging to this super can refund its energy.
+        // The allowance is per release and independent of the unit's energy-bar capacity.
+        private void AlveyrSuperImpact(ActorClock source, EronyaHit hit)
+        {
+            if (Id(source) != "alveyr" || !EronyaHasTrick(source,0) || !EronyaValidActor(source) ||
+                !EronyaAireolaWindsActive(source) || hit == null || !hit.Settled || !hit.ValidContact ||
+                !hit.Landed || hit.EffectId != EronyaAireolaWinds || hit.Source != source ||
+                (hit.Origin != EronyaDamageOrigin.Reflection && hit.Origin != EronyaDamageOrigin.Ability) ||
+                hit.SourceResetVersion != source.Unit.CombatResetVersion || hit.Target?.Unit == null ||
+                hit.Target.Unit.CombatResetVersion != hit.TargetResetVersion ||
+                hit.Target.Unit.Side == source.Unit.Side || hit.PreciseHealthDamage + hit.PreciseShieldDamage <= 0m)
+                return;
+            if (!EronyaAireolaProcessedImpacts.Add(hit.EventId)) return;
+            var state = EronyaAireolaState(source);
+            decimal cap = (decimal)V(source,EronyaAireolaCloudStep,"manaPerCastCap",12);
+            decimal amount = Math.Min((decimal)V(source,EronyaAireolaCloudStep,"energyPerImpact",2),
+                Math.Max(0m,cap-state.ManaGranted));
+            if (amount <= 0m) return;
+            state.ManaGranted += amount;
+            AlveyrGrantTrickEnergy(source,(float)amount);
+        }
+        private bool AlveyrBlocksNormalEnergy(ActorClock actor) => Id(actor)=="alveyr"&&EronyaAireolaWindsActive(actor);
+        private void AlveyrGrantTrickEnergy(ActorClock actor,float amount)
+        {
+            if(!EronyaValidActor(actor)||amount<=0)return;
+            var state=EronyaState(actor);if(state.Mana==null)return;
+            state.Mana.Add((decimal)amount);EronyaSyncMana(actor);
+        }
+        private void AlveyrHealed(ActorClock actor)
+        {
+            if(Id(actor)=="alveyr"&&EronyaHasTrick(actor,1))
+                AlveyrGrantTrickEnergy(actor,V(actor,EronyaAireolaDiscipline,"energyOnHeal",1));
+        }
         private void EronyaAireolaEndTick(ActorClock actor) { EronyaAireolaFinishWinds(actor); }
 
         private bool EronyaAireolaTryPlanCast(ActorClock actor, out EronyaCastPlan plan)
@@ -121,17 +152,18 @@ namespace MonsterPouch.Gameplay.Match
                     plan = new EronyaCastPlan { EffectId = EronyaAireolaWinds, Target = actor.Unit };
                     return true;
                 case "zephalontropo":
-                    target = EronyaEnemies(actor, EronyaAireolaInteger(actor, EronyaAireolaSphere, "range", 4)).FirstOrDefault();
+                    target = ZephTargets(actor).FirstOrDefault();
                     if (target != null) plan = new EronyaCastPlan { EffectId = EronyaAireolaSphere, Target = target.Unit };
                     break;
                 case "alboguera":
+                    if(CurrentAlvora(actor))return false;
                     target = EronyaHighestBasicDamageAlly(actor, EronyaAireolaInteger(actor, EronyaAireolaTempo, "range", 4));
                     if (target != null) plan = new EronyaCastPlan { EffectId = EronyaAireolaTempo, Target = target.Unit };
                     break;
                 case "palista":
                     var basic = EronyaSelectBasicAction(actor);
                     target = basic.Status == CombatTargetSelectionStatus.ReadyToAttack ? Clock(basic.Target) : null;
-                    if (target != null) plan = new EronyaCastPlan { EffectId = EronyaAireolaGale, Target = target.Unit };
+                    if (target != null) plan = new EronyaCastPlan { EffectId = CurrentPalko(actor)?PalkoBurst:EronyaAireolaGale, Target = target.Unit };
                     break;
             }
             return plan != null;
@@ -145,7 +177,7 @@ namespace MonsterPouch.Gameplay.Match
                 case "alveyr": EronyaAireolaReleaseWinds(actor); break;
                 case "zephalontropo": EronyaAireolaReleaseSphere(actor, Clock(plan.Target)); break;
                 case "alboguera": EronyaAireolaReleaseTempo(actor, Clock(plan.Target)); break;
-                case "palista": EronyaAireolaReleaseGale(actor, Clock(plan.Target)); break;
+                case "palista": if(CurrentPalko(actor))ReleasePalkoBurst(actor);else EronyaAireolaReleaseGale(actor, Clock(plan.Target)); break;
             }
         }
 
@@ -155,38 +187,56 @@ namespace MonsterPouch.Gameplay.Match
             var state = EronyaAireolaState(actor);
             if (state == null || EronyaAireolaWindsActive(actor)) return;
             int duration = EronyaAireolaTicks(actor, EronyaAireolaWinds, "duration", 5);
+            state.WindsAppliedTick = EronyaNowTick;
             state.WindsUntil = EronyaNowTick + duration;
             state.ReceivedDamage = state.ManaGranted = 0m;
-            EronyaSetAttackBlocked(actor, EronyaAireolaWinds, state.WindsUntil);
-            var reachable = EronyaEnemies(actor, int.MaxValue).Where(e => EronyaCanReach(e, actor)).ToList();
+            bool granted = EronyaApplyStatus(actor,actor,EronyaStatusKind.DamageReduction,EronyaAireolaWinds,V(actor,EronyaAireolaWinds,"reduction",.4f),duration);
+            // Preserve the original application even if the slot is replaced later.
+            // A blocked reduction borrows the actor identity without consuming combat IDs.
+            var protection = granted ? EronyaSlot(actor,EronyaStatusKind.DamageReduction) : null;
+            state.WindsInstanceId = protection?.InstanceId ?? EronyaState(actor).Identity;
+            state.WindsRevision = protection?.ApplicationRevision ?? (1L + tick);
+
+            var reachable = SelectAbilityArea(actor,EronyaAireolaWinds,actor.Unit.CurrentCell,
+                actor.Unit.Side==BoardSide.Blue?BoardSide.Red:BoardSide.Blue,
+                ()=>EronyaEnemies(actor,4).Where(e=>Math.Max(Math.Abs(e.Unit.CurrentCell.X-actor.Unit.CurrentCell.X),
+                    Math.Abs(e.Unit.CurrentCell.Y-actor.Unit.CurrentCell.Y))<=EronyaAireolaInteger(actor,EronyaAireolaWinds,"radius",2)).ToList());
             foreach (var enemy in reachable)
                 EronyaApplyStatus(actor, enemy, EronyaStatusKind.Taunt, EronyaAireolaWinds, 1, duration);
             if (Has(actor, "alveyr-circulo-de-calma"))
                 foreach (var ally in SelectAbilityArea(actor,"alveyr-circulo-de-calma",actor.Unit.CurrentCell,actor.Unit.Side,
-                    ()=>EronyaAllies(actor,1,false),includeSource:false,excluded:actor.Unit.CurrentCell)) EronyaCleanse(ally);
+                    ()=>EronyaAllies(actor,EronyaAireolaInteger(actor,"alveyr-circulo-de-calma","radius",2)),includeSource:true)) EronyaCleanse(ally);
             EronyaEmitAbility(actor, EronyaAireolaWinds,
                 reachable.Select(e => e.Unit.CurrentCell).Concat(new[] { actor.Unit.CurrentCell }).ToArray());
         }
 
-        private void EronyaAireolaReleaseSphere(ActorClock actor, ActorClock primary)
+        private List<ActorClock> ZephTargets(ActorClock actor)
         {
-            if (primary == null || !primary.Unit.IsAlive) return;
-            EronyaQueueProjectile(actor,primary,EronyaAireolaSphere,()=>EronyaAireolaImpactSphere(actor,primary));
+            int range=EronyaAireolaInteger(actor,EronyaAireolaSphere,"range",7);
+            return EronyaEnemies(actor,int.MaxValue).Where(e=>CombatTargetSelector.IsInAttackRange(actor.Unit.CurrentCell,e.Unit.CurrentCell,range)).ToList();
         }
-        private void EronyaAireolaImpactSphere(ActorClock actor,ActorClock primary)
+        private void EronyaAireolaReleaseSphere(ActorClock actor,ActorClock primary)
         {
-            int radius = EronyaAireolaInteger(actor, EronyaAireolaSphere, "radius", 1);
-            var affected = SelectAbilityArea(actor,EronyaAireolaSphere,primary.Unit.CurrentCell,primary.Unit.Side,
-                ()=>EronyaInRadius(primary.Unit.CurrentCell,primary.Unit.Side,radius));
-            var cells = affected.Select(t => t.Unit.CurrentCell).ToArray();
-            string damageEffect = Has(actor, EronyaAireolaExpanded) ? EronyaAireolaExpanded : EronyaAireolaSphere;
-            EronyaDealDamage(actor, primary, V(actor, damageEffect, "damage", damageEffect == EronyaAireolaExpanded ? 23 : 18),
-                EronyaAireolaSphere);
-            foreach (var secondary in affected.Where(t => t != primary))
-                EronyaDealDamage(actor, secondary, V(actor, damageEffect, "secondaryDamage", damageEffect == EronyaAireolaExpanded ? 12 : 9),
-                    EronyaAireolaSphere);
-            // Primary remains packet0; sample the existing area at actual arrival before hit reactions push it.
-            if (!HasEditedArea(actor,EronyaAireolaSphere)) AreaEffect?.Invoke(actor.Unit,EronyaAireolaSphere,cells);
+            int count=1+(EronyaHasTrick(actor,1)?EronyaAireolaInteger(actor,EronyaAireolaExpanded,"extraProjectiles",1):0);
+            foreach(var target in ZephTargets(actor).Take(count))
+                EronyaQueueAreaProjectile(actor,target,EronyaAireolaSphere,cell=>ZephImpact(actor,target,cell));
+        }
+        private void EronyaAireolaImpactSphere(ActorClock actor,ActorClock primary)=>ZephImpact(actor,primary,primary.Unit.CurrentCell);
+        private void ZephImpact(ActorClock actor,ActorClock primary,BoardCell center)
+        {
+            if(center==null)return;
+            float damage=V(actor,EronyaAireolaSphere,"damage",12);
+            EronyaDealDamage(actor,primary,damage,EronyaAireolaSphere);
+            if(EronyaHasTrick(actor,0))
+            {
+                const string burst="zephalontropo-camara-de-precision";
+                var square=new AbilityAreaDefinition{Shape=AbilityAreaShape.Square,SquareSize=EronyaAireolaInteger(actor,burst,"width",3),IncludeCenter=true};
+                foreach(var enemy in SelectAbilityArea(actor,burst,center,primary.Unit.Side,
+                    ()=>EronyaEnemies(actor,int.MaxValue).Where(e=>AbilityAreaResolver.Contains(square,e.Unit.CurrentCell.X-center.X,e.Unit.CurrentCell.Y-center.Y)).ToList()))
+                    if(enemy!=primary)EronyaDealDamage(actor,enemy,damage,EronyaAireolaSphere);
+            }
+            if(EronyaValidActor(primary))EronyaPush(actor,primary,EronyaAireolaInteger(actor,EronyaAireolaSphere,"pushCells",2),V(actor,EronyaAireolaSphere,"pushTravelSeconds",.3f));
+            EronyaEmitAbility(actor,EronyaAireolaSphere,new[]{center});
         }
 
         private void EronyaAireolaReleaseTempo(ActorClock actor, ActorClock primary)
@@ -222,45 +272,41 @@ namespace MonsterPouch.Gameplay.Match
 
         private void EronyaAireolaBeforeOutgoing(ActorClock source, EronyaDamage damage)
         {
-            if(Id(source)!="zephalontropo"||damage.Origin!=EronyaDamageOrigin.Basic||
-                !EronyaHasTemporaryShield(damage.Target))return;
-            bool improved=EronyaHasTrick(source,0);
-            damage.Amount+=V(source,improved?"zephalontropo-camara-de-precision":"zephalontropo-presion-calibrada",
-                "shieldBonusDamage",improved?6:4);
+            float visualBefore=damage.Amount;
+            PalkoBeforeOutgoing(source,damage);
+            if(Id(source)!="zephalontropo"||!EronyaHasTrick(source,2)||!EronyaHasTemporaryShield(damage.Target))return;
+            if(damage.Origin==EronyaDamageOrigin.Basic)damage.Amount*=1+V(source,EronyaAireolaShock,"basicShieldPercent",50)/100f;
+            else if(damage.EffectId==EronyaAireolaSphere)damage.Amount*=1+V(source,EronyaAireolaShock,"superShieldPercent",100)/100f;
+                    if(damage.Amount>visualBefore)damage.ShieldBreakerVisual=true;
         }
 
         private void EronyaAireolaBeforeDamage(ActorClock defender, EronyaDamage damage)
         {
             if (Id(defender) != "alveyr" || !EronyaAireolaWindsActive(defender)) return;
-            bool improved = Has(defender, EronyaAireolaDiscipline) && EronyaHealthFraction(defender) <
-                (decimal)V(defender, EronyaAireolaDiscipline, "healthThreshold", .2f);
-            damage.Reduction = V(defender, improved ? EronyaAireolaDiscipline : EronyaAireolaWinds, "reduction", improved ? .5f : .4f);
+            var protection = EronyaSlot(defender, EronyaStatusKind.DamageReduction);
+            if (InFrenzy && (!protection.Active(tick) || protection.EffectId != EronyaAireolaWinds)) return;
+            damage.Reduction = V(defender,EronyaAireolaWinds,"reduction",.4f);
             damage.ReductionEffectId = EronyaAireolaWinds;
         }
 
         private void EronyaAireolaAfterDamage(ActorClock defender, EronyaHit hit)
         {
             if (Id(defender) != "alveyr" || !EronyaAireolaWindsActive(defender)) return;
-            if (hit.CanReflect && hit.ReductionEffectId == EronyaAireolaWinds && hit.PreciseOwnReductionPrevented > 0m && hit.Source != null)
-                EronyaDealDamage(defender, hit.Source, (float)hit.PreciseOwnReductionPrevented,
-                    EronyaAireolaWinds, EronyaDamageOrigin.Reflection, 0, false);
-            if (!defender.Unit.IsAlive) return;
-            var state = EronyaAireolaState(defender);
-            decimal threshold = (decimal)V(defender, EronyaAireolaWinds, "receivedDamageThreshold", 100);
-            decimal grant = (decimal)V(defender, EronyaAireolaWinds, "manaPerThreshold", 10);
-            decimal cap = (decimal)V(defender, EronyaAireolaWinds, "manaPerCastCap", 30);
-            if (threshold <= 0m || grant <= 0m || cap <= state.ManaGranted) return;
-            state.ReceivedDamage += hit.PreciseHealthDamage + hit.PreciseShieldDamage;
-            decimal available = Math.Min(cap, decimal.Floor(state.ReceivedDamage / threshold) * grant) - state.ManaGranted;
-            if (available <= 0m) return;
-            state.ManaGranted += available;
-            EronyaAddMana(defender, (float)available);
+            if(hit.CanReflect&&hit.PreciseHealthDamage+hit.PreciseShieldDamage>0m)
+            {
+                var target=EronyaEnemies(defender,int.MaxValue).FirstOrDefault();
+                if(target!=null)EronyaDealDamage(defender,target,
+                    (float)(hit.PreciseHealthDamage+hit.PreciseShieldDamage)*V(defender,EronyaAireolaWinds,"reflectPercent",100)/100f,
+                    EronyaAireolaWinds,EronyaDamageOrigin.Reflection,0,false);
+            }
         }
 
         private void EronyaAireolaBasicImpact(ActorClock actor, EronyaHit hit) { }
         private void EronyaAireolaAfterOwnDamage(ActorClock source, EronyaHit hit) { }
         private void EronyaAireolaAfterOwnImpact(ActorClock source, EronyaHit hit)
         {
+            AlveyrSuperImpact(source,hit);
+            PalkoHitContact(source,hit);
             if (hit.Settled && hit.ValidContact && hit.Origin == EronyaDamageOrigin.Basic &&
                 hit.Target?.Unit != null && hit.Target.Unit.CombatResetVersion == hit.TargetResetVersion)
             {
@@ -272,20 +318,13 @@ namespace MonsterPouch.Gameplay.Match
             if (hit.EffectId != EronyaAireolaSphere && hit.EffectId != EronyaAireolaGale) return;
             if (!EronyaAireolaProcessedImpacts.Add(hit.EventId)) return;
             var target = hit.Target;
-            if (Id(source) == "zephalontropo" && hit.EffectId == EronyaAireolaSphere)
-            {
-                if (!Has(source, EronyaAireolaShock) || target?.Unit == null || !target.Unit.IsAlive) return;
-                EronyaPush(source, target, EronyaAireolaInteger(source, EronyaAireolaShock, "pushCells", 1));
-                EronyaApplyStatus(source, target, EronyaStatusKind.Stun, EronyaAireolaShock, 1,
-                    EronyaAireolaTicks(source, EronyaAireolaShock, "stunDuration", .7f));
-            }
-            else if (Id(source) == "palista" && hit.EffectId == EronyaAireolaGale)
+            if (Id(source) == "palista" && hit.EffectId == EronyaAireolaGale)
             {
                 if (source.Unit.IsAlive && Has(source, "palista-paso-ligero"))
                     EronyaApplyStatus(source, source, EronyaStatusKind.AttackSpeed, "palista-paso-ligero",
                         V(source, "palista-paso-ligero", "attackSpeed", .2f), EronyaAireolaTicks(source, "palista-paso-ligero", "duration", 3));
                 if (target?.Unit == null || !target.Unit.IsAlive) return;
-                EronyaPush(source, target, EronyaAireolaInteger(source, EronyaAireolaGale, "pushCells", 1));
+                EronyaPush(source, target, EronyaAireolaInteger(source, EronyaAireolaGale, "pushCells", 1),V(source,EronyaAireolaGale,"pushTravelSeconds",.3f));
                 if (Has(source, "palista-aire-cortante"))
                     EronyaApplyStatus(source, target, EronyaStatusKind.Slow, "palista-aire-cortante",
                         V(source, "palista-aire-cortante", "slow", .25f), EronyaAireolaTicks(source, "palista-aire-cortante", "duration", 3));
@@ -298,12 +337,15 @@ namespace MonsterPouch.Gameplay.Match
         private void EronyaAireolaMoved(ActorClock actor, BoardCell from, BoardCell to, bool forced) { }
         private void EronyaAireolaInterrupt(ActorClock actor, EronyaInterruptReason reason)
         {
+            if(CurrentPalko(actor))ResetPalkoBurst(actor);
+            if(reason==EronyaInterruptReason.Stun&&Id(actor)=="alveyr"&&EronyaHasTrick(actor,1))
+                AlveyrGrantTrickEnergy(actor,V(actor,EronyaAireolaDiscipline,"energyOnStun",3));
             if (reason == EronyaInterruptReason.Death || reason == EronyaInterruptReason.Reset || reason == EronyaInterruptReason.End)
                 EronyaAireolaStates.Remove(actor);
             // A post-release winds effect is not an active cast preparation. Stun does not recast/refund it.
         }
         private void EronyaAireolaDied(ActorClock actor) { EronyaAireolaStates.Remove(actor); }
         private void EronyaAireolaEnd(ActorClock actor) { EronyaAireolaStates.Remove(actor); }
-        private void EronyaAireolaClear() { EronyaAireolaStates.Clear(); EronyaAireolaProcessedImpacts.Clear(); }
+        private void EronyaAireolaClear() { ClearAlvoraNotes();EronyaAireolaStates.Clear(); EronyaAireolaProcessedImpacts.Clear(); }
     }
 }

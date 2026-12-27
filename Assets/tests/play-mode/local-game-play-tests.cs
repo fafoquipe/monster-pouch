@@ -869,32 +869,55 @@ namespace MonsterPouch.Local.Tests.PlayMode
 
         private void AssertRoundHUD(int playerWins, int enemyWins)
         {
-            // The player panel keeps its score while preparation hides it behind the Brief controls.
+            // Both identities and empty medal impressions remain visible.
             var panels = ui.GetComponentsInChildren<RectTransform>(true)
-                .Where(rect => rect.parent != null && rect.parent.name == "Page" && rect.parent.gameObject.activeInHierarchy)
+                .Where(rect => rect.parent != null && rect.parent.name == "Battle safe HUD" && rect.parent.gameObject.activeInHierarchy)
                 .ToArray();
             // RenderPage disables the previous page's children immediately; Destroy retires them at frame end.
             RectTransform playerPanel = panels.LastOrDefault(rect => rect.name == "Player round HUD");
             RectTransform enemyPanel = panels.LastOrDefault(rect => rect.name == "Enemy round HUD");
             Assert.IsNotNull(playerPanel, "The current page is missing the player round HUD.");
             Assert.IsNotNull(enemyPanel, "The current page is missing the enemy round HUD.");
-            Assert.AreEqual(match.Phase != MatchPhase.Preparation, playerPanel.gameObject.activeInHierarchy);
+            Assert.IsTrue(playerPanel.gameObject.activeInHierarchy);
             Assert.IsTrue(enemyPanel.gameObject.activeInHierarchy);
-            RoundFlagIcon[] player = playerPanel.GetComponentsInChildren<RoundFlagIcon>(true);
-            RoundFlagIcon[] enemy = enemyPanel.GetComponentsInChildren<RoundFlagIcon>(true);
+            Assert.IsEmpty(playerPanel.GetComponentsInChildren<RoundFlagIcon>(true));
+            Assert.IsEmpty(enemyPanel.GetComponentsInChildren<RoundFlagIcon>(true));
+            RoundMedalGraphic[] player = playerPanel.GetComponentsInChildren<RoundMedalGraphic>(true);
+            RoundMedalGraphic[] enemy = enemyPanel.GetComponentsInChildren<RoundMedalGraphic>(true);
             Assert.AreEqual(match.WinsToWin, player.Length);
             Assert.AreEqual(match.WinsToWin, enemy.Length);
-            Assert.AreEqual(playerWins, player.Count(flag => flag.Won));
-            Assert.AreEqual(enemyWins, enemy.Count(flag => flag.Won));
-            Canvas.ForceUpdateCanvases();
-            foreach(var flag in player.Concat(enemy).Where(flag => flag.gameObject.activeInHierarchy))
+            Assert.AreEqual(playerWins, player.Count(medal => medal.Won));
+            Assert.AreEqual(enemyWins, enemy.Count(medal => medal.Won));
+            Assert.AreEqual(match.WinsToWin,playerPanel.GetComponentsInChildren<RoundMedalGraphic>().Length);
+            Assert.AreEqual(match.WinsToWin,enemyPanel.GetComponentsInChildren<RoundMedalGraphic>().Length);
+            foreach(bool local in new[]{true,false})
             {
-                Assert.IsNotNull(flag.GetComponent<CanvasRenderer>(), "Visible flags need a CanvasRenderer.");
-                var mesh = flag.canvasRenderer.GetMesh();
-                Assert.IsNotNull(mesh, "A visible flag must have a mesh.");
-                Assert.Greater(mesh.vertexCount, 0, "A visible round flag must submit drawable pixels.");
-                Assert.Greater(flag.color.a, 0);
-                Assert.IsFalse(flag.canvasRenderer.cull, "A visible flag must not be culled.");
+                var medals=local?player:enemy;
+                int visibleWins=local?playerWins:enemyWins;
+                var side=local?match.LocalSide:match.RivalSide;
+                for(int i=0;i<medals.Length;i++)
+                {
+                    var medal=medals[i];var won=i<visibleWins?match.WonRoundAt(side,i):null;
+                    if(i<visibleWins){Assert.IsNotNull(won);Assert.AreEqual(side,won.Winner);}
+                    Assert.AreEqual(i<visibleWins,medal.Won);
+                    Assert.AreEqual(won?.RoundNumber??0,medal.RoundNumber);
+                    Assert.AreEqual(won?.WonMatch??false,medal.WonMatch);
+                    var number=medal.transform.Find("Round number").GetComponent<Text>();
+                    bool numbered=medal.Won&&!medal.WonMatch;
+                    Assert.AreEqual(numbered,number.gameObject.activeSelf);
+                    Assert.AreEqual(numbered?medal.RoundNumber.ToString():"",number.text,"A decisive win uses a trophy without text.");
+                }
+            }
+            Canvas.ForceUpdateCanvases();
+            foreach(var medal in player.Concat(enemy))
+            {
+                Assert.IsTrue(medal.gameObject.activeInHierarchy,"Won medals and empty impressions stay visible.");
+                Assert.IsNotNull(medal.GetComponent<CanvasRenderer>(), "Visible medals need a CanvasRenderer.");
+                var mesh = medal.canvasRenderer.GetMesh();
+                Assert.IsNotNull(mesh, "A visible medal must have a mesh.");
+                Assert.Greater(mesh.vertexCount, 0, "A visible round medal must submit drawable pixels.");
+                Assert.Greater(medal.color.a, 0);
+                Assert.IsFalse(medal.canvasRenderer.cull, "A visible medal must not be culled.");
             }
         }
 
@@ -950,18 +973,14 @@ namespace MonsterPouch.Local.Tests.PlayMode
             while (ui.BriefOpenAmount > 0.001f && Time.realtimeSinceStartup < deadline) yield return null;
             Assert.AreEqual(0f, ui.BriefOpenAmount, 0.001f, "Combat must close the case.");
             Assert.IsFalse(ui.BriefReady);
-            Image closed = FindNamed("Brief closed").GetComponent<Image>();
-            Assert.IsNotNull(ui.ClosedBriefArt);
-            Assert.AreSame(ui.ClosedBriefArt, closed.sprite);
-            Assert.IsTrue(closed.enabled && closed.gameObject.activeInHierarchy);
-            Assert.AreEqual(1f, closed.color.a, 0.001f, "The closed case artwork must cover the open interior.");
-            RectTransform contents = FindNamed("Brief contents");
-            Assert.AreEqual(0f, contents.GetComponent<CanvasGroup>().alpha, 0.001f);
-            Assert.IsFalse(contents.GetComponent<CanvasGroup>().blocksRaycasts);
-            yield return null;
-            foreach (Text label in contents.GetComponentsInChildren<Text>())
-                Assert.LessOrEqual(label.canvasRenderer.GetInheritedAlpha() * label.color.a, 0.001f,
-                    "An offer label remains visible after the Brief closes: " + label.text);
+            while ((FindOptional("Shared brief") != null || FindOptional("Bench drop") != null)
+                   && Time.realtimeSinceStartup < deadline) yield return null;
+            Assert.IsNull(FindOptional("Shared brief"), "The large case must leave the combat view.");
+            Assert.IsNull(FindOptional("Brief closed"));
+            Assert.IsNull(FindOptional("Brief contents"));
+            Assert.IsNull(FindOptional("Bench drop"), "The small case must leave the combat view.");
+            Assert.IsNotNull(FindOptional("Battle resources"), "Moonkins must remain visible.");
+            Assert.IsNotNull(FindOptional("Player round HUD"), "The player's name and flags must remain visible.");
             // The randomized bot may revive or summon. Complete every life before testing the next-round UI.
             for (int tick = 0; tick < 100 && match.Phase == MatchPhase.Combat; tick++)
             {

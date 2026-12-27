@@ -5,7 +5,7 @@ using System.Linq;
 
 namespace MonsterPouch.Gameplay.Profiles
 {
-    /// <summary>Stable module IDs in roadmap section 11.2 order. No rewards.</summary>
+    /// <summary>Stable historical module IDs, plus the concise v3 introduction and optional reward lessons.</summary>
     public static class GuestTutorialModules
     {
         public const string FirstContact="first-contact";
@@ -16,6 +16,9 @@ namespace MonsterPouch.Gameplay.Profiles
             FirstContact,Positioning,AttacksHealth,SimpleCombat,PreparationEconomy,
             TacticalBank,ProgressionCollection,FirstMachine,FirstBo5,Multiplayer
         });
+        public static IReadOnlyList<string> QuickIds { get; }=Array.AsReadOnly(new[]{FirstContact,SimpleCombat,ProgressionCollection});
+        public static IReadOnlyList<string> MiniIds { get; }=Array.AsReadOnly(new[]{Positioning,AttacksHealth,PreparationEconomy,TacticalBank,FirstMachine});
+        public static IReadOnlyList<string> CharacterMiniIds { get; }=Array.AsReadOnly(new[]{Positioning,AttacksHealth,PreparationEconomy,TacticalBank});
         public static bool IsKnown(string moduleId)=>OrderedIds.Contains(moduleId,StringComparer.Ordinal);
         // Enable another module only when its actual playable objective has an
         // implementation. This is not an editable player preference or QA flag.

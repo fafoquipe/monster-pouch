@@ -9,9 +9,6 @@ namespace MonsterPouch.Local
     public sealed partial class LocalGameUI
     {
         OpponentEchoOwner echoOwner;
-        readonly System.Collections.Generic.Dictionary<string,Rect> echoHitRects=new System.Collections.Generic.Dictionary<string,Rect>();
-        readonly System.Collections.Generic.Dictionary<string,OpponentEchoView> opponentViews=new System.Collections.Generic.Dictionary<string,OpponentEchoView>();
-        readonly System.Collections.Generic.Dictionary<string,RectTransform> echoTargets=new System.Collections.Generic.Dictionary<string,RectTransform>();
         MatchPhase entrancePhase = (MatchPhase)(-1);
         string entranceMenu;
         int entranceRound;
@@ -19,60 +16,27 @@ namespace MonsterPouch.Local
 
         void RenderOpponentEchoes()
         {
-            if(echoOwner!=null)echoOwner.Clear();
-            echoOwner = null;
-            echoHitRects.Clear();
-            opponentViews.Clear();
-            echoTargets.Clear();
-            if (Match.Phase != MatchPhase.Preparation) return;
-            var root = Panel(page, "Previous opponent formation", new Rect(0,0,540,960),Color.clear,false);
-            root.SetAsFirstSibling();
-            echoOwner = root.gameObject.AddComponent<OpponentEchoOwner>();
-            echoOwner.Configure(Match);
-            bool initial=Match.Round==1;
-            var echoes=initial&&Match.InitialOpponent!=null?new[]{Match.InitialOpponent}:Match.PreviousOpponent.ToArray();
-            foreach (var echo in echoes.GroupBy(e=>e.Position).Select(g=>g.First()).OrderBy(e=>e.Position.y).ThenBy(e=>e.Position.x))
+            if((Match.Phase!=MatchPhase.Preparation&&Match.Phase!=MatchPhase.Combat)||Match.IsTraining)
             {
-                // Only previously revealed positions are drawn. Inspection may show
-                // current upgrades of this identity without revealing its new cell.
-                var cell = Match.Board.GetCell(echo.Position.x,echo.Position.y);
-                if (cell == null) continue;
-                var view=new GameObject("opponent-echo-"+echo.UnitId).AddComponent<OpponentEchoView>();
-                view.Configure(echo.UnitId,echo.Position,Match.Mapper.GetWorldPosition(cell),art?.Get(echo.UnitId),!initial,Match.Mapper.CellSize.x);
-                echoOwner.Add(view);
-                opponentViews[echo.UnitId]=view;
-                // This is only the inspection hit target. The real-size sprite is
-                // rendered on the board, behind nearer figures using their depth.
-                echoTargets[echo.UnitId]=Panel(root,"echo-"+echo.UnitId,new Rect(),Color.clear,false);
+                if(echoOwner!=null){echoOwner.gameObject.SetActive(false);echoOwner.Clear();Destroy(echoOwner.gameObject);}
+                echoOwner=null;return;
             }
-            UpdateOpponentEchoes();
+            if(echoOwner!=null){echoOwner.Refresh();return;}
+            // Selection rebuilds Page. Keep historical figures outside that disposable
+            // subtree so a tap cannot destroy/recreate them or restore hidden live bodies.
+            var root=Panel(CanvasRoot,"Revealed rival formation",new Rect(0,0,540,960),Color.clear,false);root.SetSiblingIndex(page.GetSiblingIndex());
+            echoOwner=root.gameObject.AddComponent<OpponentEchoOwner>();echoOwner.Configure(Match,art,BattleCharacterSkin);
         }
-        void UpdateOpponentEchoes()
-        {
-            if(Match.Phase!=MatchPhase.Preparation)
-            {
-                if(echoOwner!=null)echoOwner.Clear();
-                echoHitRects.Clear();
-                return;
-            }
-            foreach(var pair in opponentViews)
-            {
-                var view=pair.Value;
-                if(view==null||view.Renderer==null||!view.gameObject.activeInHierarchy)continue;
-                var body=view.Renderer.bounds;
-                var bottom=WorldToPortrait(body.min);
-                var top=WorldToPortrait(body.max);
-                var bounds=Rect.MinMaxRect(Mathf.Min(bottom.x,top.x),Mathf.Min(bottom.y,top.y),Mathf.Max(bottom.x,top.x),Mathf.Max(bottom.y,top.y));
-                echoHitRects[pair.Key]=bounds;
-                if(echoTargets.TryGetValue(pair.Key,out var target)&&target!=null)SetRect(target,bounds);
-            }
-        }
+        void UpdateOpponentEchoes()=>echoOwner?.Refresh();
         void AnimatePageEntrance()
         {
             // Economy refreshes are immediate: only actual navigation/phase changes animate.
             bool change = entrancePhase!=Match.Phase || entranceRound!=Match.Round || entranceMenu!=menuPage;
+            bool alreadyInMatch = entrancePhase!=MatchPhase.Menu && (int)entrancePhase>=0;
             entrancePhase=Match.Phase;entranceRound=Match.Round;entranceMenu=menuPage;
-            if(Match.Phase==MatchPhase.Menu)
+            // Phase changes animate the cases themselves. Keep player names,
+            // flags and the income destination opaque while combat starts.
+            if(Match.Phase==MatchPhase.Menu || alreadyInMatch)
             {
                 if(pageEntrance!=null)StopCoroutine(pageEntrance);pageEntrance=null;
                 var group=page.GetComponent<CanvasGroup>();if(group!=null)group.alpha=1;

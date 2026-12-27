@@ -13,15 +13,19 @@ MonoBehaviour:
   m_Name: Upgrade1
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: atori-hard-head
+    EffectId: baltrik-opening-shield
     Trigger: 0
     EveryAttacks: 0
     Id: atori-hard-head
-    Name: Cabeza dura
-    Description: "Recibe 20% menos de da\xF1o durante los primeros 5 s."
+    Name: "Escudo Inicial"
+    NameEs: "Escudo Inicial"
+    AutoNameEs: "Escudo Inicial"
+    NameEn: "Opening Shield"
+    AutoNameEn: "Opening Shield"
+    Description: "FLASH: escudo reductor del {reduction} % durante {duration} s."
     Parameters:
     - Key: reduction
-      Value: 20
+      Value: 50
     - Key: duration
       Value: 5
     Cost: 2

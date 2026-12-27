@@ -98,7 +98,7 @@ public sealed class StyleSelectorResponsivePlayTests
 #endif
     }
 
-    RectTransform Panel => ui.CanvasRoot.GetComponentsInChildren<RectTransform>().Single(r=>r.name=="Scenario skins");
+    RectTransform Panel => ui.CanvasRoot.GetComponentsInChildren<RectTransform>().Single(r=>r.name=="Map gallery");
     StyleSelectorTouchTargets Layout => Panel.GetComponent<StyleSelectorTouchTargets>();
     void SetScale(float scale)
     {
@@ -118,9 +118,8 @@ public sealed class StyleSelectorResponsivePlayTests
     }
     bool FullyVisible(Component component)
     {
-        var gallery=component.GetComponentInParent<LobbySkinScrollView>();
-        if(gallery==null)return true;
-        var scroll=gallery.GetComponent<ScrollRect>();
+        var scroll=component.GetComponentInParent<ScrollRect>();
+        if(scroll==null)return true;
         var row=component.transform;
         while(row.parent!=null&&row.parent!=scroll.content)row=row.parent;
         var bounds=VisualBounds((RectTransform)row);var viewport=VisualBounds(scroll.viewport);
@@ -130,11 +129,11 @@ public sealed class StyleSelectorResponsivePlayTests
     void CheckGeometryAndText()
     {
         Rect safe=VisualBounds(Panel); var buttons=Panel.GetComponentsInChildren<Button>().Where(FullyVisible).ToArray();
-        int choices=buttons.Count(b=>b.name.StartsWith("use-style-",StringComparison.Ordinal)||b.name=="use-lobby-aireola");
-        Assert.AreEqual(5+choices,buttons.Length);var targets=buttons.Select(HitBounds).ToArray();
+        int choices=buttons.Count(b=>b.name.StartsWith("Skin ",StringComparison.Ordinal));
+        Assert.AreEqual(4+choices,buttons.Length);var targets=buttons.Select(HitBounds).ToArray();
         for(int i=0;i<buttons.Length;i++)
         {
-            Assert.That(((RectTransform)buttons[i].transform).rect.height,Is.EqualTo(68),"Artwork geometry must remain unchanged.");
+            Assert.That(((RectTransform)buttons[i].transform).rect.height,Is.GreaterThanOrEqualTo(68),"Each diorama is one large touch target.");
             Assert.GreaterOrEqual(targets[i].width,43.99f,buttons[i].name);Assert.GreaterOrEqual(targets[i].height,43.99f,buttons[i].name);
             Assert.GreaterOrEqual(targets[i].xMin,safe.xMin-.01f);Assert.LessOrEqual(targets[i].xMax,safe.xMax+.01f);
             Assert.GreaterOrEqual(targets[i].yMin,safe.yMin-.01f);Assert.LessOrEqual(targets[i].yMax,safe.yMax+.01f);
@@ -143,7 +142,7 @@ public sealed class StyleSelectorResponsivePlayTests
         foreach(var label in Panel.GetComponentsInChildren<Text>().Where(FullyVisible))
         {
             Assert.GreaterOrEqual(label.fontSize*canvas.scaleFactor,11.99f,label.text);
-            Assert.LessOrEqual(label.preferredWidth,label.rectTransform.rect.width+.1f,"Text exceeds its width: "+label.text);
+            Assert.IsTrue(label.horizontalOverflow==HorizontalWrapMode.Wrap||label.preferredWidth<=label.rectTransform.rect.width+.1f,"Text exceeds its width: "+label.text);
             Assert.LessOrEqual(label.preferredHeight,label.rectTransform.rect.height+.1f,"Text is truncated: "+label.text);
             Rect textBounds=VisualBounds(label.rectTransform);
             Assert.GreaterOrEqual(textBounds.xMin,safe.xMin-.1f);Assert.LessOrEqual(textBounds.xMax,safe.xMax+.1f);
@@ -156,7 +155,7 @@ public sealed class StyleSelectorResponsivePlayTests
         foreach(bool language in new[]{false,true})
         {
             GameText.SetLanguage(language);ui.ShowLobbySkins();yield return null;
-            var gallery=Panel.GetComponentInChildren<LobbySkinScrollView>();var scroll=gallery.GetComponent<ScrollRect>();
+            var scroll=Panel.GetComponentsInChildren<ScrollRect>().Single();
             foreach(float offset in new[]{0f,352f,978f})
             {
                 scroll.content.anchoredPosition=new Vector2(0,Mathf.Min(offset,scroll.content.rect.height-scroll.viewport.rect.height));

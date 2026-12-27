@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using MonsterPouch.Gameplay.Board;
+using MonsterPouch.Gameplay.Characters;
 using MonsterPouch.Gameplay.Match;
 using MonsterPouch.Gameplay.Presentation;
 using MonsterPouch.Gameplay.Units;
@@ -71,7 +72,52 @@ public sealed class TargetOccupancyPresentationPlayTests
     }
 
     void Sample(float seconds) => Advance.Invoke(view, new object[] { seconds });
-    static void Passive(BattleUnit unit) => typeof(BattleUnit).GetProperty("IsPassiveTrainingTarget").SetValue(unit, true);
+    static void Passive(BattleUnit unit, bool value = true) => typeof(BattleUnit).GetProperty("IsPassiveTrainingTarget").SetValue(unit, value);
+
+    [UnityTest] public IEnumerator DagataRemainsVisibleAndAttacksAfterBothJumps()
+    {
+        var root=new GameObject("dagata-adjacent-play");roots.Add(root);
+        board=root.AddComponent<BoardManager>();board.BuildBoard();
+        mapper=root.AddComponent<BoardWorldMapper>();mapper.Configure(board,root.transform,Vector2.one,Vector2.zero);
+        var character=Resources.Load<CharacterDefinition>("MonsterPouch/Characters/dagata/Character");
+        Assert.IsNotNull(character);var definition=character.CreateRuntimeDefinition();
+        var dagata=CreateUnit(root,"dagata",BoardSide.Blue,UnitStats.FromDefinition(definition,new OwnedUnit(definition)),2,6);
+        var target=CreateUnit(root,"target",BoardSide.Red,new UnitStats(1000,0),2,2);
+        var alternate=CreateUnit(root,"alternate",BoardSide.Red,new UnitStats(1000,0),4,5);
+        Passive(dagata);Passive(target);Passive(alternate);
+        view=dagata.gameObject.AddComponent<UnitPresentation>();view.enabled=false;
+        view.Configure(dagata,mapper,character.Visuals);view.SnapToCell();
+        sim=new CombatSimulation(board,1,0);simulations.Add(sim);
+        view.BindDagataTiming(()=>sim.Elapsed,()=>sim.CaptureDagataJump(dagata));
+        view.BindActionPreparation(()=>sim.CaptureActionPreparation(dagata),null);
+        int supers=0;bool airborne=false;
+        sim.AbilityUsed+=(unit,effect)=>{if(unit==dagata&&effect=="dagata-doble-ascua")supers++;};
+        sim.Begin(new[]{dagata,target,alternate});Assert.IsTrue(sim.CaptureDagataJump(dagata).Active);
+        for(int i=0;i<100&&sim.CaptureDagataJump(dagata).Active;i++)
+        {sim.Step(.1f);Sample(0);if(dagata.IsProtectedDuringJump){airborne=true;Assert.IsFalse(dagata.IsInvisible);Assert.IsTrue(view.Renderer.enabled);}yield return null;}
+        Assert.IsTrue(airborne);
+        Sample(0);Assert.IsFalse(sim.CaptureDagataJump(dagata).Active);
+        Assert.IsFalse(view.IsPresentingDisplacement);Assert.IsNull(dagata.ReservedCell);
+        var origin=dagata.CurrentCell;Assert.AreSame(dagata,origin.OccupiedBy);
+        Assert.IsTrue(board.TryRepositionUnit(target,board.GetCell(origin.X+1,origin.Y-1)));
+        Assert.IsTrue(CombatTargetSelector.IsInAttackRange(origin,target.CurrentCell,dagata.BaseStats.AttackRange));
+        Passive(dagata,false);
+        for(int i=0;i<30&&target.PreciseHealth==1000m;i++)
+        {sim.Step(.1f);Sample(0);yield return null;}
+        // The current landing attack is a burst of ordinary hits, not the retired bonus-damage hit.
+        decimal firstHealth=1000m-dagata.BaseStats.Attack;
+        Assert.AreEqual(0,supers);Assert.AreEqual(firstHealth,target.PreciseHealth);
+        Assert.AreSame(origin,dagata.CurrentCell);Assert.IsNotNull(view.Renderer.sprite);
+        for(int i=0;i<30&&target.PreciseHealth>=firstHealth;i++){sim.Step(.1f);Sample(0);yield return null;}
+        Assert.Less(target.PreciseHealth,firstHealth,"Dagata must continue basic attacks after landing.");
+        Assert.IsFalse(view.IsMoving);Assert.IsFalse(view.IsPresentingDisplacement);Assert.IsFalse(view.IsUsingAbility);
+        Assert.AreSame(dagata,origin.OccupiedBy);Assert.IsNull(dagata.ReservedCell);
+        Passive(dagata);target.ApplyDamage(1000);sim.Step(.1f);Assert.IsTrue(sim.CaptureDagataJump(dagata).Active);
+        airborne=false;
+        for(int i=0;i<100&&sim.CaptureDagataJump(dagata).Active;i++)
+        {sim.Step(.1f);Sample(0);if(dagata.IsProtectedDuringJump){airborne=true;Assert.IsFalse(dagata.IsInvisible);Assert.IsTrue(view.Renderer.enabled);}yield return null;}
+        Assert.IsTrue(airborne);Assert.IsFalse(dagata.IsProtectedDuringJump);Assert.AreSame(alternate,sim.CurrentTarget(dagata));
+    }
 
     [UnityTest] public IEnumerator CancellingAReservedStepStopsItsRendererAtTheOccupiedCell()
     {
@@ -86,6 +132,9 @@ public sealed class TargetOccupancyPresentationPlayTests
             if (reason == "reservation-cancel") board.CancelReservation(walker);
             if (reason == "stop") sim.Stop(); else sim.Step(.1f);
             if (reason == "object-disable") { walker.gameObject.SetActive(true); view.enabled = false; }
+            // Cancellation starts a bounded visible return on this sample;
+            // the following interval completes it without a same-frame teleport.
+            Sample(0);
             Sample(2f);
             Assert.IsFalse(view.IsMoving, reason);
             Assert.IsNull(abandoned.ReservedBy, reason);
@@ -102,6 +151,7 @@ public sealed class TargetOccupancyPresentationPlayTests
         CreateMovingFixture();
         var abandoned = walker.ReservedCell;
         Vector3 contactPosition = walker.transform.position;
+        Vector3 contactGround = view.VisibleGroundWorldPosition;
         // Invoke the real control transition at a deterministic mid-step instant.
         var clock = typeof(CombatSimulation).GetMethod("Clock", Hidden);
         var hook = typeof(CombatSimulation).GetMethod("StartHookPull", Hidden);
@@ -115,10 +165,11 @@ public sealed class TargetOccupancyPresentationPlayTests
         Assert.IsNull(abandoned.OccupiedBy);
         Assert.That(Vector3.Distance(contactPosition, walker.transform.position), Is.LessThan(.0001f),
             "The hook must begin at the rendered contact position, without snapping back to the step origin.");
-        Sample(.3f);
-        Vector3 middle = Vector3.Lerp(contactPosition, mapper.GetWorldPosition(landing), .5f);
+        // Pull presentation follows the authoritative combat clock; rendering alone cannot advance it.
+        sim.Step(.3f); Sample(.3f);
+        Vector3 middle = Vector3.Lerp(contactGround, mapper.GetWorldPosition(landing), .5f);
         Assert.That(Vector3.Distance(middle, walker.transform.position), Is.LessThan(.0001f));
-        sim.Step(.6f); Sample(.3f);
+        sim.Step(.3f); Sample(.3f);
         Assert.IsFalse(view.IsMoving); Assert.IsFalse(view.IsBeingPulled);
         Assert.AreSame(landing, walker.CurrentCell);
         Assert.That(Vector3.Distance(mapper.GetWorldPosition(landing), walker.transform.position), Is.LessThan(.0001f));

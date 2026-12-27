@@ -17,16 +17,15 @@ MonoBehaviour:
     Trigger: 0
     EveryAttacks: 0
     Id: cael-mandato-de-raiz-madre
-    Name: "Mandato de Ra\xEDz Madre"
-    Description: "Torbellino: da\xF1o {damage}/{secondaryDamage}. Ra\xEDces al objetivo:
-      {rootDuration} s; inmoviliza, permite atacar."
+    Name: "Vulnerabilidad Enraizada"
+    NameEs: "Vulnerabilidad Enraizada"
+    AutoNameEs: "Vulnerabilidad Enraizada"
+    NameEn: "Rooted Exposure"
+    AutoNameEn: "Rooted Exposure"
+    Description: "Los enemigos enraizados por su habilidad reciben {vulnerabilityPercent} % más daño mientras duren esas raíces."
     Parameters:
-    - Key: damage
-      Value: 18
-    - Key: secondaryDamage
-      Value: 7
-    - Key: rootDuration
-      Value: 1.2
+    - Key: vulnerabilityPercent
+      Value: 25
     Cost: 4
     HealthBonus: 0
     DamageBonus: 0

@@ -45,7 +45,7 @@ public sealed class CombatContactVfxPlayTests
     CombatAttackPresentationSnapshot Flight(long id=1)
     {
         var result=(CombatAttackPresentationSnapshot)typeof(CombatAttackPresentationSnapshot).GetConstructors(Hidden).Single()
-            .Invoke(new object[]{source,target,"fixture",false,id,.3f});
+            .Invoke(new object[]{source,target,"fixture",false,id,.3f,null,null});
         effects.TrackContactFlight(result,true,null);return result;
     }
     RectTransform ContactRoot()=>canvas.GetComponentsInChildren<RectTransform>().Single(x=>x.name=="fx-contact"||x.name=="fx-projectile-dissolve");

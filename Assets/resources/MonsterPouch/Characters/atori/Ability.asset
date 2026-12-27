@@ -13,13 +13,29 @@ MonoBehaviour:
   m_Name: Ability
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: atori-hunt
-    Trigger: 0
+    EffectId: baltrik-stunning-headbutt
+    Trigger: 1
     EveryAttacks: 0
     Id: atori-hunt
-    Name: "Caza al D\xE9bil"
-    Description: Busca al enemigo con menos vida.
-    Parameters: []
+    Name: "Cabezazo Aturdidor"
+    NameEs: "Cabezazo Aturdidor"
+    AutoNameEs: "Cabezazo Aturdidor"
+    NameEn: "Stunning Headbutt"
+    AutoNameEn: "Stunning Headbutt"
+    Description: "Cabezazo: {damage} de daño y {stunDuration} s de aturdimiento."
+    Parameters:
+    - Key: damage
+      Value: 7
+    - Key: stunDuration
+      Value: 2
+    - Key: energyPerTarget
+      Value: 1
+    - Key: castDuration
+      Value: 0.3
+    - Key: holdDuration
+      Value: 0.1
+    - Key: recoveryDuration
+      Value: 0.2
     Cost: 0
     HealthBonus: 0
     DamageBonus: 0

@@ -97,7 +97,7 @@ public sealed class EditableEnergyCopyTests
     {
         foreach(var unit in EronyaRoster.CreateAll())
         {
-            foreach(var ability in new[]{unit.BaseAbility,unit.PassiveAbility}.Concat(unit.Tricks))
+            foreach(var ability in new[]{unit.BaseAbility,unit.PassiveAbility}.Concat(unit.Tricks).Where(a=>a!=null))
             foreach(bool spanish in new[]{true,false})
             {
                 string text=GameText.AbilityDescription(ability,unit,spanish);
@@ -112,24 +112,24 @@ public sealed class EditableEnergyCopyTests
     [TestCase(0f)]
     [TestCase(2f)]
     [TestCase(3.5f)]
-    public void MineraTauntCopyUsesEditedDurationWithoutChangingTheSource(float seconds)
+    public void MineraTunnelCopyUsesEditedDurationWithoutChangingTheSource(float seconds)
     {
         var source=Resources.Load<CharacterDefinition>("MonsterPouch/Characters/la-minera/Character");
         Assert.IsNotNull(source);
         string before=EditorJsonUtility.ToJson(source);
         var clone=JsonUtility.FromJson<UnitDefinition>(JsonUtility.ToJson(source.CreateRuntimeDefinition()));
         var ability=clone.PassiveAbility;
-        ability.Parameters=AbilityBalance.Resolve(ability).Select(p=>new AbilityParameter{Key=p.Key,Value=p.Key=="tauntDuration"?seconds:p.Value}).ToArray();
-        Assert.IsTrue(ability.Parameters.Any(p=>p.Key=="tauntDuration"),"Core must register the editable taunt clock.");
+        ability.Parameters=AbilityBalance.Resolve(ability).Select(p=>new AbilityParameter{Key=p.Key,Value=p.Key=="duration"?seconds:p.Value}).ToArray();
+        Assert.IsTrue(ability.Parameters.Any(p=>p.Key=="duration"),"Core must register the editable tunnel clock.");
         string value=seconds.ToString("0.##",System.Globalization.CultureInfo.InvariantCulture);
         foreach(bool spanish in new[]{true,false})
         {
             string description=GameText.AbilityDescription(ability,clone,spanish);
-            StringAssert.Contains(spanish?"Provoca durante "+value+" s":"for "+value+" s",description);
+            StringAssert.Contains(spanish?value+" segundos":"for "+value+" seconds",description);
             StringAssert.DoesNotContain("{",description);
-            StringAssert.DoesNotContain(spanish?"cambia su objetivo":"switches its target",description);
+            StringAssert.DoesNotContain(spanish?"Provoca":"taunts",description);
         }
-        Assert.AreEqual(seconds,ability.Parameters.Single(p=>p.Key=="tauntDuration").Value);
+        Assert.AreEqual(seconds,ability.Parameters.Single(p=>p.Key=="duration").Value);
         Assert.AreEqual(before,EditorJsonUtility.ToJson(source));
     }
 }

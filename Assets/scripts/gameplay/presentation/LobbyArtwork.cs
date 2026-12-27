@@ -8,11 +8,28 @@ namespace MonsterPouch.Gameplay.Presentation
     {
         public string Id;
         public Sprite Background;
+        public Sprite ProgressionBackdrop;
+        [Tooltip("Inicio del suelo libre en el fondo activo / Clear floor start in the active background (top-left normalized).") ]
+        [Range(0,1)] public float BackgroundFloorStart;
         public Sprite Pedestal;
         [Tooltip("Surface center where the character's feet rest; normalized from the top left of the pedestal sprite.")]
         public Vector2 PedestalFootAnchor = new Vector2(.5f, .23f);
         [Tooltip("Pedestal width in the existing 540 x 960 UI. Character scale is independent.")]
         [Min(1)] public float DisplayPedestalWidth = 256;
+
+        [Tooltip("Centre of the base footprint, normalized in the cropped pedestal sprite from its top left. Measured from the painted contact curve, not the badge or PNG margins.")]
+        public Vector2 PedestalGroundCenter = new Vector2(.5f,.72f);
+        [Tooltip("Width and perspective depth of the ground footprint, relative to the cropped sprite. Does not scale the pedestal or character.")]
+        public Vector2 PedestalGroundSize = new Vector2(1,.54f);
+        [Tooltip("Soft contact edge in the existing 540 x 960 UI.")]
+        [Range(1,8)] public float PedestalGroundSoftness = 3;
+
+        public Rect PedestalGroundFrame(Rect pedestalFrame)
+        {
+            Vector2 center=pedestalFrame.position+Vector2.Scale(pedestalFrame.size,PedestalGroundCenter);
+            Vector2 size=Vector2.Scale(pedestalFrame.size,PedestalGroundSize)+Vector2.one*(Mathf.Clamp(PedestalGroundSoftness,1,8)*2);
+            return new Rect(center-size*.5f,size);
+        }
 
         public static LobbyArtwork Find(string mapId) =>
             Resources.Load<LobbyArtwork>("MonsterPouch/Styles/Lobbies/" + mapId);

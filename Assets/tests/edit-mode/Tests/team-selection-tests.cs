@@ -155,7 +155,9 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             selected.Clear();
             selected.Add("dummy");
             AssertOnlySelectedOffers(match.Player, "bugui");
-            CollectionAssert.AreEquivalent(new[] { "dummy", "bugui" }, match.Bot.SelectedWhelpIds);
+            // The historical dummy is a player-fixture choice, outside every arena catalogue.
+            CollectionAssert.AreEquivalent(new[] { "bugui" }, match.Bot.SelectedWhelpIds);
+            Assert.IsFalse(BotPouchGenerator.EligibleIds(1500).Contains("dummy"));
             Assert.IsTrue(match.Bot.Monster.Definition.IsMonster);
             Assert.AreNotEqual(match.Player.Monster.Definition.Id, match.Bot.Monster.Definition.Id);
             Assert.IsTrue(match.Bot.Owned.Values.All(unit => unit.Definition.IsMonster || match.Bot.SelectedWhelpIds.Contains(unit.Definition.Id)));
@@ -169,6 +171,7 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             Assert.AreEqual(4, match.Player.RemainingCopies("bugui"));
             AssertOnlySelectedOffers(match.Player, "bugui");
             Assert.IsFalse(match.BuyAndPlace(0, stale.Token, null, true));
+            CollectionAssert.AreEquivalent(new[] { "bugui" }, match.Bot.SelectedWhelpIds);
             match.StartMatch("bugaloo", 67);
             CollectionAssert.AreEqual(new[] { "dummy", "bugui" }, match.Player.SelectedWhelpIds);
             Assert.AreEqual(4, match.Player.RemainingCopies("dummy"));
@@ -246,6 +249,7 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             mapper.Configure(board, scene.transform, new Vector2(0.26f, -0.18f), new Vector2(-0.65f, 0.81f));
             var match = scene.AddComponent<MatchController>();
             match.Configure(config, board, mapper);
+            match.CurrentLocalTrophies = () => 1500; // Synthetic historical catalogue includes Aireola pieces.
             return match;
         }
 

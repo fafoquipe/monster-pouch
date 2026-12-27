@@ -13,14 +13,18 @@ MonoBehaviour:
   m_Name: Upgrade1
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: pokrak-long-bubbles
+    EffectId: pokrak-expanded-bubbles
     Trigger: 0
     EveryAttacks: 0
     Id: pokrak-long-bubbles
-    Name: Burbujas Duraderas
-    Description: Las burbujas duran 3 s.
+    Name: "Burbujas Expansivas"
+    NameEs: "Burbujas Expansivas"
+    NameEn: "Wider Bubbles"
+    AutoNameEs: "Burbujas Expansivas"
+    AutoNameEn: "Wider Bubbles"
+    Description: "Área del súper: rombo de radio {radius}."
     Parameters:
-    - Key: duration
+    - Key: radius
       Value: 2
     Cost: 3
     HealthBonus: 0

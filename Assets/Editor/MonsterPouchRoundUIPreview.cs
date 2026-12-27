@@ -162,9 +162,20 @@ public static class MonsterPouchRoundUIPreview
         {
             var panel = ui.GetComponentsInChildren<RectTransform>(true)
                 .FirstOrDefault(rect => rect.name == name && rect.gameObject.activeInHierarchy);
-            var flags = panel != null ? panel.GetComponentsInChildren<RoundFlagIcon>(true) : new RoundFlagIcon[0];
-            report.AppendLine(name + ": active=" + (panel != null) + "; flags=" + flags.Length +
-                "; won=" + flags.Count(flag => flag.Won));
+            if(name == "Enemy round HUD" || name == "Player round HUD")
+            {
+                var medals = panel != null ? panel.GetComponentsInChildren<RoundMedalGraphic>(true) : new RoundMedalGraphic[0];
+                report.AppendLine(name + ": active=" + (panel != null) + "; medals=" + medals.Length +
+                    "; won=" + medals.Count(medal => medal.Won) +
+                    "; rounds=" + string.Join(",", medals.Where(medal => medal.Won).Select(medal => medal.RoundNumber.ToString()).ToArray()) +
+                    "; trophies=" + medals.Count(medal => medal.WonMatch));
+            }
+            else
+            {
+                var flags = panel != null ? panel.GetComponentsInChildren<RoundFlagIcon>(true) : new RoundFlagIcon[0];
+                report.AppendLine(name + ": active=" + (panel != null) + "; flags=" + flags.Length +
+                    "; won=" + flags.Count(flag => flag.Won));
+            }
         }
         return report.ToString();
     }

@@ -24,6 +24,12 @@ public static class MonsterPouchProjectileVisualControls
         using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
         {
             EditorGUILayout.LabelField(label, EditorStyles.boldLabel);
+            string renderer=slot.FindPropertyRelative("RendererId").stringValue;
+            if(renderer=="aquarion-javelin"||renderer=="volkanar-crater-bomb")
+            {
+                var arc=slot.FindPropertyRelative("ArcHeightInCells");
+                arc.floatValue=Mathf.Max(0,EditorGUILayout.FloatField(BalanceText.L("Minimum arc height (tiles)","Altura mínima del arco (casillas)"),arc.floatValue));
+            }
             enabled.boolValue = EditorGUILayout.Toggle(new GUIContent(BalanceText.L("Use custom visual size", "Usar tamaño visual personalizado"), tooltip), enabled.boolValue);
             if (enabled.boolValue)
             {

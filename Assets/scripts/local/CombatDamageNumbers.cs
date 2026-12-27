@@ -115,21 +115,23 @@ namespace MonsterPouch.Local
         void MatchChanged()
         {
             EnsureSimulation();
-            if(match.Phase==MatchPhase.Menu||match.Phase==MatchPhase.Preparation)Clear();
+            if(match.Phase==MatchPhase.Menu||match.Phase==MatchPhase.Preparation||HealthComparisonActive)Clear();
         }
         // The joining player owns Red; presentation follows the local perspective.
         bool IsPlayerDamage(BattleUnit source,BattleUnit target)=>
-            match!=null&&source!=null&&target!=null&&source.Side==match.LocalSide&&target.Side==match.RivalSide;
+            match!=null&&source!=null&&target!=null&&!target.IsUnderground&&source.Side==match.LocalSide&&target.Side==match.RivalSide;
         void LateUpdate(){AdvancePresentation(Time.deltaTime);}
+        bool HealthComparisonActive=>match!=null&&match.UsesHealthTiebreaker&&
+            (match.Phase==MatchPhase.RoundResult||match.Phase==MatchPhase.MatchResult);
         void AdvancePresentation(float delta)
         {
             if(match==null)return;EnsureSimulation();
-            if(match.Phase==MatchPhase.Menu||match.Phase==MatchPhase.Preparation){Clear();return;}
+            if(match.Phase==MatchPhase.Menu||match.Phase==MatchPhase.Preparation||HealthComparisonActive){Clear();return;}
             if(match.Paused)return;
             for(int i=active.Count-1;i>=0;i--)
             {
                 var hit=active[i];
-                if(hit.Target!=null&&hit.ResetVersion!=hit.Target.CombatResetVersion){Release(i);continue;}
+                if(hit.Target!=null&&(hit.Target.IsUnderground||hit.ResetVersion!=hit.Target.CombatResetVersion)){Release(i);continue;}
                 if(!hit.Terminal&&(hit.Target==null||!hit.Target.isActiveAndEnabled)){Release(i);continue;}
                 if(hit.Target!=null&&!hit.Target.IsAlive&&!hit.Terminal)FinishTarget(hit.Target,true);
                 if(!hit.Burst.Visible&&hit.Target!=null)hit.Anchor=hit.Target.transform.position+Vector3.up*.5f;

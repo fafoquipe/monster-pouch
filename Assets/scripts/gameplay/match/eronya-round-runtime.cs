@@ -28,12 +28,12 @@ namespace MonsterPouch.Gameplay.Match
         }
         private EronyaRoundScore EronyaScore(BoardSide side)
         {
-            var own=eronyaInitialHealth.Where(p=>p.Key.Side==side).ToArray();
+            var own=eronyaInitialHealth.Where(p=>p.Key.RoundSide==side).ToArray();
             var heroes=own.Where(p=>p.Key.Category==UnitCategory.Monster).ToArray();
             eronyaHealthDamage.TryGetValue(side,out var damage);
             return new EronyaRoundScore(own.Sum(p=>p.Key.IsAlive&&!p.Key.IsReviving?p.Key.PreciseHealth:0m),own.Sum(p=>p.Value),
                 heroes.Sum(p=>p.Key.IsAlive&&!p.Key.IsReviving?p.Key.PreciseHealth:0m),heroes.Sum(p=>p.Value),
-                own.Count(p=>p.Key.IsAlive&&!p.Key.IsReviving),own.Length,damage,eronyaInitialHealth.Where(p=>p.Key.Side!=side).Sum(p=>p.Value));
+                own.Count(p=>p.Key.IsAlive&&!p.Key.IsReviving),own.Length,damage,eronyaInitialHealth.Where(p=>p.Key.RoundSide!=side).Sum(p=>p.Value));
         }
         private void EronyaRecordDamage(EronyaHit hit)
         {

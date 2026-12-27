@@ -33,14 +33,22 @@ namespace MonsterPouch.Gameplay.Match
         private bool EronyaApplyStatusCore(ActorClock source,ActorClock target,EronyaStatusKind kind,string effectId,float magnitude,
             int durationTicks,CombatStatusTimingKind timingKind)
         {
-            if(!EronyaValidActor(target)||source?.Unit==null||durationTicks<=0||magnitude<=0||float.IsNaN(magnitude)||float.IsInfinity(magnitude))return false;
+            if(!EronyaValidActor(target)||target.Unit.IsProtectedDuringJump||source?.Unit==null||durationTicks<=0||magnitude<=0||float.IsNaN(magnitude)||float.IsInfinity(magnitude))return false;
             if(kind==EronyaStatusKind.Armor||kind==EronyaStatusKind.ArmorReduction)return false;
             if(EronyaPeriodicType(kind,out _))throw new InvalidOperationException("Periodic status requires its pulse API.");
+            float previousAttackRate=kind==EronyaStatusKind.Slow?AttackSpeed(target):1f;
+            bool visualAntiAlreadyActive=kind==EronyaStatusKind.AntiHeal&&EronyaAntiHeal(target)>0m;
+            int originalDuration = durationTicks;
+            float originalMagnitude = magnitude;
+            durationTicks = FrenzyDuration(RuleStatusId(kind, effectId), durationTicks);
+            if (kind == EronyaStatusKind.DamageReduction) magnitude *= DefensiveFactor;
+            if (kind == EronyaStatusKind.AntiHeal) magnitude = Math.Min(1f, magnitude * OffensiveFactor);
+            if (durationTicks <= 0 || magnitude <= 0f) return false;
+            if (originalDuration != durationTicks) timingKind = CombatStatusTimingKind.Timed;
             var state=EronyaState(target);state.Control.Expire(tick);state.Module?.StatusAttempt?.Invoke(source,kind,effectId);
             bool control=kind==EronyaStatusKind.Root||kind==EronyaStatusKind.Stun||kind==EronyaStatusKind.Taunt;
-            if(control&&(Immune(target)||target.Unit.IsFlying))return false;
-            if(EronyaOwns(target)&&Id(target)=="arboreo"&&(kind==EronyaStatusKind.Root||kind==EronyaStatusKind.Stun))return false;
-            if(kind==EronyaStatusKind.Stun&&((EronyaOwns(target)&&Id(target)=="palista")||state.Control.StunImmuneUntil>tick))return false;
+            if(RuleBlocks(target,RuleStatusId(kind,effectId))||control&&target.Unit.IsFlying)return false;
+            if(kind==EronyaStatusKind.Stun&&((EronyaOwns(target)&&Id(target)=="palista"&&!CurrentPalko(target))||state.Control.StunImmuneUntil>tick))return false;
             if(kind==EronyaStatusKind.Taunt&&!EronyaCanReach(target,source))return false;
             int until=durationTicks==int.MaxValue?int.MaxValue:checked(tick+durationTicks);
             if(control)
@@ -49,14 +57,22 @@ namespace MonsterPouch.Gameplay.Match
                 magnitude=1;until=statusRules.Apply(kind.ToString().ToLowerInvariant(),tick,Math.Max(existing,EronyaSlot(target,kind).Until),durationTicks);
             }
             if(!EronyaAcceptAgainstLegacy(target,kind,(decimal)magnitude,until))return false;
-            if(!EronyaSlot(target,kind).Apply(effectId,source.Unit.UnitId,source.Unit.CombatResetVersion,(decimal)magnitude,tick,until,++eronyaInstanceSequence))return false;
+            if(!EronyaSlot(target,kind).Apply(effectId,source.Unit.UnitId,source.Unit.CombatResetVersion,(decimal)magnitude,tick,until,++eronyaInstanceSequence))
+            {
+                RecordPersonalContactAgainstGround(target,RuleStatusId(kind,effectId),(decimal)magnitude,until,EronyaSlot(target,kind));
+                return false;
+            }
             EronyaRemoveLegacyLoser(target,kind);
             state.Timing[kind]=timingKind;state.Revision++;
+            RecordOverheadInstance(EronyaSlot(target,kind).InstanceId,EronyaSlot(target,kind).ApplicationRevision);
+            RecordOverheadOrigin(target,RuleStatusId(kind,effectId),until);
+            CaptureMirrorPayload(source,target,(reflector,victim)=>EronyaApplyStatus(reflector,victim,kind,effectId,originalMagnitude,originalDuration));
+            if(kind==EronyaStatusKind.Slow)RetimeSlowAttack(target,previousAttackRate);
             if(kind==EronyaStatusKind.Root)
             {target.RootUntil=until;target.Unit.IsRooted=true;state.Control.ApplyRoot(tick,durationTicks,false);CancelMovementStep(target);board.CancelReservation(target.Unit);}
             if(kind==EronyaStatusKind.Stun)
             {
-                if(!EronyaOwns(target))Stun(target,durationTicks);
+                if(!EronyaOwns(target))ApplyLegacyStun(target,durationTicks,"impact");
                 target.StunUntil=until;target.StunRetargetPending=true;target.Unit.IsStunned=true;state.Control.ApplyStun(tick,durationTicks,false);
                 CancelMovementStep(target);board.CancelReservation(target.Unit);
                 if(state.Mana!=null)state.Cast.Interrupt(state.Mana,tick,target.Unit.IsAlive,until);
@@ -65,51 +81,38 @@ namespace MonsterPouch.Gameplay.Match
             }
             if(kind==EronyaStatusKind.Taunt)
             {
+                bool visualNewTaunt=target.TauntTarget!=source.Unit||target.TauntUntil<=tick;
                 if(target.TauntTarget==null)target.TargetBeforeTaunt=target.LockedTarget;
                 target.TauntTarget=source.Unit;target.TaunterResetVersion=source.Unit.CombatResetVersion;target.TauntUntil=until;
                 target.Unit.IsTaunted=true;SetTarget(target,source.Unit);
-                RedirectPreparingAttack(target,source.Unit);
+                RedirectPreparingAttack(target,source.Unit);if(visualNewTaunt)NotifyEffectVisual(source,"taunt");
             }
             if(kind==EronyaStatusKind.Slow){target.Unit.IsSlowed=true;target.Unit.SlowEffectId=effectId;}
+            if(kind==EronyaStatusKind.AntiHeal&&(overheadGroundDepth==0||!visualAntiAlreadyActive))NotifyEffectVisual(target,"antiheal");
             return true;
         }
         private void EronyaPeriodic(ActorClock source,ActorClock target,EronyaStatusKind kind,string effectId,int amount,
             int durationTicks,int intervalTicks,EronyaStackRule stackRule=EronyaStackRule.RefreshStrongest)
         {
-            if(!EronyaValidActor(target)||source?.Unit==null||!EronyaPeriodicType(kind,out var periodic))return;
+            if(!EronyaValidActor(target)||target.Unit.IsProtectedDuringJump||source?.Unit==null||!EronyaPeriodicType(kind,out var periodic)||RuleBlocks(target,RuleStatusId(kind,effectId)))return;
             if(stackRule==EronyaStackRule.Independent)throw new InvalidOperationException("Eronya effects cannot stack.");
+            bool visualPoisonAntiAlreadyActive=EronyaAntiHeal(target)>0m;
+            int authoredDuration = durationTicks;
+            durationTicks = FrenzyDuration(RuleStatusId(kind, effectId), durationTicks);
+            if (durationTicks <= 0) return;
             var before=eronyaPeriodic.Effects.FirstOrDefault(e=>e.TargetId==target.Unit.UnitId&&e.TargetVersion==target.Unit.CombatResetVersion&&e.Kind==periodic);
             long revision=before?.ApplicationRevision??0;
             var result=eronyaPeriodic.Apply(source.Unit.UnitId,source.Unit.CombatResetVersion,target.Unit.UnitId,target.Unit.CombatResetVersion,
                 effectId,periodic,amount,tick,durationTicks,intervalTicks,
-                poisonAntiHeal:periodic==EronyaPeriodicKind.Poison?
-                    EronyaMechanics.Clamp((decimal)V(source,effectId,"antiHealPercent",30)/100m,0m,1m):0m);
-            if(result.ApplicationRevision!=revision)EronyaState(target).Revision++;
+                poisonAntiHeal:periodic==EronyaPeriodicKind.Poison&&!RuleBlocks(target,RuleEffectId.AntiHeal)?
+                    EronyaMechanics.Clamp((decimal)(V(source,effectId,"antiHealPercent",30) * OffensiveFactor)/100m,0m,1m):0m);
+            if(result.ApplicationRevision!=revision)
+            {if(periodic==EronyaPeriodicKind.Poison&&result.AntiHeal>0m&&(overheadGroundDepth==0||!visualPoisonAntiAlreadyActive))NotifyEffectVisual(target,"antiheal");RecordOverheadInstance(result.InstanceId,result.ApplicationRevision);RecordOverheadOrigin(target,RuleStatusId(kind,effectId),result.Until);EronyaState(target).Revision++;CaptureMirrorPayload(source,target,(reflector,victim)=>EronyaPeriodic(reflector,victim,kind,effectId,amount,authoredDuration,intervalTicks));}
         }
-        private decimal EronyaAntiHeal(ActorClock actor) => Math.Max(actor.AntiHealUntil>tick?1m-(decimal)actor.AntiHealMultiplier:0m,
+        private decimal EronyaAntiHeal(ActorClock actor) => actor.Unit.IsProtectedDuringJump ? 0m : Math.Max(actor.AntiHealUntil>tick?1m-(decimal)actor.AntiHealMultiplier:0m,
             Math.Max(EronyaMagnitude(actor,EronyaStatusKind.AntiHeal),eronyaPeriodic.PoisonAntiHeal(actor.Unit.UnitId,actor.Unit.CombatResetVersion,tick)));
         private void EronyaCleanse(ActorClock target,bool onlyPoisonOrBurn=false)
-        {
-            if(!EronyaValidActor(target))return;
-            var state=EronyaState(target);int count=eronyaPeriodic.Effects.Count;
-            if(onlyPoisonOrBurn)
-            {
-                var kind=EronyaHasStatus(target,EronyaStatusKind.Poison)?EronyaPeriodicKind.Poison:EronyaPeriodicKind.Burn;
-                eronyaPeriodic.RemoveKind(target.Unit.UnitId,target.Unit.CombatResetVersion,kind);
-                if(kind==EronyaPeriodicKind.Burn)burns.RemoveAll(b=>b.Target==target.Unit);
-            }
-            else
-            {
-                eronyaPeriodic.Cleanse(target.Unit.UnitId,target.Unit.CombatResetVersion);
-                foreach(var kind in new[]{EronyaStatusKind.Stun,EronyaStatusKind.Root,EronyaStatusKind.Slow,EronyaStatusKind.Taunt})
-                    if(state.Statuses.TryGetValue(kind,out var slot)&&slot.EffectId!=null){slot.Clear();state.Revision++;}
-                state.Control.Cleanse(tick);target.RootUntil=target.StunUntil=0;target.Unit.IsRooted=target.Unit.IsStunned=target.Unit.IsSlowed=false;
-                target.AttackSpeedMultiplier=1;target.ChocolateSource=null;target.ChocolateNext=target.ChocolateStacks=0;
-                burns.RemoveAll(b=>b.Target==target.Unit);
-                target.Unit.SlowEffectId=null;ClearTaunt(target,true);
-            }
-            if(count!=eronyaPeriodic.Effects.Count)state.Revision++;
-        }
+        { ApplyRuleAntidote(target,ruleGlobals.Cures); }
         private void EronyaRemoveEffect(ActorClock target,string effectId)
         {
             if(target?.Unit==null||!eronyaStates.TryGetValue(target,out var state))return;
@@ -149,7 +152,8 @@ namespace MonsterPouch.Gameplay.Match
                     if(pair.Key!=EronyaStatusKind.Armor&&pair.Key!=EronyaStatusKind.ArmorReduction)
                         Add(EronyaStatusId(pair.Key),pair.Value,state.Timing.TryGetValue(pair.Key,out var timing)?timing:CombatStatusTimingKind.Timed);
                 Add("damage-suppressed",state.DamageSuppressed);
-                bool innate=EronyaOwns(actor)&&(Id(actor)=="arboreo"||Id(actor)=="palista");
+                Add("disarm",state.AttackBlocked);
+                bool innate=EronyaOwns(actor)&&(Id(actor)=="arboreo"||Id(actor)=="palista"&&!CurrentPalko(actor));
                 if(innate||state.Control.StunImmuneUntil>tick)
                 {
                     string effect=innate?(Id(actor)=="arboreo"?"arboreo-raices-profundas":"palista-respiracion-templaria"):"post-stun-immunity";

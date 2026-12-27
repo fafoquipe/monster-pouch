@@ -7,7 +7,7 @@ using UnityEditor;
 // Pure recipe helpers: tests may inspect the variant without enqueueing or running a build.
 public static class MonsterPouchAndroidDeveloperVariant
 {
-    public const string MenuPath = "Monster Pouch/Build/Android Developer Build (todo desbloqueado)";
+    public const string MenuPath = "Monster Pouch/Build/Desarrollo APK (todo desbloqueado)";
     public const string FolderName = "ANDROID DEVBUILD";
     public const string TimeZone = "America/La_Paz";
 

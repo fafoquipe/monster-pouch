@@ -13,19 +13,21 @@ MonoBehaviour:
   m_Name: Upgrade2
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: suki-opening-shield
+    EffectId: suka-shield-burst
     Trigger: 0
     EveryAttacks: 0
     Id: suki-opening-shield
-    Name: Primera Pesca
-    Description: Lanza su habilidad gratis al iniciar la ronda.
+    Name: "Escudo Explosivo"
+    NameEs: "Escudo Explosivo"
+    NameEn: "Explosive Shield"
+    AutoNameEs: "Escudo Explosivo"
+    AutoNameEn: "Explosive Shield"
+    Description: "Al consumirse, el escudo inflige {damage} de daño a los rivales en {width}×{width}."
     Parameters:
-    - Key: castDuration
-      Value: 0.8
-    - Key: holdDuration
-      Value: 0.35
-    - Key: recoveryDuration
-      Value: 0.25
+    - Key: damage
+      Value: 3
+    - Key: width
+      Value: 3
     Cost: 3
     HealthBonus: 0
     DamageBonus: 0

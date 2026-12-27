@@ -69,32 +69,33 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             var result = RoundTiebreakers.Timeout(new[] { one, two });
             Assert.IsNull(result.Winner); Assert.IsEmpty(result.Health.Contributions);
             Assert.AreEqual(0, result.Health.Maximum);
-            Assert.AreEqual(0, result.Health.PresentedTotal(BoardSide.Blue, 1));
+            Assert.IsEmpty(new RoundHealthOrbSchedule(result.Health,123).Departures);
         }
-        [Test] public void MonstersTransferTogetherThenWhelpsOneByOneWithStableOrder()
+        [Test] public void GlobalOrbDrawIsStableAcrossClientsAndNeverChangesScoreOrRandomState()
         {
-            var blue = Add("blue-monster", BoardSide.Blue, 100, 0, 8, UnitCategory.Monster);
-            var red = Add("red-monster", BoardSide.Red, 80, 0, 1, UnitCategory.Monster);
-            var b = Add("b-whelp", BoardSide.Blue, 31, 1, 8);
-            var a = Add("a-whelp", BoardSide.Blue, 20, 2, 8);
-            var r = Add("r-whelp", BoardSide.Red, 40, 1, 1);
-            var summary = new RoundHealthSummary(new[] { b, red, r, a, blue });
-            Assert.AreEqual(3, summary.SlotCount);
-            Assert.AreEqual(100, summary.PresentedTotal(BoardSide.Blue, 1f / 3), .0001f);
-            Assert.AreEqual(80, summary.PresentedTotal(BoardSide.Red, 1f / 3), .0001f);
-            Assert.AreEqual(110, summary.PresentedTotal(BoardSide.Blue, 2f / 3), .0001f);
-            Assert.AreEqual(100, summary.PresentedTotal(BoardSide.Red, 2f / 3), .0001f);
-            Assert.AreEqual(126, summary.PresentedTotal(BoardSide.Blue, 1), .0001f);
-            float previousBlue = 0, previousRed = 0;
-            for (int i = 0; i <= 100; i++)
-            {
-                float nextBlue = summary.PresentedTotal(BoardSide.Blue, i / 100f);
-                float nextRed = summary.PresentedTotal(BoardSide.Red, i / 100f);
-                Assert.GreaterOrEqual(nextBlue, previousBlue); Assert.GreaterOrEqual(nextRed, previousRed);
-                previousBlue = nextBlue; previousRed = nextRed;
-            }
-            CollectionAssert.AreEqual(summary.Contributions.Select(c => c.UnitId),
-                new RoundHealthSummary(new[] { blue, a, r, red, b }).Contributions.Select(c => c.UnitId));
+            var units=new[]{Add("blue-monster",BoardSide.Blue,100,0,8,UnitCategory.Monster),
+                Add("red-monster",BoardSide.Red,80,0,1,UnitCategory.Monster),
+                Add("b-whelp",BoardSide.Blue,31,1,8),Add("a-whelp",BoardSide.Blue,20,2,8),Add("r-whelp",BoardSide.Red,40,1,1)};
+            var summary=new RoundHealthSummary(units);var before=Random.state;
+            var draw=new RoundHealthOrbSchedule(summary,20261109);
+            Assert.AreEqual(before,Random.state,"Presentation must not consume Unity random state.");
+            Assert.AreEqual(.4f,draw.Departures[0].Time,.00001f,"The first orb waits as long as subsequent emissions.");
+            CollectionAssert.AreEquivalent(units,draw.Departures.Select(d=>d.Contribution.Unit));
+            CollectionAssert.AreEqual(draw.Departures.Select(d=>d.Contribution.Unit),
+                new RoundHealthOrbSchedule(new RoundHealthSummary(units.Reverse()),20261109).Departures.Select(d=>d.Contribution.Unit));
+            for(int i=1;i<draw.Departures.Count;i++)Assert.AreEqual(.4f,draw.Departures[i].Time-draw.Departures[i-1].Time,.00001f);
+            Assert.AreEqual(126,summary.BlueTotal);Assert.AreEqual(100,summary.RedTotal);
+            Assert.Greater(Enumerable.Range(0,10).Select(seed=>string.Join(",",new RoundHealthOrbSchedule(summary,seed).Departures.Select(d=>d.Contribution.UnitId))).Distinct().Count(),1);
+        }
+        [Test] public void LargeRosterExtendsTheTimelineThroughTheLastOrbAndReadingHold()
+        {
+            var units=Enumerable.Range(0,20).Select(i=>Add("unit-"+i,i<10?BoardSide.Blue:BoardSide.Red,100,i%5,i<10?7+i/5:1+(i-10)/5)).ToArray();
+            var draw=new RoundHealthOrbSchedule(new RoundHealthSummary(units),42);
+            var settings=new RoundPresentationSettings();float duration=settings.HealthDurationFor(units.Length);
+            var last=draw.Departures.Last();Assert.Greater(duration,settings.HealthDuration);
+            Assert.GreaterOrEqual(duration,last.Time+RoundHealthOrbSchedule.FlightDuration+RoundHealthOrbSchedule.FinalHoldDuration-.00001f);
+            Assert.AreEqual(settings.TimeoutBannerDuration+duration,settings.CardsStartTime(true,units.Length),.00001f);
+            Assert.AreEqual(1,RoundHealthOrbSchedule.FillProgress(duration-.1f,duration));
         }
         [Test] public void TimeoutFreezesEveryUnitIncludingSummonsAndResetsOnNewCombat()
         {
@@ -105,7 +106,7 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             var red = Add("red", BoardSide.Red, 110, 0, 1, UnitCategory.Monster);
             var units = new[] { blue, ally, dead, summoned, red };
             simulation = new CombatSimulation(board); simulation.Begin(units);
-            dead.ApplyDamage(10); blue.ApplyDamage(7); simulation.Step(40);
+            dead.ApplyDamage(10); blue.ApplyDamage(7); simulation.Step(60);
             Assert.IsTrue(simulation.Finished);
             Assert.AreSame(simulation.HealthSummary, simulation.TimeoutResult.Health);
             Assert.AreEqual(109, simulation.HealthSummary.BlueTotal);
@@ -128,14 +129,18 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             var definition = DocumentedRoster.CreateGochan();
             definition.Damage = 0; definition.MaxHealth = 10000;
             definition.AttackRange = 99; definition.AttackInterval = .5f;
-            definition.AttackWindup = .1f; definition.EnergyPerSecond = 0;
+            definition.AttackWindup = .1f; definition.ProjectileSpeed = 1000; definition.EnergyPerSecond = 0;
             definition.EnergyPerAttack = 0; definition.EnergyOnDamage = 0;
-            var owned = new OwnedUnit(definition); owned.Tricks[1] = true;
+            int burnTrick=System.Array.FindIndex(definition.Tricks,trick=>trick.EffectId=="gochan-burn");
+            Assert.GreaterOrEqual(burnTrick,0,"The timeout fixture must equip the current burn Trick, not an old slot number.");
+            var owned = new OwnedUnit(definition); owned.Tricks[burnTrick] = true;
             var source = Add("gochan", BoardSide.Blue, 10000, 2, 7,
                 stats: UnitStats.FromDefinition(definition, owned));
             var target = Add("target", BoardSide.Red, 10000, 2, 4, UnitCategory.Monster);
             simulation = new CombatSimulation(board); simulation.Begin(new[] { source, target });
-            simulation.Step(38); source.AddEnergy(100); simulation.Step(1);
+            simulation.Step(58); source.AddEnergy(100); simulation.Step(.8f);
+            source.IsPassiveTrainingTarget=true; // Stop refreshing the burn; allow released impacts to arrive before the snapshot.
+            simulation.Step(.2f);
             Assert.Less(target.CurrentHealth, 10000, "The burn attack must really have landed.");
             int before = target.CurrentHealth;
             simulation.Step(1);

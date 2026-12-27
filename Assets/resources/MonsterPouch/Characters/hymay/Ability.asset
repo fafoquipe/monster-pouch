@@ -13,25 +13,33 @@ MonoBehaviour:
   m_Name: Ability
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: hymay-pull
+    EffectId: hymal-stunning-pull
     Trigger: 1
     EveryAttacks: 0
     Id: hymay-pull
-    Name: "Tir\xF3n de L\xE1tigo"
-    Description: Atrae al objetivo a la casilla de enfrente.
+    Name: Tirón aturdidor
+    NameEs: Tirón aturdidor
+    AutoNameEs: Tirón aturdidor
+    NameEn: Stunning Pull
+    AutoNameEn: Stunning Pull
+    Description: Atrae al enemigo frente a Hymal, inflige {damage} de daño y lo aturde {stunDuration} s al llegar. Recupera {recharge} de energía por enemigo arrastrado.
     Parameters:
+    - Key: damage
+      Value: 8
+    - Key: stunDuration
+      Value: 1
+    - Key: recharge
+      Value: 2
+    - Key: range
+      Value: 10
     - Key: pullDuration
       Value: 0.6
-    - Key: postArrivalStun
-      Value: 2.5
     - Key: castDuration
       Value: 0.3
     - Key: holdDuration
       Value: 0.2
     - Key: recoveryDuration
       Value: 0.15
-    - Key: damageOverride
-      Value: -1
     Cost: 0
     HealthBonus: 0
     DamageBonus: 0

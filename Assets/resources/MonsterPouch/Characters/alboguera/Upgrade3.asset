@@ -13,15 +13,23 @@ MonoBehaviour:
   m_Name: "Upgrade3"
   m_EditorClassIdentifier: "MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility"
   Definition:
-    EffectId: "alboguera-final-sostenido"
+    EffectId: alvora-opening-confusion
     Trigger: 0
     EveryAttacks: 0
     Id: "alboguera-final-sostenido"
-    Name: "Final sostenido"
-    Description: "La duración de Compás y de los escudos pasa a 6 s."
+    Name: "Confusión Temprana"
+    NameEs: "Confusión Temprana"
+    AutoNameEs: "Confusión Temprana"
+    NameEn: "Early Confusion"
+    AutoNameEn: "Early Confusion"
+    Description: "Flash: aplica Confusión a un enemigo a {range} casillas durante {duration} s."
     Parameters:
-    - Key: "duration"
-      Value: 6
+    - Key: range
+      Value: 5
+    - Key: duration
+      Value: 10
+    - Key: openingDelay
+      Value: 0.2
     Cost: 3
     HealthBonus: 0
     DamageBonus: 0

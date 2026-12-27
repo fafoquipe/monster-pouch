@@ -25,7 +25,7 @@ public static class MonsterPouchAbilityCardsSetup
     public static string Apply()
     {
         if(EditorApplication.isPlaying)throw new InvalidOperationException("Exit Play Mode first.");
-        foreach(string id in new[]{"brief","guia","sonido","figuras","batalla"})
+        foreach(string id in new[]{"brief","batalla"})
         {
             string path="Assets/resources/MonsterPouch/UI/MenuItems/"+id+".png";
             AssetDatabase.ImportAsset(path,ImportAssetOptions.ForceSynchronousImport);
@@ -49,18 +49,6 @@ public static class MonsterPouchAbilityCardsSetup
             }
         }
         EditorUtility.SetDirty(config);AssetDatabase.SaveAssets();
-        return "Imported 5 menu objects; initialized "+count+" abilities without replacing character balance.";
-    }
-    [MenuItem("Monster Pouch/Build/Windows Ability Cards")]
-    public static string BuildWindows()
-    {
-        if(EditorApplication.isPlaying)throw new InvalidOperationException("Exit Play Mode first.");
-        const string path="Builds/Windows-Cards/Monster Pouch.exe";
-        Directory.CreateDirectory(Path.GetDirectoryName(path));
-        var report=BuildPipeline.BuildPlayer(new BuildPlayerOptions{scenes=new[]{"Assets/Scenes/main-scene.unity"},locationPathName=path,target=BuildTarget.StandaloneWindows64,options=BuildOptions.None});
-        string result=report.summary.result+"; errors="+report.summary.totalErrors+"; path="+Path.GetFullPath(path);
-        File.WriteAllText("Logs/local-validation/ability-cards-build.txt",result);
-        if(report.summary.result!=BuildResult.Succeeded)throw new InvalidOperationException(result);
-        return result;
+        return "Imported 2 menu objects; initialized "+count+" abilities without replacing character balance.";
     }
 }

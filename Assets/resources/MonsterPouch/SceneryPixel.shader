@@ -5,7 +5,7 @@ Shader "MonsterPouch/PortraitPixelScenery"
         [PerRendererData] _MainTex ("Scenery", 2D) = "white" {}
         _Color ("Tint", Color) = (1,1,1,1)
         _CropRect ("Centered source crop", Vector) = (0,0,1,1)
-        _PixelSize ("Source pixels per block", Float) = 1
+        _PixelSize ("Source pixels per block (0 uses texture filtering)", Float) = 1
         _Saturation ("Palette saturation", Range(0,1)) = .84
         _Brightness ("Brightness", Range(0,2)) = 1
         _Contrast ("Contrast", Range(0,2)) = 1
@@ -52,6 +52,7 @@ Shader "MonsterPouch/PortraitPixelScenery"
             }
             float2 snapUV(float2 uv,float2 texel)
             {
+                if (_PixelSize <= 0) return uv;
                 float2 block=texel*max(1,_PixelSize);
                 return clamp((floor(uv/block)+.5)*block,texel*.5,1-texel*.5);
             }

@@ -103,7 +103,7 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
 
         [TestCase(.3f, .3f)]
         [TestCase(.85f, .9f)]
-        public void BackstepWaitsForArrivalThenUsesEditedFlightDurationAndBlocksDamage(float edited, float effective)
+        public void BackstepStartsWithThePullAndUsesEditedFlightDurationAndBlocksDamage(float edited, float effective)
         {
             var definition = Stationary(DocumentedRoster.CreateHymay());
             definition.BaseAbility.Parameters = new[] { Parameter("pullDuration", .4f) };
@@ -113,13 +113,8 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             Begin(hymay, target);
             Charge(hymay);
             Until(() => target.IsBeingPulled, "The hook never began pulling its victim.");
-            Assert.IsFalse(hymay.IsFlying);
-            Assert.AreEqual(new Vector2Int(2, 5), hymay.CurrentCell.Coordinates);
-            simulation.Step(.3f);
-            Assert.IsFalse(hymay.IsFlying, "Backstep cannot start before the victim arrives.");
-            simulation.Step(.1f);
-            Assert.IsFalse(target.IsBeingPulled);
-            Assert.IsTrue(hymay.IsFlying);
+            Assert.IsTrue(hymay.IsFlying, "The Super's retreat starts when its hook connects.");
+            Assert.IsTrue(target.IsBeingPulled, "The target and caster travel concurrently.");
             Assert.AreEqual(effective, hymay.FlightDuration, .001f);
             Assert.AreEqual(new Vector2Int(2, 7), hymay.CurrentCell.Coordinates);
             Assert.AreSame(hymay, board.GetCell(2, 7).OccupiedBy);

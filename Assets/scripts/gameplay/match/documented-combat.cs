@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using UnityEngine.Pool;
 using System.Linq;
 using MonsterPouch.Gameplay.Board;
 using MonsterPouch.Gameplay.Units;
@@ -25,7 +26,34 @@ namespace MonsterPouch.Gameplay.Match
             public BoardSide Side { get; internal set; }
             public float RemainingSeconds { get; internal set; }
         }
-        public IReadOnlyList<CombatGroundEffect> GroundEffects => tiles.Select(t => new CombatGroundEffect { Cell = t.Cell, Kind = t.Kind, Side = t.Source.Unit.Side, RemainingSeconds = t.Until == int.MaxValue ? float.PositiveInfinity : Mathf.Max(0, (t.Until - tick) * TickDuration) }).ToList();
+        public IReadOnlyList<CombatGroundEffect> GroundEffects
+        {
+            get
+            {
+                int count = tiles.Count + veldorSeeds.Count + basicEffectGround.Count + ruleGround.Count;
+                if (count == 0) return Array.Empty<CombatGroundEffect>();
+
+                // Preserve snapshot semantics and the presentation order of all four sources.
+                var effects = new List<CombatGroundEffect>(count);
+                foreach (var tile in tiles)
+                    effects.Add(new CombatGroundEffect
+                    {
+                        Cell = tile.Cell, Kind = tile.Kind, Side = tile.Source.Unit.Side,
+                        RemainingSeconds = tile.Until == int.MaxValue ? float.PositiveInfinity :
+                            Mathf.Max(0, (tile.Until - tick) * TickDuration)
+                    });
+                if (veldorSeeds.Count != 0) effects.AddRange(VeldorGroundEffects());
+                if (basicEffectGround.Count != 0) effects.AddRange(BasicGroundEffects());
+                foreach (var tile in ruleGround)
+                    effects.Add(new CombatGroundEffect
+                    {
+                        Cell = tile.Cell, Kind = "burn", Side = tile.Source.Unit.Side,
+                        RemainingSeconds = Mathf.Max(0, (tile.Until - tick) * TickDuration)
+                    });
+                return effects;
+            }
+        }
+
         private readonly List<Burn> burns = new List<Burn>();
         private readonly List<TileEffect> tiles = new List<TileEffect>();
         private sealed class RollingBoulder
@@ -46,6 +74,12 @@ namespace MonsterPouch.Gameplay.Match
         public event Action<BattleUnit, int> MoonkensProduced;
         public event Action<BattleUnit, int> PermanentDamageEarned;
         public event Action<BattleUnit, int> PermanentHealthEarned;
+        internal event Action<BattleUnit, int, bool> PersistentHealthAwarded;
+        void AwardPermanentHealth(BattleUnit target, int gain, bool fromOwnTrick)
+        {
+            PersistentHealthAwarded?.Invoke(target, gain, fromOwnTrick);
+            PermanentHealthEarned?.Invoke(target, gain);
+        }
         public event Action<BattleUnit> PositionMarked;
         public event Action<BoardSide, int> CurrencyEarned;
         public event Action<BoardSide, int> CurrencyStolen;
@@ -62,73 +96,133 @@ namespace MonsterPouch.Gameplay.Match
         private static int Forward(BattleUnit unit) => unit.Side == BoardSide.Blue ? -1 : 1;
         private static int Distance(BoardCell a, BoardCell b) => a == null || b == null ? 999 : Mathf.Max(Mathf.Abs(a.X - b.X), Mathf.Abs(a.Y - b.Y));
         private static int RingDistance(BoardCell a, BoardCell b) => a == null || b == null ? 999 : Mathf.Abs(a.X - b.X) + Mathf.Abs(a.Y - b.Y);
-        private bool IsInvisible(BattleUnit unit) => unit.IsFlying || Clock(unit)?.StealthUntil > tick;
+        private bool IsInvisible(BattleUnit unit) => unit.IsFlying || unit.IsUnderground || unit.IsProtectedDuringJump || Clock(unit)?.StealthUntil > tick;
         private int ControlImmunityUntil(ActorClock actor) => Mathf.Max(actor.RoseControlUntil,
-            Has(actor, "atong-control-immunity") ? ToTicks(V(actor, "atong-control-immunity", "duration", 5f)) : 0);
+            OpeningRobtronImmunityUntil(actor));
         private bool Immune(ActorClock actor) => actor != null && tick < ControlImmunityUntil(actor);
         private List<BattleUnit> Enemies(ActorClock actor, bool inRange = false)
         {
-            return actors.Where(a => a.Unit != null && a.Unit.IsAlive && !a.Unit.IsReviving && a.Unit.isActiveAndEnabled &&
-                    a.Unit.Side != actor.Unit.Side && !a.Unit.IsFlying && a.StealthUntil <= tick && a.Unit.CurrentCell != null &&
-                    (!inRange || Distance(a.Unit.CurrentCell, actor.Unit.CurrentCell) <= actor.Unit.BaseStats.AttackRange))
-                .Select(a => a.Unit).OrderBy(u => CombatTargetSelector.DistanceSquared(u.CurrentCell, actor.Unit.CurrentCell)).ThenBy(u => u.UnitId, StringComparer.Ordinal).ToList();
+            var targets = new List<BattleUnit>();
+            CollectEnemies(actor, targets, inRange);
+            return targets;
         }
+
+        private void CollectEnemies(ActorClock actor, List<BattleUnit> targets, bool inRange = false)
+        {
+            BoardCell origin = actor.Unit.CurrentCell;
+            foreach (var other in actors)
+            {
+                var unit = other.Unit;
+                if (unit == null || !unit.IsAlive || unit.IsReviving || !unit.isActiveAndEnabled ||
+                    unit.Side == actor.Unit.Side || IsInvisibleActor(other) || unit.CurrentCell == null ||
+                    (inRange && Distance(unit.CurrentCell, origin) > actor.Unit.BaseStats.AttackRange)) continue;
+
+                // Insert into the small team in stable distance / ordinal ID order.
+                int distance = CombatTargetSelector.DistanceSquared(unit.CurrentCell, origin);
+                int index = targets.Count;
+                while (index > 0)
+                {
+                    var previous = targets[index - 1];
+                    int previousDistance = CombatTargetSelector.DistanceSquared(previous.CurrentCell, origin);
+                    if (previousDistance < distance || (previousDistance == distance &&
+                        string.CompareOrdinal(previous.UnitId, unit.UnitId) <= 0)) break;
+                    index--;
+                }
+                targets.Insert(index, unit);
+            }
+        }
+
+        private bool IsInvisibleActor(ActorClock actor) => actor.Unit.IsFlying || actor.Unit.IsUnderground ||
+            actor.Unit.IsProtectedDuringJump || actor.StealthUntil > tick;
+
         private IEnumerable<ActorClock> Nearby(BoardCell center, BoardSide side, int radius = 1) =>
-            actors.Where(a => a.Unit != null && a.Unit.IsAlive && a.Unit.Side == side && Distance(center, a.Unit.CurrentCell) <= radius).ToList();
-        private void ClearDocumentedCombat() { ClearEronyaCombat(); ClearMartioFlights(); ClearControlMotions(); ClearTsuGum(); foreach(var actor in actors) { if(actor.Unit!=null)actor.Unit.EndFlight(); ClearTaunt(actor, false); } documentedCombat = false; pokrakBubbles.Clear(); ClearFishShields(); ClearHealingRoses(); burns.Clear(); tiles.Clear(); boulders.Clear(); flyingCones.Clear(); preparedBoulders.Clear(); }
+            actors.Where(a => a.Unit != null && a.Unit.IsAlive && !a.Unit.IsProtectedDuringJump && a.Unit.Side == side && Distance(center, a.Unit.CurrentCell) <= radius).ToList();
+        private void ClearDocumentedCombat() { ClearOpeningFlashes(); ClearSeloraCombat(); ClearJazzyBarrels(); ClearEronyaCombat(); ClearMartioFlights(); ClearControlMotions(); ClearTsuGum(); foreach(var actor in actors) { if(actor.Unit!=null)actor.Unit.EndFlight(); ClearTaunt(actor, false); } documentedCombat = false; ClearPokrakBubbles(); ClearFishShields(); ClearHealingRoses(); burns.Clear(); tiles.Clear(); boulders.Clear(); flyingCones.Clear(); preparedBoulders.Clear(); }
         private void BeginDocumentedCombat()
         {
-            documentedCombat = actors.Any(a => a.Unit.BaseStats.UsesDocumentedRules);
+            pinnyContacts.Clear();
+            documentedCombat = actors.Any(a => a.Unit.BaseStats.UsesDocumentedRules||a.Unit.BaseStats.BasicEffectsAuthored);
             if (!documentedCombat) return;
+            BeginSeloraCombat();
             foreach (ActorClock actor in actors)
             {
                 // Set all opening locks before any ally can grant energy.
                 if (Has(actor, "tokoro-sleep"))
                 {
-                    actor.OpeningRecoveryUntil = Mathf.Max(0, Mathf.CeilToInt(V(actor, "tokoro-sleep", "duration", 3f) / TickDuration - .00001f));
+                    actor.OpeningRecoveryUntil = EffectDurationTicks(V(actor, "tokoro-sleep", "duration", 3f));
                     actor.SleepStarted = actor.OpeningRecoveryUntil > 0;
                     actor.Unit.IsSleeping = actor.SleepStarted;
                     actor.Unit.IsOpeningEnergyBlocked = actor.SleepStarted && V(actor, "tokoro-sleep", "blockEnergy", 1f) > 0;
                     if (actor.SleepStarted) AbilityUsed?.Invoke(actor.Unit, "tokoro-sleep");
                 }
                 actor.NextIncome = ToTicks(Has(actor, "blotan-fast-income") ? V(actor, "blotan-fast-income", "interval", 10f) : V(actor, "blotan-income", "interval", 20f));
-                if (Has(actor, "flo-full-energy")) actor.Unit.AddEnergy(actor.Unit.BaseStats.EnergyMax);
             }
             // All opening effects observe the deployed formation before any opening movement.
             foreach (ActorClock actor in actors.ToList())
             {
                 BoardCell origin = actor.Unit.CurrentCell;
-                if (Has(actor, "stein-energy-gift"))
-                    foreach (ActorClock ally in Nearby(origin, actor.Unit.Side).Where(a => a.Unit.CurrentCell.Y == origin.Y && Mathf.Abs(a.Unit.CurrentCell.X - origin.X) <= 1))
-                        ally.Unit.AddEnergy(V(actor, "stein-energy-gift", "energy", 25f));
-                if (Has(actor, "tauris-mark"))
-                    foreach (BattleUnit enemy in Enemies(actor).Where(u => TaurisMarkGeometry.Contains(origin,
-                        u.CurrentCell, actor.Unit.Side, V(actor, "tauris-mark", "range", TaurisMarkGeometry.DefaultRange))))
-                    { actor.Unit.AddEnergy(V(actor, "tauris-mark", "energy", 25f)); PositionMarked?.Invoke(enemy); }
-                if (Has(actor, "jazar-front-row"))
+                if (Has(actor,"stein-energy-gift"))
                 {
-                    var contaminatedRow = new List<BoardCell>();
-                    int targetRow = actor.Unit.Side == BoardSide.Blue ? 4 : 5;
-                    for (int x = 0; x < BoardManager.Width; x++)
-                    {
-                        BoardCell cell = board.GetCell(x, targetRow);
-                        if (cell == null) continue;
-                        tiles.Add(new TileEffect { Source = actor, Cell = cell, Kind = "radiation", Until = ToTicks(V(actor, "jazar-front-row", "duration", 3f)) });
-                        contaminatedRow.Add(cell);
-                    }
-                    if (contaminatedRow.Count > 0) AreaEffect?.Invoke(actor.Unit, "jazar-front-row", contaminatedRow.ToArray());
+                    var recipients=Nearby(origin,actor.Unit.Side).Where(a=>a.Unit.CurrentCell.Y==origin.Y &&
+                        Mathf.Abs(a.Unit.CurrentCell.X-origin.X)<=1).ToArray();
+                    PrepareOpeningFlash(actor,"stein-energy-gift",() => {
+                        foreach(var ally in recipients)if(ally.Unit!=null&&ally.Unit.IsAlive)
+                            VisualGrantMana(ally,V(actor,"stein-energy-gift","energy",25));
+                        AbilityUsed?.Invoke(actor.Unit,"stein-energy-gift");
+                    });
                 }
-                if (Has(actor, "suki-opening-shield")) OpenFishShields(actor);
-                if (Has(actor, "trimol-opening-boulder")) QueueBoulder(actor, null, "trimol-opening-boulder");
+                if (Has(actor,"tauris-mark"))
+                {
+                    // The curse still selects from the deployed formation before opening travel.
+                    var marked=Enemies(actor).Where(u=>TaurisMarkGeometry.Contains(origin,u.CurrentCell,
+                        actor.Unit.Side,V(actor,"tauris-mark","range",TaurisMarkGeometry.DefaultRange)))
+                        .Select(u=>(Unit:u,Version:u.CombatResetVersion)).ToArray();
+                    PrepareOpeningFlash(actor,"tauris-mark",() => {
+                        foreach(var enemy in marked)if(enemy.Unit!=null&&enemy.Unit.IsAlive&&
+                            enemy.Unit.CombatResetVersion==enemy.Version) {
+                            VisualGrantMana(actor,V(actor,"tauris-mark","energy",25));
+                            PositionMarked?.Invoke(enemy.Unit);
+                        }
+                        AbilityUsed?.Invoke(actor.Unit,"tauris-mark");
+                    });
+                }
+                if (Has(actor,"jazar-front-row"))
+                    PrepareOpeningFlash(actor,"jazar-front-row",() => {
+                        var contaminatedRow=new List<BoardCell>();
+                        int targetRow=actor.Unit.Side==BoardSide.Blue?4:5;
+                        for(int x=0;x<BoardManager.Width;x++) {
+                            var cell=board.GetCell(x,targetRow);if(cell==null)continue;
+                            tiles.Add(new TileEffect{Source=actor,Cell=cell,Kind="radiation",
+                                Until=tick+EffectDurationTicks(V(actor,"jazar-front-row","duration",3))});
+                            contaminatedRow.Add(cell);
+                        }
+                        if(contaminatedRow.Count>0)AreaEffect?.Invoke(actor.Unit,"jazar-front-row",contaminatedRow.ToArray());
+                        AbilityUsed?.Invoke(actor.Unit,"jazar-front-row");
+                    });
+                if (Has(actor, "suki-opening-shield") && !Has(actor,"suka-opening-shield"))
+                    PrepareOpeningFlash(actor,"suki-opening-shield",() => OpenFishShields(actor));
+                if (Has(actor, "trimol-opening-boulder"))
+                    PrepareOpeningFlash(actor,"trimol-opening-boulder",() => {
+                        actor.Attacks = N(actor,"trimol-boulder","every",3)-1;
+                        AbilityUsed?.Invoke(actor.Unit,"trimol-opening-boulder");
+                    });
+                if (Has(actor,"robtron-unshakable"))
+                    PrepareOpeningFlash(actor,"robtron-unshakable",() => {
+                        robtronOpeningImmunity[actor] = tick + EffectDurationTicks(V(actor,"robtron-unshakable","duration",15));
+                        AbilityUsed?.Invoke(actor.Unit,"robtron-unshakable");
+                    });
             }
             foreach (ActorClock actor in actors.ToList())
                 if (Has(actor, "aky-opening-flight")) PrepareOpeningFlight(actor);
+            BeginWhelpSupport();
+            BeginWhelpFieldCore();
             ResolveTileEffects();
         }
         private void EndDocumentedCombat()
         {
+            ClearOpeningFlashes();
             EndEronyaCombat();
-            pokrakBubbles.Clear();
+            ClearPokrakBubbles();
             ClearFishShields();
             ClearHealingRoses();
             ClearControlMotions();
@@ -149,7 +243,13 @@ namespace MonsterPouch.Gameplay.Match
         private void ExecuteDocumentedTick()
         {
             tick++;
+            TickForcedPushes();
             SyncCombatResets();
+            ExpireHymalFocus();
+            TickOpeningFlashes();
+            TickRuleEffects();
+            TickAttackSlowExpiry();
+            TickJazzySlowVisuals();
             TickEronyaCombat();
             CompleteMovementSteps();
             CompleteRevivals();
@@ -167,9 +267,11 @@ namespace MonsterPouch.Gameplay.Match
             ResolveHealingRoses();
             ResolveFishFlights();
             ResolveFlyingCones();
+            TickWhelpFieldCore();
+            TickMikoAttachments();
             TrackTargetRange();
-            var moves = new List<BoardMovementIntent>();
-            var moving = new List<ActorClock>();
+            using var movesLease = ListPool<BoardMovementIntent>.Get(out var moves);
+            using var movingLease = ListPool<ActorClock>.Get(out var moving);
             for(int actorIndex=0,actorCount=actors.Count;actorIndex<actorCount;actorIndex++)
             {
                 ActorClock actor=actors[actorIndex];
@@ -180,24 +282,40 @@ namespace MonsterPouch.Gameplay.Match
                 // Opening projectiles, shields, teleports and timed healing above keep advancing.
                 // Only ordinary actions wait; a longer individual ability never extends this window.
                 if (tick <= openingWindowTicks) continue;
-                if (IsTravelling(actor)) continue;
-                if (unit == null || !unit.IsAlive || unit.IsPassiveTrainingTarget || unit.IsFlying || unit.IsBeingPulled || actor.DashUntilTick > tick || actor.PullUntilTick > tick || actor.StunUntil > tick || (actor.SleepStarted && V(actor, "tokoro-sleep", "blockActions", 1f) > 0) || actor.SummonKind == "flower" || actor.FlowerCastDueTick > 0 || actor.EnergyCastDue > 0 || actor.AbilityMotionUntil > tick || PreparingBoulder(actor)) continue;
+                if (IsTravelling(actor) || OpeningFlashBusy(actor)) continue;
+                if (unit == null || !unit.IsAlive || unit.IsPassiveTrainingTarget || unit.IsBeingPushed || unit.IsFlying || unit.IsBeingPulled || actor.DashUntilTick > tick || actor.PullUntilTick > tick || actor.StunUntil > tick || (actor.SleepStarted && V(actor, "tokoro-sleep", "blockActions", 1f) > 0) || (actor.SummonKind == "flower" || actor.SummonKind == BrolReworkDefinition.Tree) || actor.FlowerCastDueTick > 0 || actor.EnergyCastDue > 0 || actor.AbilityMotionUntil > tick || PreparingBoulder(actor)) continue;
                 // Finish the two-ring release before a newly charged Super or another action.
                 if (PreparingKazuruBurst(actor)) continue;
                 // Decide the action from the energy available before that action starts.
                 // A basic attack may fill the bar below, but it cannot turn itself into a Super.
                 bool superReadyAtActionStart = IsEnergyAbilityReady(actor);
                 // Flo retries charged summons every tick, independently of targets and cooldowns.
-                if ((Id(actor) == "flo" || Id(actor) == "rosie" || Id(actor) == "suki" || Id(actor) == "pokrak" || Id(actor) == "kazuru") && tick>=actor.SuperRecoveryUntil && superReadyAtActionStart && TryEnergyAbility(actor, null)) continue;
-                if (tick < actor.NextAttack && tick < actor.NextMove) continue;
-                List<BattleUnit> targets = Enemies(actor);
+                if ((Id(actor) == "stein" || Id(actor) == "flo" || Id(actor) == "rosie" || Id(actor) == "suki" || Id(actor) == "pokrak" || Id(actor) == "kazuru") && tick>=actor.SuperRecoveryUntil && superReadyAtActionStart && TryEnergyAbility(actor, null)) continue;
+                bool movementDeferred = IsMovementRetryDeferred(actor);
+                if (tick < actor.NextAttack && tick < actor.NextMove && !movementDeferred) continue;
+                using var targetsLease = ListPool<BattleUnit>.Get(out var targets);
+                CollectEnemies(actor, targets);
                 BattleUnit taunter = GetTauntTarget(actor);
                 if (taunter != null) SetTarget(actor, taunter);
-                CombatTargetSelection selection = FollowOrAcquireTarget(actor, targets);
+                CombatTargetSelection selection = movementDeferred ? CombatTargetSelection.NoTarget(unit) : FollowOrAcquireTarget(actor, targets);
+                if (!movementDeferred && selection.Status == CombatTargetSelectionStatus.NoTarget) DeferMovementRetry(actor);
+                // A ready boulder can acquire a target outside normal basic range.
+                if (Id(actor) == "trimol" && (actor.Attacks + 1) % N(actor, "trimol-boulder", "every", 3) == 0 && tick >= actor.NextAttack)
+                {
+                    int reach = N(actor, "trimol-boulder", "range", 10);
+                    var victim = taunter ?? targets.FirstOrDefault(t => Distance(unit.CurrentCell, t.CurrentCell) <= reach);
+                    if (victim != null && Distance(unit.CurrentCell, victim.CurrentCell) <= reach)
+                    {
+                        QueueBasicAttack(actor, victim);
+                        continue;
+                    }
+                }
                 if (tick >= actor.NextAttack && superReadyAtActionStart && TryEnergyAbility(actor, selection.Target)) continue;
+                if (selection.Status == CombatTargetSelectionStatus.WaitingForArrival)
+                { ClearMovementRetry(actor); unit.SetState(UnitState.Idle); continue; }
                 if (selection.Status == CombatTargetSelectionStatus.ReadyToAttack && tick >= actor.NextAttack)
-                    QueueBasicAttack(actor, selection.Target);
-                else if (selection.Status == CombatTargetSelectionStatus.MoveRequested && tick >= actor.NextMove && actor.RootUntil <= tick)
+                { if (!IsPinnyEscalation(actor)) QueueBasicAttack(actor, selection.Target); }
+                else if (selection.Status == CombatTargetSelectionStatus.MoveRequested && tick >= actor.NextMove && actor.RootUntil <= tick && !FullMovementSlow(actor))
                 {
                     actor.ResumeBuguiAttack=actor.ResumeCountedAttack=false;
                     unit.AttackWindupOverride=-1;
@@ -206,10 +324,13 @@ namespace MonsterPouch.Gameplay.Match
                 else unit.SetState(UnitState.Idle);
             }
             List<BoardMovementResult> results = BoardMovementResolver.ReserveMovement(board, moves);
+            FilterIncomingMeleeMoves(moves, moving, results);
             for (int i = 0; i < results.Count; i++)
             {
-                ActorClock actor = moving[i]; actor.NextMove = tick + (EronyaOwns(actor)?EronyaMoveTicks(actor):ToTicks(actor.Unit.BaseStats.MoveInterval / (1 + actor.SpeedBonus + actor.ExternalMoveBonus)));
-                if (results[i].Status != BoardMovementStatus.Reserved) continue;
+                ActorClock actor = moving[i];
+                if (results[i].Status != BoardMovementStatus.Reserved) { DeferMovementRetry(actor); continue; }
+                ClearMovementRetry(actor);
+                actor.NextMove = tick + (EronyaOwns(actor)?EronyaMoveTicks(actor):LegacyMoveTicks(actor));
                 actor.NextAttack = Mathf.Max(actor.NextAttack, actor.NextMove);
                 BeginMovementStep(actor);
             }
@@ -219,10 +340,13 @@ namespace MonsterPouch.Gameplay.Match
             ValidateAttackReleases();
             TickGumGifts();
             ResolveDocumentedImpacts();
+            ResolveJazzyBarrels();
             EndTickEronyaCombat();
+            ResolveSukaConsumptionEvents();
             ResolveDocumentedDeaths();
             EronyaFlushPackets();
             ResolveDocumentedDeaths();
+            ResolveBrolDeathChains();
             if (EvaluateTeams()) return;
             if (tick >= TimeoutTickLimit) ResolveTimeout();
         }
@@ -248,19 +372,19 @@ namespace MonsterPouch.Gameplay.Match
         private BattleUnit GetTauntTarget(ActorClock actor)
         {
             BattleUnit target = actor.TauntTarget;
-            return actor.Unit != null && actor.Unit.IsAlive && tick < actor.TauntUntil && !Immune(actor) &&
+            return actor.Unit != null && actor.Unit.IsAlive && tick < actor.TauntUntil && !RuleBlocks(actor,RuleEffectId.Taunt) &&
                 target != null && target.IsAlive && !target.IsReviving && target.isActiveAndEnabled &&
                 target.Side != actor.Unit.Side && !IsInvisible(target) &&
                 target.CombatResetVersion == actor.TaunterResetVersion &&
                 CombatTargetSelector.IsValidBoardPlacement(board, target) ? target : null;
         }
         private BattleUnit PrimaryAttackTarget(ActorClock actor, BattleUnit selected) => GetTauntTarget(actor) ?? selected;
-        private void RedirectPreparingAttack(ActorClock actor, BattleUnit taunter)
+        private void RedirectPreparingAttack(ActorClock actor, BattleUnit taunter, bool includeReleaseTick = false)
         {
             // Only uncommitted primary attacks restart. Released projectiles, bounces,
             // ongoing dashes, summoned flowers and timed buffs keep their own lifecycle.
             var preparing = pending.Where(impact => impact.Source == actor && !impact.Secondary &&
-                impact.ReleaseTick > tick && impact.Target != taunter).ToList();
+                (impact.ReleaseTick > tick || (includeReleaseTick && !impact.RangeValidated && impact.ReleaseTick == tick)) && impact.Target != taunter).ToList();
             if (preparing.Count == 0) return;
             bool retrySuper = preparing.Any(impact => impact.Super) && !actor.Unit.IsEnergyLocked;
             BoardCell flowerCell = actor.FlowerCastCell;
@@ -298,13 +422,15 @@ namespace MonsterPouch.Gameplay.Match
                 {
                     ActorClock victim = Clock(enemy);
                     if(EronyaOwns(victim))
-                    {EronyaApplyStatus(source,victim,EronyaStatusKind.Taunt,"bugaloo-taunt",1,ToTicks(duration));continue;}
-                    if (Immune(victim)) continue;
-                    if (victim.TauntUntil >= tick + ToTicks(duration) && GetTauntTarget(victim) != null) continue;
+                    {EronyaApplyStatus(source,victim,EronyaStatusKind.Taunt,"bugaloo-taunt",1,EffectDurationTicks(duration));continue;}
+                    if (RuleBlocks(victim,RuleEffectId.Taunt)) continue;
+                    int until = tick + FrenzyDuration(RuleEffectId.Taunt, EffectDurationTicks(duration));
+                    if (until <= tick) continue;
+                    if (victim.TauntUntil >= until && GetTauntTarget(victim) != null) continue;
                     if (victim.TauntTarget == null) victim.TargetBeforeTaunt = victim.LockedTarget;
                     victim.TauntTarget = source.Unit;
                     victim.TaunterResetVersion = source.Unit.CombatResetVersion;
-                    victim.TauntUntil = tick + ToTicks(duration);
+                    victim.TauntUntil = until;
                     victim.Unit.IsTaunted = true;
                     SetTarget(victim, source.Unit);
                     RedirectPreparingAttack(victim, source.Unit);
@@ -314,34 +440,47 @@ namespace MonsterPouch.Gameplay.Match
         private static void SetTarget(ActorClock actor, BattleUnit target)
         { actor.LockedTarget = target; actor.TargetResetVersion = target.CombatResetVersion; actor.TargetReactionUntil=0;actor.TargetWasInRange=false; }
         private void QueueImpact(ActorClock actor, BattleUnit target, int damage, string effect = null, bool super = false, int delay = -1, bool critical = false, bool secondary = false)
+            => ScheduleImpact(actor, target, damage, null, effect, super, delay, critical, secondary);
+
+        private void ScheduleImpact(ActorClock actor, BattleUnit target, int damage, BasicEnergyCredit energy,
+            string effect, bool super = false, int delay = -1, bool critical = false, bool secondary = false)
         {
             if (target == null) return;
             int preparation=super&&IsInstantRay(actor.Unit)?0:delay>=0?Mathf.Max(0,delay):AbilityTiming.Ticks(GetAttackWindup(actor.Unit));
             pending.Add(new PendingImpact { Source = actor, Target = target, Damage = damage, Effect = effect, Super = super, Critical = critical, Secondary = secondary, RequiresRange=true,
                 PreciseDamage=EronyaOwns(actor)&&!super?(decimal?)EronyaRawBasicDamage(actor):null,
-                SourceResetVersion=actor.Unit.CombatResetVersion,TargetResetVersion=target.CombatResetVersion,
+                SourceResetVersion=actor.Unit.CombatResetVersion,TargetResetVersion=target.CombatResetVersion,BasicSequence=actor.Attacks,BasicEnergy=energy,
                 ReleaseTick=tick+preparation,Projectile=actor.Unit.BaseStats.AttackRange>1,
                 DueTick=tick+preparation+AbilityTiming.Ticks(GetProjectileTravelTime(actor.Unit,target)) });
             PublishAttackPresentation(actor,target,effect,super);
         }
-        private int BasicDamage(ActorClock actor) => Mathf.Max(0, Mathf.RoundToInt((actor.Unit.BaseStats.Attack + actor.DamageBonus + (actor.ExternalDamageUntil > tick ? actor.ExternalDamageBonus : 0)) * (actor.DamageMultiplier + (actor.ExternalDamageUntil > tick ? actor.ExternalDamageMultiplier - 1 : 0))));
+        private int BasicDamage(ActorClock actor)=>BasicDamageFrom(actor,actor.Unit.BaseStats.Attack);
+        private int BasicDamageFrom(ActorClock actor,int baseDamage) => Mathf.Max(0,Mathf.RoundToInt((float)RuleDamage(actor,baseDamage,actor.DamageBonus+(actor.ExternalDamageUntil>tick?actor.ExternalDamageBonus:0),(decimal)(actor.DamageMultiplier+(actor.ExternalDamageUntil>tick?actor.ExternalDamageMultiplier-1:0)))));
         private void QueueBasicAttack(ActorClock actor, BattleUnit target)
         {
+            if(EronyaState(actor).AttackBlocked.Active(tick))return;
             target = PrimaryAttackTarget(actor, target);
+            CommitBasicAttackTarget(actor, target);
             bool resume = Id(actor) == "bugui" && actor.ResumeBuguiAttack;
             bool counted = resume && actor.ResumeCountedAttack;
             actor.ResumeBuguiAttack=actor.ResumeCountedAttack=false;
-            actor.Unit.AttackWindupOverride=actor.PrepareFirstBasic?AbilityTiming.Ticks(actor.Unit.BaseStats.AttackWindup)*TickDuration:resume?0:-1;
+            actor.Unit.AttackWindupOverride=actor.PrepareFirstBasic?AbilityTiming.Ticks(actor.Unit.BaseStats.AttackWindup / FrenzyAttackRate)*TickDuration:resume?0:-1;
             actor.PrepareFirstBasic=false;actor.Unit.ActionAbilityEffect=null;
             actor.LastBasicTick = tick;
             if (!counted) actor.Attacks++;
-            int damage = BasicDamage(actor) + actor.NextBasicBonus; actor.NextBasicBonus = 0;
+            int nextBasicBonus=actor.NextBasicBonus;int damage = BasicDamage(actor) + nextBasicBonus; actor.NextBasicBonus = 0;
             string id = Id(actor), effect = id;
-            if(id=="popow" && Has(actor,"popow-sweep") && actor.Attacks % N(actor,"popow-sweep","every",3)==0)effect="popow-hook";
-            bool critical=id == "atong" && (Has(actor, "atong-always-critical") || actor.Attacks % N(actor, "atong-critical", "every", 2) == 0);
+            actor.Unit.AttackPhaseSpeed = FrenzyAttackRate;
+            if(id=="legionario"||Id(actor)=="jabalinero"||ProtectoraAttackSpeed(actor)>0)
+            {
+                actor.Unit.AttackPhaseSpeed=AttackSpeed(actor);
+                actor.Unit.AttackWindupOverride=AbilityTiming.Ticks(actor.Unit.BaseStats.AttackWindup/actor.Unit.AttackPhaseSpeed)*TickDuration;
+            }
+            if(id=="popow" && Has(actor,"popow-sweep") && actor.Attacks % N(actor,"popow-sweep","every",3)==0){effect="popow-hook";damage=BasicDamageFrom(actor,N(actor,"popow-sweep","damage",5))+nextBasicBonus;}
+            bool critical=id == "atong" && (Has(actor, "robtron-perfect-strike") || actor.Attacks % N(actor, "robtron-alternating-critical", "every", 2) == 0);
             if (critical)
-                damage = Mathf.RoundToInt(damage * (Has(actor, "atong-critical-damage") ? V(actor, "atong-critical-damage", "damagePercent", 200f)/100f : V(actor, "atong-critical", "damagePercent", 150f)/100f));
-            string special=critical?"atong-critical":id=="tsu"&&actor.Attacks%N(actor,"tsu-root","every",4)==0?"tsu-root":null;
+                damage = Mathf.RoundToInt(damage * (Has(actor, "robtron-critical-force") ? V(actor, "robtron-critical-force", "damagePercent", 200f)/100f : V(actor, "robtron-alternating-critical", "damagePercent", 150f)/100f));
+            string special=critical?"robtron-alternating-critical":id=="tsu"&&actor.Attacks%N(actor,"tsu-root","every",3)==0?"tsu-root":null;
             if(special!=null)
             {
                 if(AbilityTiming.HasPhases(actor.Unit.BaseStats,special))
@@ -350,23 +489,33 @@ namespace MonsterPouch.Gameplay.Match
                     actor.Unit.AttackWindupOverride=AbilityTiming.Cast(actor.Unit.BaseStats,special);
                     ReserveAbilityMotion(actor,special);
                 }
-                damage=AbilityTiming.Damage(actor.Unit.BaseStats,critical&&Has(actor,"atong-critical-damage")?"atong-critical-damage":special,damage);
+                damage=AbilityTiming.Damage(actor.Unit.BaseStats,critical&&Has(actor,"robtron-critical-force")?"robtron-critical-force":special,damage);
             }
-            if (id == "trimol" && actor.Attacks % N(actor, "trimol-boulder", "every", 4) == 0) QueueBoulder(actor, target);
+            if(id=="aky"&&Has(actor,"akryn-draining-spin")&&actor.Attacks%N(actor,"akryn-draining-spin","every",3)==0){effect="akryn-draining-spin";damage=Mathf.Max(0,Mathf.RoundToInt(V(actor,effect,"damage",5)));AbilityUsed?.Invoke(actor.Unit,effect);}
+            if (id == "trimol" && actor.Attacks % N(actor, "trimol-boulder", "every", 3) == 0) QueueBoulder(actor, target);
             else if (id == "sepora")
             {
                 bool stormActive = id == "sepora" && actor.SuperUntil > tick;
-                int count = stormActive ? (Has(actor, "sepora-multishot") ? N(actor, "sepora-multishot", "superTargets", 5) : N(actor, "sepora-storm", "targets", 3)) : (Has(actor, "sepora-multishot") ? N(actor, "sepora-multishot", "targets", 2) : 1);
-                QueueVolley(actor, target, count, stormActive?AbilityTiming.Damage(actor.Unit.BaseStats,"sepora-storm",damage):damage, effect, stormActive);
+                int count = SeloraBasicTargets(actor);
+                if(stormActive)QueueSeloraStorm(actor,target);else QueueVolley(actor,target,count,damage,effect,false);
             }
+            else if (id == "jabalinero") QueueZarekAttack(actor,target,damage);
+            else if (id == "dagata" && EronyaVolkanarStateFor(actor).HiddenBladeReady)
+            {
+                EronyaVolkanarStateFor(actor).HiddenBladeReady=false;
+                int count=Math.Max(1,EronyaVolkanarInt(actor,DagataOpeningEffect,"hitCount",3));
+                int gap=Math.Max(1,AbilityTiming.Ticks(V(actor,DagataOpeningEffect,"burstInterval",.1f)));
+                int windup=AbilityTiming.Ticks(GetAttackWindup(actor.Unit));
+                for(int hit=0;hit<count;hit++)QueueImpact(actor,target,damage,effect,delay:windup+hit*gap);
+            }
+            else if(CurrentAlvora(actor))QueueAlvoraNote(actor,target,damage);
             else if (id == "martio") QueueMartioAttack(actor, target, damage);
             else if (id == "kazuru" && Has(actor, "kazuru-ring-throw")) QueueKazuruBurst(actor, target, damage);
-            else QueueImpact(actor, target, damage, id == "tsu" && actor.Attacks % N(actor, "tsu-root", "every", 4) == 0 ? "tsu-gum" : effect, critical:critical);
-            if (id == "tsu" && actor.Attacks % N(actor, "tsu-root", "every", 4) == 0)
-            { AbilityUsed?.Invoke(actor.Unit, "tsu-root"); if (Has(actor, "tsu-colored-gum")) ColoredGum(actor); }
-            if (!EronyaOwns(actor) && id != "suki" && id != "pokrak") actor.Unit.AddEnergy(actor.Unit.BaseStats.EnergyPerAttack);
+            else ScheduleImpact(actor, target, damage, NewBasicEnergy(actor), id == "tsu" && actor.Attacks % N(actor, "tsu-root", "every", 3) == 0 ? "tsu-gum" : effect, critical:critical);
+            if (id == "tsu" && actor.Attacks % N(actor, "tsu-root", "every", 3) == 0)
+                AbilityUsed?.Invoke(actor.Unit, "tsu-root");
             float speed = AttackSpeed(actor);
-            int normalWindup = resume ? ToTicks(actor.Unit.BaseStats.AttackWindup) : ToTicks(GetAttackWindup(actor.Unit));
+            int normalWindup = resume ? ToTicks(actor.Unit.BaseStats.AttackWindup / FrenzyAttackRate) : ToTicks(GetAttackWindup(actor.Unit));
             int period = Mathf.Max(normalWindup + BasicAttackTiming.TailTicks(actor.Unit), ToTicks(actor.Unit.BaseStats.AttackInterval / speed));
             if(EronyaOwns(actor))
             {
@@ -389,7 +538,8 @@ namespace MonsterPouch.Gameplay.Match
             primary = PrimaryAttackTarget(actor, primary);
             List<BattleUnit> targets = Enemies(actor, true); targets.Remove(primary); targets.Insert(0, primary);
             if (Id(actor) == "sepora") count = Mathf.Min(count, targets.Count);
-            for (int i = 0; i < count; i++) QueueImpact(actor, targets[i % targets.Count], damage, effect, super, secondary: i > 0);
+            var energy = super ? null : NewBasicEnergy(actor);
+            for (int i = 0; i < count; i++) ScheduleImpact(actor, targets[i % targets.Count], damage, energy, effect, super, secondary: i > 0);
         }
         private static bool IsEnergyAbilityReady(ActorClock actor)
         {
@@ -403,11 +553,8 @@ namespace MonsterPouch.Gameplay.Match
         {
             if(Id(actor)!="sepora"||actor.Unit==null||!actor.Unit.IsAlive||actor.SuperUntil<=tick||
                 actor.EnergyCastDue>0||actor.NextStormPulse>tick||actor.StunUntil>tick||actor.Unit.IsFlying||actor.Unit.IsBeingPulled)return;
-            var selection=FollowOrAcquireTarget(actor,Enemies(actor));
-            if(selection.Status!=CombatTargetSelectionStatus.ReadyToAttack)return;
+            if(!QueueSeloraStorm(actor))return;
             actor.Unit.AttackWindupOverride=-1;
-            QueueVolley(actor,selection.Target,Has(actor,"sepora-multishot")?N(actor,"sepora-multishot","superTargets",5):N(actor,"sepora-storm","targets",3),
-                AbilityTiming.Damage(actor.Unit.BaseStats,"sepora-storm",BasicDamage(actor)),"sepora",true);
             actor.NextStormPulse=tick+StormPeriod(actor);
         }
         int StormPeriod(ActorClock actor)=>ToTicks(actor.Unit.BaseStats.AttackInterval/AttackSpeed(actor));
@@ -418,12 +565,16 @@ namespace MonsterPouch.Gameplay.Match
             if (!IsEnergyAbilityReady(actor)) return false;
             target = PrimaryAttackTarget(actor, target);
             string id = Id(actor);
+            if(id=="sepora"){var candidates=SeloraStormTargets(actor);if(candidates.Count==0)return false;if(!candidates.Contains(target))target=candidates[0];}
             string ability = AbilityTiming.Effect(id+"-super");
+            if(id=="stein"&&StenkoTargets(actor).Length==0)return false;
             int cast = AbilityTiming.Ticks(AbilityTiming.Cast(unit.BaseStats,ability));
-            if (!releasing && cast>0 && (id=="sepora"||id=="bugaloo"||id=="kayon"||id=="popow"||id=="rosie"||id=="suki"||id=="pokrak"||id=="kazuru"))
+            if (!releasing && cast>0 && (id=="anuik"||id=="sepora"||id=="bugaloo"||id=="kayon"||id=="popow"||id=="rosie"||id=="suki"||id=="pokrak"||id=="kazuru"||id=="stein"||id=="jazar"))
             {
-                if(id=="sepora"&&!CanReach(actor,target))return false;
-                if(id=="kayon"&&FindSummonCell(unit)==null)return false;
+                if(id=="sepora"&&!SeloraStormTargets(actor).Contains(target))return false;
+                if(id=="kayon"&&(WudoSummonCount(actor)==0||FindWudoDollCell(actor)==null))return false;
+                if(id=="jazar"&&JazzyBarrelCells(actor).Length==0)return false;
+                if(id=="anuik"&&!CanCreateAnikuClone(actor))return false;
                 if(id=="popow"&&Enemies(actor).Count==0)return false;
                 actor.EnergyCastDue=tick+cast;actor.EnergyCastTarget=target;
                 actor.EnergyCastTargetVersion=target==null?0:target.CombatResetVersion;
@@ -449,56 +600,48 @@ namespace MonsterPouch.Gameplay.Match
                 lastChangeTick = tick;
                 return true;
             }
+            else if (id == "anuik") {if(!CreateAnikuClone(actor))return false;}
             else if (id == "suki") LaunchFishShields(actor);
             else if (id == "pokrak") CastPokrakBubbles(actor);
             else if (id == "kazuru") CastKazuruRings(actor);
-            else if (id == "rosie") LaunchHealingRose(actor);
+            else if (id == "rosie") {whelpEnergyTransactions.Add(actor);LaunchHealingRose(actor);}
+            else if (id == "stein") {if(!CastStenkoLightning(actor))return false;}
             else if (id == "kayon")
             {
-                int spawned = 0, count = Has(actor, "kayon-double-summon") ? N(actor, "kayon-double-summon", "count", 2) : N(actor, "kayon-summon", "count", 1);
-                for (int i = 0; i < count; i++) { BoardCell cell = FindSummonCell(unit); if (cell == null) break; Spawn(actor, cell, "dummy"); spawned++; }
+                int spawned = 0, count = WudoSummonCount(actor);
+                for (int i = 0; i < count; i++) { BoardCell cell = FindWudoDollCell(actor); if (cell == null) break; Spawn(actor, cell, "dummy"); spawned++; }
                 if (spawned == 0) return false;
             }
             else if (id == "bugaloo")
             {
-                actor.SuperUntil = tick + ToTicks(V(actor, "bugaloo-reflect", "duration", 3f));
+                actor.SuperUntil = tick + EffectDurationTicks(V(actor, "bugaloo-reflect", "duration", 3f));
+                actor.SuperDefenseUntil = FrenzyExpiry(RuleEffectId.ReductionShield, actor.SuperUntil);
                 unit.IsEnergyLocked = true;
                 unit.IsReflecting = Has(actor, "bugaloo-reflect");
                 unit.IsProtected = Has(actor, "bugaloo-protection");
-                PulseTaunt(actor);
+                CastBugrumTaunt(actor);
             }
-            else if (id == "popow") { if (!Dash(actor)) return false; }
+            else if (id == "popow") {whelpEnergyTransactions.Add(actor);if (!Dash(actor)){whelpEnergyTransactions.Remove(actor);return false;} }
             else if (target == null || !target.IsAlive) return false;
             else if (id == "sepora")
             {
-                if (Distance(unit.CurrentCell, target.CurrentCell) > unit.BaseStats.AttackRange) return false;
-                actor.SuperUntil = tick + ToTicks(V(actor, "sepora-storm", "duration", 5f)); unit.IsEnergyLocked = true; actor.LastBasicTick = tick;
+                if (id=="hymay"?!CanHymalReach(actor,target):Distance(unit.CurrentCell, target.CurrentCell)>unit.BaseStats.AttackRange) return false;
+                actor.SuperUntil = tick + EffectDurationTicks(V(actor, "sepora-storm", "duration", 5f)); unit.IsEnergyLocked = true; actor.LastBasicTick = tick;
                 actor.NextStormPulse=tick+StormPeriod(actor);
-                QueueVolley(actor, target, Has(actor, "sepora-multishot") ? N(actor, "sepora-multishot", "superTargets", 5) : N(actor, "sepora-storm", "targets", 3), AbilityTiming.Damage(unit.BaseStats,ability,BasicDamage(actor)), "sepora", true);
+                StartSeloraStorm(actor);QueueSeloraStorm(actor,target);
             }
-            else if (id == "stein")
+            else if(id=="jazar"){if(!SpawnJazzyBarrels(actor))return false;}
+            else if (id == "tauris" || id == "tokoro" || id == "hymay" || id == "gochan" || id == "atori")
             {
-                if(Distance(unit.CurrentCell,target.CurrentCell)>unit.BaseStats.AttackRange)return false;
-                var targets=new[]{target}.Concat(Enemies(actor,true)).Distinct()
-                    .Take(Has(actor,"stein-triple")?N(actor,"stein-triple","targets",4):N(actor,"stein-stun","targets",3)).ToArray();
-                if(targets.Length==0)return false;
-                int castTicks=cast;
-                foreach(var victim in targets)
-                    pending.Add(new PendingImpact { Source=actor, Target=victim, Damage=AbilityTiming.Damage(unit.BaseStats,ability,BasicDamage(actor)), Effect="stein-super",
-                        Super=true, Projectile=false, RequiresRange=true, ReleaseTick=tick+castTicks, DueTick=tick+castTicks, Secondary=victim!=targets[0] });
-                actor.NextAttack=actor.NextMove=tick+castTicks+1;
-                unit.SetState(UnitState.Attacking);
-            }
-            else if (id == "tauris" || id == "tokoro" || id == "hymay" || id == "gochan")
-            {
-                if (Distance(unit.CurrentCell, target.CurrentCell) > unit.BaseStats.AttackRange) return false;
+                if (id=="hymay"?!CanHymalReach(actor,target):Distance(unit.CurrentCell, target.CurrentCell)>unit.BaseStats.AttackRange) return false;
                 int castTicks = cast;
                 unit.AttackWindupOverride=cast*TickDuration;
-                QueueImpact(actor, target, id == "gochan" ? Mathf.RoundToInt(V(actor, "gochan-seal-burst", "damage", 20f)) : AbilityTiming.Damage(unit.BaseStats,ability,BasicDamage(actor)), id + "-super", true, delay: castTicks);
+                QueueImpact(actor, target, id == "hymay"?N(actor,HymalReworkDefinition.Main,"damage",8):id == "atori"?Mathf.RoundToInt(V(actor,"baltrik-stunning-headbutt","damage",7)):id == "gochan" ? Mathf.RoundToInt(V(actor, GocharReworkDefinition.Main, "damage", 20f)) : AbilityTiming.Damage(unit.BaseStats,ability,BasicDamage(actor)), id + "-super", true, delay: castTicks);
                 actor.NextAttack = actor.NextMove = tick + castTicks + 1;
             }
             else return false;
-            unit.ClearEnergy(); actor.NextAttack = Mathf.Max(actor.NextAttack, tick + ToTicks(GetAttackWindup(unit)) + 1);
+            if(id!="tauris"&&id!="tokoro"&&id!="hymay"&&id!="gochan"&&id!="atori")EmitCombatSound(unit,"superCast");
+            unit.ClearEnergy(); FlushWhelpEnergy(actor); if(id=="jazar")CreditWhelpEnergy(actor,N(actor,JazzyReworkDefinition.Main,"recharge",2)); if(id=="pokrak")RefundPokrakEnergy(actor); if(id=="gochan")CreditWhelpEnergy(actor,Mathf.RoundToInt(V(actor,GocharReworkDefinition.Main,"recharge",2))); actor.NextAttack = Mathf.Max(actor.NextAttack, tick + ToTicks(GetAttackWindup(unit)) + 1);
             if (id == "sepora") actor.NextAttack = tick + StormPeriod(actor);
             ReserveSuperRecovery(actor);
             actor.NextMove = Mathf.Max(actor.NextMove, actor.NextAttack);
@@ -533,6 +676,7 @@ namespace MonsterPouch.Gameplay.Match
                 BoardCell destination = Free(actor.FlowerCastCell) ? actor.FlowerCastCell : FindFlowerCell(actor.Unit);
                 if (destination == null) continue;
                 CancelFlowerCast(actor);
+                EmitCombatSound(actor.Unit,"superCast");
                 Spawn(actor, destination, "flower");
                 actor.NextMove = Mathf.Max(tick+1,actor.AbilityMotionUntil);actor.NextAttack = Mathf.Max(actor.NextMove,actor.SuperRecoveryUntil);
                 actor.Unit.SetState(UnitState.Idle);
@@ -541,9 +685,10 @@ namespace MonsterPouch.Gameplay.Match
         private bool Reposition(ActorClock actor, BoardCell cell, bool forced = false)
         {
             if(forced&&EronyaOwns(actor)&&Id(actor)=="arboreo")return false;
-            if (actor.Unit.CurrentCell == null || !Free(cell) || (forced && (actor.Unit.IsFlying || Immune(actor) || actor.RootUntil > tick))) return false;
+            if (actor.Unit.CurrentCell == null || !Free(cell) || (forced && (actor.Unit.IsFlying || RuleBlocks(actor,RuleEffectId.Push) || actor.RootUntil > tick))) return false;
             BoardCell from = actor.Unit.CurrentCell;
             if (!board.TryRepositionUnit(actor.Unit, cell)) return false;
+            actor.Unit.EndPush();
             CancelMovementStep(actor);
             if(forced)InterruptAttack(actor);
             actor.LastCell = cell; actor.NextAttack = Mathf.Max(actor.NextAttack, tick + 1);
@@ -627,11 +772,12 @@ namespace MonsterPouch.Gameplay.Match
             BoardCell origin = actor.Unit.CurrentCell;
             BoardCell end = target?.CurrentCell ?? board.GetCell(origin.X, actor.Unit.Side == BoardSide.Blue ? 0 : 9);
             if (end == origin) return;
-            List<BoardCell> path = Line(origin, end, Has(actor, "trimol-infinite-boulder") ? 20 : actor.Unit.BaseStats.AttackRange);
+            List<BoardCell> path = Line(origin, end, N(actor, "trimol-boulder", "travelRange", 10));
             int stepTicks=ToTicks(1f/actor.Unit.BaseStats.ProjectileSpeed);
-            if (path.Count > 0) BoulderRolled?.Invoke(actor.Unit, origin, path[path.Count-1], path.Count * stepTicks * TickDuration);
+            if (path.Count > 0) {EmitCombatSound(actor.Unit,"basicLaunch");BoulderRolled?.Invoke(actor.Unit, origin, path[path.Count-1], path.Count * stepTicks * TickDuration);}
             boulders.Add(new RollingBoulder { Source = actor, Path = path, NextTick = tick + stepTicks, StepTicks=stepTicks,
-                Damage = AbilityTiming.Damage(actor.Unit.BaseStats,Has(actor,"trimol-brutal-boulder")?"trimol-brutal-boulder":"trimol-boulder",Mathf.RoundToInt(BasicDamage(actor) * (Has(actor, "trimol-brutal-boulder") ? V(actor, "trimol-brutal-boulder", "multiplier", 3f) : V(actor, "trimol-boulder", "multiplier", 2f)))) });
+                Damage = Mathf.Max(0, Mathf.RoundToInt(V(actor, "trimol-boulder", "damageOverride", 10)
+                    + (Has(actor, "trimol-heavy-boulder") ? V(actor, "trimol-heavy-boulder", "bonusDamage", 10) : 0))) });
         }
         private void ResolveBoulders()
         {
@@ -648,28 +794,33 @@ namespace MonsterPouch.Gameplay.Match
                 if (rock.Index >= rock.Path.Count) boulders.Remove(rock);
             }
         }
-        public static IReadOnlyList<Vector2Int> SweepCells(Vector2Int source, Vector2Int target)
+        public static IReadOnlyList<Vector2Int> SweepCells(Vector2Int source, Vector2Int target)=>SweepCellsForSides(source,target,2);
+        public static IReadOnlyList<Vector2Int> SweepCellsForSides(Vector2Int source, Vector2Int target,int sideCells)
         {
             Vector2Int[] ring = { new Vector2Int(0,-1), new Vector2Int(1,-1), new Vector2Int(1,0), new Vector2Int(1,1), new Vector2Int(0,1), new Vector2Int(-1,1), new Vector2Int(-1,0), new Vector2Int(-1,-1) };
             var direction = new Vector2Int(Math.Sign(target.x-source.x), Math.Sign(target.y-source.y));
             int index = Array.IndexOf(ring, direction);
             if (index < 0) return Array.Empty<Vector2Int>();
-            return new[] { source + ring[index], source + ring[(index+7)%8], source + ring[(index+1)%8] };
+            var result=new List<Vector2Int>{source+ring[index]};int extras=Mathf.Clamp(sideCells,0,7);for(int step=1;result.Count<=extras;step++){result.Add(source+ring[(index-step+8)%8]);if(result.Count<=extras)result.Add(source+ring[(index+step)%8]);}return result.Distinct().ToArray();
         }
         private BoardCell[] ImpactAreaCells(PendingImpact impact, out string kind)
         {
             ActorClock actor = impact.Source; BattleUnit target = impact.Target;
+            if(impact.Effect=="gochan-super"){kind="gochan-square";return ResolveAbilityArea(actor,GocharAreaEffect(actor),GocharImpactCell(impact),AreaCells(GocharImpactCell(impact),1));}
+            if(!impact.Super&&actor.Unit.BaseStats.BasicImpactArea?.IsEdited==true){kind="basic-area";var origin=actor.Unit.BaseStats.BasicImpactAtCaster?actor.Unit.CurrentCell:IsGocharLeaf(impact)?GocharImpactCell(impact):target.CurrentCell;return origin==null?Array.Empty<BoardCell>():AbilityAreaResolver.Resolve(actor.Unit.BaseStats.BasicImpactArea,origin.X,origin.Y,BoardManager.Width,BoardManager.Height).Select(c=>board.GetCell(c.X,c.Y)).ToArray();}
             bool square = impact.Effect == "gochan-super" || (impact.Effect == "gochan" && Has(actor, "gochan-expanded-seal"));
             bool cross = (impact.Effect == "gochan" && !square) || (impact.Effect == "jazar" && Has(actor, "jazar-cross"));
-            bool sweep = (impact.Effect == "popow-hook") || (impact.Effect == "aky" && Has(actor, "aky-sweep")) || (impact.Effect == "tauris-super" && Has(actor, "tauris-sweep"));
+            if(impact.Effect=="akryn-draining-spin"){kind="akryn-draining-spin";return ResolveAbilityArea(actor,"akryn-draining-spin",actor.Unit.CurrentCell,AreaCells(actor.Unit.CurrentCell,Mathf.Max(0,(int)V(actor,"akryn-draining-spin","width",3)/2)));}
+            bool sweep = (impact.Effect == "popow-hook") || (impact.Effect == "aky" && Has(actor, "aky-sweep"));
             kind = square ? "gochan-square" : cross ? (impact.Effect == "gochan" ? "gochan-cross" : "jazar-cross") :
-                sweep ? (impact.Effect == "popow-hook" ? "popow-sweep" : impact.Effect == "tauris-super" ? "tauris-sweep" : impact.Effect + "-sweep") : null;
+                sweep ? (impact.Effect == "popow-hook" ? "popow-sweep" : impact.Effect + "-sweep") : null;
             if (square || cross)
             {
                 string areaEffect = impact.Effect == "gochan-super" ? "gochan-seal-burst" :
                     impact.Effect == "jazar" ? "jazar-cross" : square ? "gochan-expanded-seal" : null;
                 return ResolveAbilityArea(actor,areaEffect,target.CurrentCell,AreaCells(target.CurrentCell,1,cross));
             }
+            if(impact.Effect=="popow-hook"&&actor.Unit.CurrentCell!=null&&target.CurrentCell!=null)return ResolveAbilityArea(actor,"popow-sweep",actor.Unit.CurrentCell,SweepCellsForSides(actor.Unit.CurrentCell.Coordinates,target.CurrentCell.Coordinates,N(actor,"popow-sweep","sideCells",2)).Select(c=>board.GetCell(c.x,c.y)).Where(c=>c!=null),emitEffect:false);
             if (sweep && actor.Unit.CurrentCell != null && target.CurrentCell != null)
                 return SweepCells(actor.Unit.CurrentCell.Coordinates, target.CurrentCell.Coordinates)
                     .Select(position => board.GetCell(position.x, position.y)).Where(cell => cell != null)
@@ -680,35 +831,43 @@ namespace MonsterPouch.Gameplay.Match
         {
             var result = new List<BattleUnit>();
             // The seal super is wholly an area. Basic upgrade splash retains the separate basic hit.
-            if (impact.Effect != "gochan-super" || !HasEditedArea(impact.Source,"gochan-seal-burst") || cells.Contains(impact.Target.CurrentCell))
+            if (impact.Target.IsAlive && !impact.Target.IsReviving && (impact.Effect!="akryn-draining-spin"||cells.Contains(impact.Target.CurrentCell)) && (impact.Effect != "gochan-super" || !HasEditedArea(impact.Source,GocharAreaEffect(impact.Source)) || cells.Contains(impact.Target.CurrentCell)))
                 result.Add(impact.Target);
             foreach (ActorClock other in actors)
                 if (other.Unit.IsAlive && other.Unit.Side != impact.Source.Unit.Side &&
                     cells.Contains(other.Unit.CurrentCell) && !result.Contains(other.Unit)) result.Add(other.Unit);
             return result;
         }
-        private void ResolveDocumentedImpacts()
+        private void ResolveDocumentedImpacts(bool pinnyOnly = false)
         {
             var damage = new Dictionary<BattleUnit, int>();
             var killers = new Dictionary<BattleUnit, ActorClock>();
             var events = new List<Tuple<PendingImpact, BattleUnit, int, bool>>();
-            foreach (PendingImpact impact in pending.Where(p => p.DueTick <= tick).OrderBy(p => p.DueTick).ThenBy(p => p.Source.Unit.UnitId, StringComparer.Ordinal).ToList())
+            foreach (PendingImpact impact in pending.Where(p => pinnyOnly ? p.PinnyDue > 0 && p.PinnyDue <= pinnyClock : p.PinnyDue == 0 && p.DueTick <= tick).OrderBy(p => p.DueTick).ThenBy(p => p.Source.Unit.UnitId, StringComparer.Ordinal).ToList())
             {
                 pending.Remove(impact);
-                if (impact.Missed || impact.Target == null || !impact.Target.IsAlive || impact.Target.IsReviving || impact.Source.Unit == null) continue;
-                if(impact.PreciseDamage.HasValue&&(impact.Source.Unit.CombatResetVersion!=impact.SourceResetVersion||
+                if (impact.Missed || impact.Target == null || ((!impact.Target.IsAlive || impact.Target.IsReviving)&&!IsGocharLeaf(impact)) || impact.Source.Unit == null) continue;
+                if((impact.PinnyDue>0||impact.PreciseDamage.HasValue||IsGocharLeaf(impact))&&(impact.Source.Unit.CombatResetVersion!=impact.SourceResetVersion||
                     impact.Target.CombatResetVersion!=impact.TargetResetVersion))continue;
                 BoardCell[] cells = ImpactAreaCells(impact, out string areaKind);
-                bool edited = HasEditedArea(impact.Source, impact.Effect=="gochan-super"?"gochan-seal-burst":
+                bool edited = HasEditedArea(impact.Source, impact.Effect=="gochan-super"?GocharAreaEffect(impact.Source):
                     impact.Effect=="jazar"?"jazar-cross":impact.Effect=="gochan"&&Has(impact.Source,"gochan-expanded-seal")?"gochan-expanded-seal":null);
                 if (!edited && areaKind != null && cells.Length > 0) AreaEffect?.Invoke(impact.Source.Unit, areaKind, cells);
+                if(!impact.Super)WithPushOrigin(impact.PushOrigin,()=>ApplyAuthoredBasicEffects(impact.Source,Clock(impact.Target)));
                 foreach (BattleUnit victim in ImpactTargets(impact, cells))
                 {
                     ActorClock defender = Clock(victim);
-                    if (defender == null || victim.IsFlying || defender.InvulnerableUntil > tick) continue;
-                    if(eronyaCombat&&EronyaRouteLegacyImpact(impact,defender))continue;
-                    bool lethal = impact.Effect == "tauris-super" && !Has(impact.Source, "tauris-hunger");
-                    int raw = lethal ? victim.CurrentHealth : impact.Effect == "tauris-super" ? Mathf.CeilToInt(victim.CurrentHealth * V(impact.Source, "tauris-hunger", "healthPercent", 50f)/100f) : impact.Damage;
+                    if (defender == null || victim.IsFlying || victim.IsProtectedDuringJump || defender.InvulnerableUntil > tick) continue;
+                    // Secondary contacts of a melee cleave also require a landed
+                    // target. Ground effects, projectiles and spells keep their areas.
+                    if(!impact.Super&&!impact.Projectile&&impact.RequiresRange&&victim!=impact.Target&&
+                        impact.Source.Unit.BaseStats.AttackRange<=1&&MikoBetweenCells(victim))continue;
+                    if((eronyaCombat||impact.PreciseDamage.HasValue)&&EronyaRouteLegacyImpact(impact,defender))continue;
+                    bool lethal = impact.Effect == "tauris-super";
+                    int raw = lethal ? victim.CurrentHealth : impact.Damage;
+                    raw+=PinnyShieldDamage(impact,defender);
+                    if (!lethal && impact.Effect != "bugaloo-reflected-moon")
+                        raw = Mathf.RoundToInt((float)RuleWeakenedDamage(impact.Source, raw) * OffensiveFactor);
                     int amount = lethal ? victim.CurrentHealth + victim.Shield : impact.Effect == "bugaloo-reflected-moon" ? ReflectedIncoming(defender, raw) : Incoming(defender, raw);
                     damage.TryGetValue(victim, out int previous); damage[victim] = previous + amount; killers[victim] = impact.Source;
                     // Reflected projectiles cannot trigger another reflection.
@@ -733,15 +892,16 @@ namespace MonsterPouch.Gameplay.Match
             {
                 if (hit.Item3 > 0)
                 {
+                    PinnyLandedBasic(hit.Item1);
+                    if(hit.Item1.Effect=="tauris-super")CreditWhelpEnergy(hit.Item1.Source,V(hit.Item1.Source,"tauris-execute","recharge",10));
                     if (hit.Item2.BaseStats.DefinitionId == "suki" || hit.Item2.BaseStats.DefinitionId == "pokrak") hit.Item2.AddEnergy(hit.Item2.BaseStats.EnergyOnDamage);
-                    if ((Id(hit.Item1.Source) == "suki" || Id(hit.Item1.Source) == "pokrak") && !hit.Item1.Super && !hit.Item1.Secondary)
-                        hit.Item1.Source.Unit.AddEnergy(hit.Item1.Source.Unit.BaseStats.EnergyPerAttack);
+                    ResolveBasicEnergy(hit.Item1.Source, hit.Item1.BasicEnergy, atRelease: false);
                 }
                 PublishImpactPresentation(hit.Item1.Source.Unit, hit.Item2, hit.Item3, hit.Item1.Effect, hit.Item1.Super);
                 if(hit.Item1.Critical && hit.Item3>0)
                 {
                     CriticalImpacted?.Invoke(hit.Item1.Source.Unit,hit.Item2);
-                    AbilityUsed?.Invoke(hit.Item1.Source.Unit,"atong-critical");
+                    AbilityUsed?.Invoke(hit.Item1.Source.Unit,"robtron-alternating-critical");
                 }
                 if (hit.Item4) LethalImpacted?.Invoke(hit.Item1.Source.Unit, hit.Item2);
             }
@@ -760,15 +920,18 @@ namespace MonsterPouch.Gameplay.Match
                 .FirstOrDefault();
             if (next == null) return;
 
-            float multiplier = Mathf.Max(0, V(original.Source, "anuik-bounce", "bounceDamageMultiplier", .5f));
-            int damage = Mathf.Max(0, Mathf.RoundToInt(original.Damage * multiplier));
+            float multiplier = Mathf.Max(0, V(original.Source, "anuik-bounce", "bounceDamageMultiplier", .8f));
+            decimal exact = Math.Max(0m,(original.PreciseDamage??original.Damage)*(decimal)multiplier);
+            int damage = Mathf.Max(0, Mathf.RoundToInt((float)exact));
             int distance = Mathf.Max(1, Distance(first.CurrentCell, next.CurrentCell));
             int travel = Mathf.Max(1, ToTicks(distance / Mathf.Max(.1f, original.Source.Unit.BaseStats.ProjectileSpeed)));
             // The distinct effect key is the recursion guard: a bounced heart can never spawn another bounce.
             // The heart leaves the first victim immediately; it does not start a second
             // Anuik windup and cannot be redirected by a later taunt or interruption.
             pending.Add(new PendingImpact { Source = original.Source, Target = next, Damage = damage,
-                Effect = "anuik-bounce-hit", Secondary = true, Projectile = true, ReleaseTick = tick, DueTick = tick + travel });
+                Effect = "anuik-bounce-hit", Secondary = true, Projectile = true, ReleaseTick = tick, DueTick = tick + travel,PreciseDamage=exact,
+                SourceResetVersion=original.Source.Unit.CombatResetVersion,TargetResetVersion=next.CombatResetVersion });
+            original.Source.Unit.AddEnergy(V(original.Source,"anuik-bounce","energy",1));
             ProjectileBounced?.Invoke(original.Source.Unit, first, next, travel * TickDuration);
         }
         private int Incoming(ActorClock defender, int amount) =>
@@ -779,15 +942,25 @@ namespace MonsterPouch.Gameplay.Match
             if (amount <= 0) return 0;
             float multiplier = defender.WeakUntil > tick ? defender.Weakness : 1;
             multiplier *= 1f - reduction;
-            if (Has(defender, "atori-hard-head") && tick < ToTicks(V(defender, "atori-hard-head", "duration", 5f))) multiplier *= Mathf.Clamp01(1 - V(defender, "atori-hard-head", "reduction", 20f)/100f);
-            if (Has(defender, "bugaloo-protection") && defender.SuperUntil > tick) multiplier *= Mathf.Clamp01(1 - V(defender, "bugaloo-protection", "reduction", 50f)/100f);
+            if (Has(defender, "atori-hard-head") && tick < OpeningDefenseUntil(V(defender, "atori-hard-head", "duration", 5f))) multiplier *= Mathf.Clamp01(1 - V(defender, "atori-hard-head", "reduction", 20f) * DefensiveFactor / 100f);
+            if (Has(defender, "bugaloo-protection") && BugrumDefenseUntil(defender) > tick) multiplier *= Mathf.Clamp01(1 - V(defender, "bugaloo-protection", "reduction", 50f) * DefensiveFactor / 100f);
             return Math.Max(1m, Mathf.RoundToInt((float)amount * multiplier));
+        }
+        private decimal IncomingWithDefenseExact(ActorClock defender, decimal amount, float reduction)
+        {
+            if (amount <= 0) return 0;
+            float multiplier = defender.WeakUntil > tick ? defender.Weakness : 1;
+            multiplier *= 1f - reduction;
+            if (Has(defender, "atori-hard-head") && tick < OpeningDefenseUntil(V(defender, "atori-hard-head", "duration", 5f))) multiplier *= Mathf.Clamp01(1 - V(defender, "atori-hard-head", "reduction", 20f) * DefensiveFactor / 100f);
+            if (Has(defender, "bugaloo-protection") && BugrumDefenseUntil(defender) > tick) multiplier *= Mathf.Clamp01(1 - V(defender, "bugaloo-protection", "reduction", 50f) * DefensiveFactor / 100f);
+            return Math.Max(0m,amount*(decimal)multiplier);
         }
         private void DirectDamage(ActorClock source, ActorClock defender, int amount)
         {
             if(eronyaCombat&&EronyaRouteDirectDamage(source,defender,amount))return;
             if (source == null || defender == null || !defender.Unit.IsAlive || defender.Unit.IsFlying || defender.InvulnerableUntil > tick) return;
             int shieldBefore = defender.Unit.Shield;
+            amount = Mathf.RoundToInt((float)RuleWeakenedDamage(source, amount) * OffensiveFactor);
             int applied = ApplyCombatDamage(defender, AbsorbCombatShield(defender.Unit, Incoming(defender, amount)));
             bool absorbed = defender.Unit.Shield < shieldBefore;
             if (applied > 0 || absorbed) { defender.LastDamager = source.Unit; lastChangeTick = tick; }
@@ -797,15 +970,16 @@ namespace MonsterPouch.Gameplay.Match
         }
         // Capture unreduced incoming damage at launch, then resolve it on the combat clock.
         // Travel has a readable minimum even when the attacker is in the adjacent cell.
-        private void QueueReflectedMoon(ActorClock reflector, ActorClock attacker, int incoming)
+        private void QueueReflectedMoon(ActorClock reflector, ActorClock attacker, decimal incoming)
         {
             if (!Has(reflector, "bugaloo-reflect") || reflector.SuperUntil <= tick || incoming <= 0 ||
                 attacker?.Unit == null || !attacker.Unit.IsAlive) return;
-            int reflected = Mathf.RoundToInt(incoming * (Has(reflector, "bugaloo-revenge") ?
-                V(reflector, "bugaloo-revenge", "reflectPercent", 150f) / 100f : reflector.Unit.TrainingEffectMultiplier));
+            decimal reflected=incoming*(decimal)V(reflector,"bugaloo-reflect","reflectPercent",100)/100m*(decimal)reflector.Unit.TrainingEffectMultiplier;
+            if(reflected<=0m)return;
             int travel = ToTicks(Mathf.Clamp(.35f + Distance(reflector.Unit.CurrentCell, attacker.Unit.CurrentCell) * .08f, .4f, .9f) / reflector.Unit.TrainingEffectMultiplier);
-            pending.Add(new PendingImpact { Source = reflector, Target = attacker.Unit, Damage = reflected,
-                Effect = "bugaloo-reflected-moon", Secondary = true, Projectile = true,
+            pending.Add(new PendingImpact { Source = reflector, Target = attacker.Unit, Damage = EronyaMechanics.Display(reflected),PreciseDamage=reflected,
+                Effect = "bugaloo-reflected-moon", Super=true,Secondary = true, Projectile = true,
+                SourceResetVersion=reflector.Unit.CombatResetVersion,TargetResetVersion=attacker.Unit.CombatResetVersion,
                 ReleaseTick = tick, DueTick = tick + travel });
             ReflectedMoonLaunched?.Invoke(reflector.Unit, attacker.Unit, travel * TickDuration);
         }
@@ -816,63 +990,99 @@ namespace MonsterPouch.Gameplay.Match
 
         private void Heal(ActorClock actor, int amount)
         {
-            if (actor == null || !actor.Unit.IsAlive) return;
+            if (actor == null || !actor.Unit.IsAlive || !SummonCombatRules.CanReceiveHealing(actor.Unit.Category,actor.Unit.IsCombatSummon)) return;
             float multiplier = Has(actor, "bugaloo-healing") ? 1 + V(actor, "bugaloo-healing", "bonusPercent", 50f)/100f : 1;
             if(eronyaCombat){EronyaHeal(actor,actor,Mathf.RoundToInt(amount*multiplier),"legacy-heal");return;}
             if (actor.AntiHealUntil > tick) multiplier *= actor.AntiHealMultiplier;
-            int restored=actor.Unit.Heal(Mathf.RoundToInt(amount * multiplier));
-            if(restored>0){lastChangeTick=tick;Healed?.Invoke(actor.Unit,restored);}
+            int restored=actor.Unit.Heal(Mathf.RoundToInt(amount * multiplier * DefensiveFactor));
+            if(restored>0){lastChangeTick=tick;Healed?.Invoke(actor.Unit,restored);AlveyrHealed(actor);}
         }
         private void ApplyHitEffects(PendingImpact impact, ActorClock defender)
         {
             ActorClock source = impact.Source;
+            ApplyWhelpFieldHit(impact,defender);
+            if(!eronyaCombat&&!impact.Super&&!IsPinnyEscalation(source))RuleTrigger(source,EffectTrigger.BasicHits);
             switch (impact.Effect)
             {
                 case "stein-super":
-                    Stun(defender,ToTicks(V(source,"stein-stun","duration",2f)+(Has(source,"stein-long-stun")?V(source,"stein-long-stun","extraDuration",1.5f):0)), "electric");
-                    if(defender.Unit.CurrentCell!=null)AreaEffect?.Invoke(source.Unit,"stein-lightning",new[]{defender.Unit.CurrentCell});
+                    ApplyStenkoStun(source,defender);
                     break;
-                case "popow-hook": Stun(defender, ToTicks(V(source, "popow-sweep", "duration", 2f)), "popow"); break;
-                case "boulder": Stun(defender, Has(source, "trimol-brutal-boulder") ? ToTicks(V(source, "trimol-brutal-boulder", "duration", 2f)) : ToTicks(V(source, "trimol-boulder", "duration", 1f))); break;
-                case "jazar": Radiation(source, defender); break;
+                case "popow-hook": Stun(defender, EffectDurationTicks(V(source, "popow-sweep", "duration", 1f)), "popow"); break;
+                case "boulder":
+                    float stun = V(source, "trimol-boulder", "duration", 2);
+                    if (Has(source, "trimol-stunning-boulder")) stun += V(source, "trimol-stunning-boulder", "extraDuration", 1.5f);
+                    Stun(defender, EffectDurationTicks(stun));
+                    break;
+                case "jazar": if(impact.Super||!source.Unit.BaseStats.BasicEffectsAuthored)Radiation(source, defender); break;
                 case "gochan":
                 case "gochan-super":
-                    if (Has(source, "gochan-anti-heal")) ApplyAntiHeal(defender, V(source, "gochan-anti-heal", "reduction", 60f)/100f, tick + ToTicks(V(source, "gochan-anti-heal", "duration", 4f)));
-                    // Gochan's authored marks explicitly stack, each with its own lifespan.
-                    if (impact.Super && Has(source, "gochan-burn")) burns.Add(new Burn { Source = source, Target = defender.Unit, Next = tick + 10, Remaining = N(source, "gochan-burn", "duration", 4) });
+                    ApplyGocharHitEffects(impact,defender);
                     break;
                 case "aky":
-                    float drained = -defender.Unit.AddEnergy(-V(source, "aky-energy-drain", "energy", 20f));
+                    if(Has(source,"akryn-draining-spin"))break;
+                    float drained = -defender.Unit.AddEnergy(-V(source, "aky-energy-drain", "energy", 20f) * OffensiveFactor);
                     if (Has(source, "aky-drain-heal")) Heal(source, Mathf.RoundToInt(drained * V(source, "aky-drain-heal", "healPercent", 50f)/100f));
                     break;
                 case "tsu-gum":
-                    if (!Immune(defender))
+                    var center = defender.Unit.CurrentCell;
+                    if (center == null || !Has(source, "tsu-gum-cross")) ApplyTsuRoot(source, defender);
+                    else
                     {
-                        float rootDuration = V(source, "tsu-root", "duration", 2f);
-                        if (Has(source, "tsu-death-trap")) rootDuration += V(source, "tsu-death-trap", "extraDuration", 3f);
-                        if(EronyaOwns(defender))
-                        {
-                            if(!EronyaApplyStatus(source,defender,EronyaStatusKind.Root,"tsu-root",1,ToTicks(rootDuration)))break;
-                            MarkGumRoot(defender,defender.RootUntil);
-                            defender.ChocolateSource=Has(source,"tsu-chocolate")?source.Unit:null;
-                            defender.ChocolateNext=tick+10;defender.ChocolateStacks=0;break;
-                        }
-                        int until = statusRules.Apply("root",tick,defender.RootUntil,ToTicks(rootDuration));
-                        if (until <= defender.RootUntil) break;
-                        defender.RootUntil = until;
-                        MarkGumRoot(defender, until);
-                        defender.ChocolateSource = Has(source, "tsu-chocolate") ? source.Unit : null;
-                        defender.ChocolateNext = tick + 10; defender.ChocolateStacks = 0;
+                        var cross = ResolveAbilityArea(source, "tsu-gum-cross", center, board.GetAllCells().Where(c =>
+                            Math.Abs(c.X - center.X) + Math.Abs(c.Y - center.Y) <= 1), emitEffect: false);
+                        AreaEffect?.Invoke(source.Unit, "tsu-gum-cross", cross);
+                        foreach (var cell in cross)
+                            if (cell.OccupiedBy is BattleUnit victim && victim.Side != source.Unit.Side &&
+                                victim.IsAlive && !victim.IsFlying && !victim.IsProtectedDuringJump)
+                                ApplyTsuRoot(source, Clock(victim));
                     }
                     break;
-                case "tokoro-super": source.Unit.HeadbuttImpactVersion++; Stun(defender, ToTicks(V(source, "tokoro-headbutt", "duration", 3f))); Stun(source, ToTicks(V(source, "tokoro-headbutt", "duration", 3f))); break;
-                case "hymay-super": Pull(source, defender); break;
+                case "tokoro-super":
+                    source.Unit.HeadbuttImpactVersion++;
+                    int headbuttStun = EffectDurationTicks(V(source, "tokoro-headbutt", "duration", 2));
+                    Stun(defender, headbuttStun);
+                    Stun(source, headbuttStun);
+                    source.Unit.AddEnergy(V(source, "tokoro-headbutt", "energyRefund", 2));
+                    break;
+                case "hymay-super": ApplyHymalSuperEffects(source, defender); break;
+            }
+        }
+        private void ApplyTsuRoot(ActorClock source, ActorClock target)
+        {
+            if (target == null || RuleBlocks(target, RuleEffectId.RootGum)) return;
+            float seconds = V(source, "tsu-root", "duration", 1.5f);
+            if (Has(source, "tsu-death-trap")) seconds += V(source, "tsu-death-trap", "extraDuration", 2);
+            int duration = EffectDurationTicks(seconds);
+            if (duration <= 0) return;
+            if (EronyaOwns(target))
+            {
+                if (!EronyaApplyStatus(source, target, EronyaStatusKind.Root, "tsu-root", 1, duration)) return;
+            }
+            else
+            {
+                int until = statusRules.Apply("root", tick, target.RootUntil, FrenzyDuration(RuleEffectId.RootGum, duration));
+                if (until <= target.RootUntil) return;
+                target.RootUntil = until;
+                target.Unit.IsRooted = true;
+                CancelMovementStep(target);
+                board.CancelReservation(target.Unit);
+            }
+            MarkGumRoot(target, target.RootUntil);
+            if (Has(source, "tsu-chocolate") && !RuleBlocks(target, RuleEffectId.GumExplosives))
+            {
+                if (target.ChocolateSource == null || target.ChocolateNext <= tick) target.ChocolateNext = tick + ToTicks(1);
+                target.ChocolateSource = source.Unit;
             }
         }
         private void Stun(ActorClock actor, int duration, string visual = "impact")
         {
             if(EronyaOwns(actor)){EronyaApplyStatus(actor,actor,EronyaStatusKind.Stun,"legacy-stun",1,duration);return;}
-            if (duration <= 0 || actor == null || !actor.Unit.IsAlive || actor.Unit.IsFlying || Immune(actor)) return;
+            ApplyLegacyStun(actor, FrenzyDuration(RuleEffectId.Stun, duration), visual);
+        }
+
+        private void ApplyLegacyStun(ActorClock actor, int duration, string visual)
+        {
+            if (duration <= 0 || actor == null || !actor.Unit.IsAlive || actor.Unit.IsFlying || RuleBlocks(actor,RuleEffectId.Stun)) return;
             // A valid incoming stun still triggers Tokoro's existing on-hit reaction.
             // Its duration/visual need not replace a longer control already in progress.
             if (Has(actor, "tokoro-ice-cream")) SpawnCones(actor);
@@ -880,6 +1090,7 @@ namespace MonsterPouch.Gameplay.Match
             int until = statusRules.Apply("stun",tick,actor.StunUntil,duration);
             if (until <= actor.StunUntil) return;
             actor.StunUntil = until;
+            RecordOverheadOrigin(actor,RuleEffectId.Stun,until);
             actor.StunRetargetPending = true;
             actor.Unit.IsStunned = true;
             actor.PopowStunUntil=visual=="popow"?until:0;
@@ -889,49 +1100,9 @@ namespace MonsterPouch.Gameplay.Match
             // Interrupted windups must start again; already released missiles keep flying.
             InterruptAttack(actor);
             actor.NextMove = Mathf.Max(actor.NextMove, actor.StunUntil);
-            if (starting && Has(actor, "tokoro-stun-heal")) { Heal(actor, Mathf.RoundToInt(V(actor, "tokoro-stun-heal", "heal", 8f))); actor.LastHealTick = tick; }
+            if (starting) actor.LastHealTick = tick;
         }
-        private void Radiation(ActorClock source, ActorClock target)
-        {
-            float previous=target.AttackSpeedMultiplier;
-            if (!Immune(target)) target.AttackSpeedMultiplier = Mathf.Min(target.AttackSpeedMultiplier, Mathf.Max(.05f, 1-(Has(source, "jazar-intense-radiation") ? V(source, "jazar-intense-radiation", "reduction", 50f) : V(source, "jazar-radiation", "reduction", 25f))/100f));
-            target.Unit.IsSlowed=target.AttackSpeedMultiplier<.999f;
-            if(target.Unit.IsSlowed)target.Unit.SlowEffectId="jazar-radiation";
-            if(target.AttackSpeedMultiplier<previous)AbilityUsed?.Invoke(source.Unit,"jazar-radiation");
-        }
-        private void Pull(ActorClock source, ActorClock target)
-        {
-            if (!source.Unit.IsAlive || !target.Unit.IsAlive || source.Unit.CurrentCell == null ||
-                target.Unit.IsFlying || Immune(target) || target.RootUntil > tick) return;
-            BoardCell origin = source.Unit.CurrentCell;
-            BoardCell destination = board.GetCell(origin.X, origin.Y + Forward(source.Unit));
-            bool pulled = destination != null && (ReferenceEquals(destination, target.Unit.CurrentCell) || Free(destination)) &&
-                StartHookPull(source, target, destination);
-            if (pulled)
-            {
-                if (Has(source, "hymay-weakness")) ApplyWeakness(target, 1 + V(source, "hymay-weakness", "bonusPercent", 25f)/100f, int.MaxValue);
-                if (Has(source, "hymay-focus"))
-                {
-                    var focusCells = ResolveAbilityArea(source,"hymay-focus",origin,
-                        board.GetAllCells().Where(c=>InHymayFocusArea(source,origin,c)));
-                    foreach (ActorClock ally in actors.Where(a => a.Unit != null && a.Unit.IsAlive && a.Unit.Side == source.Unit.Side &&
-                        !Immune(a) && focusCells.Contains(a.Unit.CurrentCell)))
-                    { ally.FocusTarget = target.Unit; SetTarget(ally, target.Unit); }
-                }
-            }
-        }
-        private static bool InHymayFocusArea(ActorClock source, BoardCell origin, BoardCell cell)
-        {
-            if (origin == null || cell == null) return false;
-            int width = Mathf.Clamp(N(source, "hymay-focus", "width", 2), 1, BoardManager.Width);
-            int height = Mathf.Clamp(N(source, "hymay-focus", "height", 2), 1, BoardManager.Height);
-            int forward = Forward(source.Unit);
-            int x = (cell.X - origin.X) * -forward, y = (cell.Y - origin.Y) * forward;
-            // Exact cell counts, not a radius. Even sizes extend forward and to the
-            // player's right; rotate the same footprint for the opposing side.
-            return x >= -(width - 1) / 2 && x <= width / 2 &&
-                y >= -(height - 1) / 2 && y <= height / 2;
-        }
+        private void Radiation(ActorClock source, ActorClock target)=>ApplyJazzySlow(source,target);
         private bool TryHymayRetreat(ActorClock source, int normalDistance)
         {
             BoardCell origin = source?.Unit?.CurrentCell;
@@ -942,13 +1113,7 @@ namespace MonsterPouch.Gameplay.Match
             for (int distance = Mathf.Max(1, normalDistance); distance >= 1; distance--)
                 if (TryHymayRetreatAtDistance(source, origin, backward, distance)) return true;
 
-            // If the normal space is full, keep searching farther back until the board ends.
-            for (int distance = Mathf.Max(1, normalDistance) + 1; ; distance++)
-            {
-                int y = origin.Y + backward * distance;
-                if (y < 0 || y >= BoardManager.Height) return false;
-                if (TryHymayRetreatAtDistance(source, origin, backward, distance)) return true;
-            }
+            return false;
         }
         private bool TryHymayRetreatAtDistance(ActorClock source, BoardCell origin, int backward, int distance)
         {
@@ -968,21 +1133,23 @@ namespace MonsterPouch.Gameplay.Match
                 if (unit == null || !unit.IsAlive) continue;
                 TickOpeningRecovery(actor);
                 unit.AdvanceFlight(TickDuration);
-                unit.AdvancePull(TickDuration);
+
                 if (unit.IsEnergyLocked && actor.EnergyCastDue==0 && tick >= actor.SuperUntil)
                 {
                     ClearTimedSuper(actor);
-                    if (Id(actor) == "sepora")
-                        actor.NextAttack = Mathf.Max(tick, actor.LastBasicTick + ToTicks(unit.BaseStats.AttackInterval / AttackSpeed(actor)));
+                    if (Id(actor) == "sepora"){FinishSeloraStorm(actor);
+                        actor.NextAttack = Mathf.Max(tick, actor.LastBasicTick + ToTicks(unit.BaseStats.AttackInterval / AttackSpeed(actor)));}
                 }
                 else if(!EronyaOwns(actor))unit.AddEnergy(unit.BaseStats.EnergyPerSecond * TickDuration);
+                if (unit.IsProtected && BugrumDefenseUntil(actor) <= tick) unit.IsProtected = false;
                 unit.IsStunned = actor.StunUntil > tick;
                 unit.IsPopowStunned=unit.IsStunned&&actor.PopowStunUntil>tick;
                 unit.IsElectrocuted=unit.IsStunned&&actor.ElectricStunUntil>tick;
                 unit.IsRooted = actor.RootUntil > tick; unit.IsInvisible = actor.StealthUntil > tick;
-                if (actor.StunUntil > tick && tick - actor.LastHealTick >= 10)
+                if (actor.StunUntil > 0 && actor.StunUntil >= tick && tick - actor.LastHealTick >= ToTicks(1))
                 {
-                    if (Has(actor, "tokoro-stun-heal")) Heal(actor, Mathf.RoundToInt(V(actor, "tokoro-stun-heal", "heal", 8f)));
+                    if (Has(actor, "tokoro-stun-heal")) Heal(actor, Mathf.RoundToInt(V(actor, "tokoro-stun-heal", "heal", 15)));
+                    if (Has(actor, "tokoro-stun-recharge")) unit.AddEnergy(V(actor, "tokoro-stun-recharge", "stunEnergy", 1));
                     actor.LastHealTick = tick;
                 }
                 if (Has(actor, "blotan-income") && tick >= actor.NextIncome)
@@ -1001,12 +1168,16 @@ namespace MonsterPouch.Gameplay.Match
                     unit.SetState(UnitState.Attacking);
                     AbilityUsed?.Invoke(unit, "blotan-income");
                 }
+                if (actor.RootUntil < tick) actor.ChocolateSource = null;
                 if (actor.ChocolateSource != null && actor.RootUntil >= tick && tick >= actor.ChocolateNext)
                 {
                     // Emit the visual at the actual periodic hit, including a lethal tick.
-                    if (actor.Unit.CurrentCell != null)
-                        AreaEffect?.Invoke(actor.ChocolateSource, "tsu-chocolate", new[] { actor.Unit.CurrentCell });
-                    DirectDamage(Clock(actor.ChocolateSource), actor, Mathf.RoundToInt(++actor.ChocolateStacks * V(Clock(actor.ChocolateSource), "tsu-chocolate", "damage", 2f)));
+                    if (!unit.IsProtectedDuringJump)
+                    {
+                        if (actor.Unit.CurrentCell != null)
+                            AreaEffect?.Invoke(actor.ChocolateSource, "tsu-chocolate", new[] { actor.Unit.CurrentCell });
+                        DirectDamage(Clock(actor.ChocolateSource), actor, Mathf.RoundToInt(V(Clock(actor.ChocolateSource), "tsu-chocolate", "damage", 5f)));
+                    }
                     actor.ChocolateNext = tick + ToTicks(1f);
                 }
             }
@@ -1036,7 +1207,7 @@ namespace MonsterPouch.Gameplay.Match
         {
             var unit = actor.Unit;
             // The old ID preserves already purchased second-slot upgrades.
-            actor.StealthUntil = statusRules.Apply("stealth",tick,actor.StealthUntil,ToTicks(V(actor,"blotan-health","duration",.5f)));
+            actor.StealthUntil = statusRules.Apply("stealth",tick,actor.StealthUntil,FrenzyDuration(RuleEffectId.Invisible, EffectDurationTicks(V(actor,"blotan-health","duration",.5f))));
             unit.IsInvisible = actor.StealthUntil>tick;
             InterruptAttack(actor);
             actor.NextMove = Mathf.Max(actor.NextMove,actor.StealthUntil);
@@ -1059,26 +1230,16 @@ namespace MonsterPouch.Gameplay.Match
             Teleported?.Invoke(unit, from, destination);
         }
 
-        private void TriggerLowHealthStealth()
-        {
-            foreach (ActorClock actor in actors.ToList())
-                if (Has(actor, "sepora-stealth") && !actor.StealthUsed && actor.Unit.IsAlive && actor.Unit.CurrentHealth < actor.Unit.BaseStats.MaxHealth * V(actor, "sepora-stealth", "threshold", 50f)/100f)
-                {
-                    actor.StealthUsed = true;
-                    foreach (ActorClock ally in LegacyAbilityNeighbors(actor,"sepora-stealth",actor.Unit.CurrentCell,actor.Unit.Side))
-                    {
-                        ally.StealthUntil = statusRules.Apply("stealth",tick,ally.StealthUntil,ToTicks(V(actor, "sepora-stealth", "duration", 2f))); ally.Unit.IsInvisible = true;
-                        foreach (ActorClock enemy in actors) if (enemy.LockedTarget == ally.Unit) enemy.LockedTarget = null;
-                    }
-                    AbilityUsed?.Invoke(actor.Unit, "sepora-stealth");
-                }
-        }
+        private void TriggerLowHealthStealth(){foreach(var actor in actors.ToArray())TriggerSeloraVeil(actor);}
         private void SpawnCones(ActorClock actor)
         {
             if (actor.Unit.CurrentCell == null) return;
             var origin=actor.Unit.CurrentCell;
-            var cells=board.GetAllCells().Where(c=>c!=origin && !c.IsBlocked && Distance(c,origin)<=1).ToArray();
-            cells = ResolveAbilityArea(actor,"tokoro-ice-cream",origin,cells,origin,c=>!c.IsBlocked);
+            var cells=board.GetAllCells().Where(c=>c!=origin && !c.IsBlocked && Math.Abs(c.X-origin.X)+Math.Abs(c.Y-origin.Y)<=2).ToArray();
+            cells = ResolveAbilityArea(actor,"tokoro-ice-cream",origin,cells,origin,c=>!c.IsBlocked,emitEffect:false);
+            cells = cells.Where(c => !tiles.Any(t => t.Cell == c && t.Kind == "cone") &&
+                !flyingCones.Any(f => Array.IndexOf(f.Cells, c) >= 0)).ToArray();
+            if (cells.Length == 0) return;
             int travel=AbilityTiming.Ticks(V(actor,"tokoro-ice-cream","travelDuration",.4f));
             if(travel==0){LandCones(actor,cells);return;}
             flyingCones.Add(new FlyingCones{Source=actor,Cells=cells,Due=tick+travel});
@@ -1088,35 +1249,38 @@ namespace MonsterPouch.Gameplay.Match
         private bool TryConsumeCone(TileEffect cone)
         {
             BattleUnit occupant = cone.Cell.OccupiedBy as BattleUnit;
-            if (occupant == null || !occupant.IsAlive || occupant.IsFlying) return false;
+            if (occupant == null || !occupant.IsAlive || occupant.IsFlying || occupant.IsProtectedDuringJump) return false;
             ActorClock actor = Clock(occupant);
             if (actor == null) return false;
             if (occupant.Side == cone.Source.Unit.Side)
-                Heal(actor, Mathf.RoundToInt(V(cone.Source, "tokoro-ice-cream", "heal", 10f)));
+                Heal(actor, Mathf.RoundToInt(V(cone.Source, "tokoro-ice-cream", "heal", 5f)));
             else
             {
-                ApplyWeakness(actor, 1 + V(cone.Source, "tokoro-ice-cream", "weaknessPercent", 20f) / 100f,
-                    tick + ToTicks(V(cone.Source, "tokoro-ice-cream", "duration", 3f)));
+                ApplyRulePayload(cone.Source, actor, new EffectPayload {
+                    Effect = RuleEffectId.WeaknessPercent, Amount = V(cone.Source, "tokoro-ice-cream", "weaknessPercent", 10),
+                    DurationSeconds = V(cone.Source, "tokoro-ice-cream", "duration", 3)
+                }, "tokoro-ice-cream");
             }
             return true;
         }
-        private void ResolveTileEffects()
+        private void ResolveTileEffects()=>WithGroundEffect(ResolveTileEffectContents);
+        private void ResolveTileEffectContents()
         {
             foreach (TileEffect tile in tiles.ToList())
             {
                 if (tick >= tile.Until || (tile.Captured != null && !tile.Captured.IsAlive)) { tiles.Remove(tile); continue; }
                 BattleUnit occupant = tile.Cell.OccupiedBy as BattleUnit;
-                if (occupant == null || !occupant.IsAlive || occupant.IsFlying) continue;
+                if (occupant == null || !occupant.IsAlive || occupant.IsFlying || occupant.IsProtectedDuringJump) continue;
                 ActorClock actor = Clock(occupant);
                 if (tile.Kind == "radiation" && occupant.Side != tile.Source.Unit.Side) Radiation(tile.Source, actor);
-                else if (tile.Kind == "trap" && occupant.Side != tile.Source.Unit.Side && tile.Captured == null && !Immune(actor))
-                { tile.Captured = occupant; actor.RootUntil = int.MaxValue; occupant.IsRooted = true; }
+                else if (tile.Kind == "trap" && occupant.Side != tile.Source.Unit.Side && tile.Captured == null && !RuleBlocks(actor,RuleEffectId.RootVines))
+                { tile.Captured = occupant; int duration = FrenzyDuration(RuleEffectId.RootVines, int.MaxValue); actor.RootUntil = duration == int.MaxValue ? duration : tick + duration; occupant.IsRooted = actor.RootUntil > tick; RecordOverheadOrigin(actor,RuleEffectId.RootVines,actor.RootUntil); }
                 else if (tile.Kind == "cone" && TryConsumeCone(tile)) tiles.Remove(tile);
             }
         }
         private void Spawn(ActorClock source, BoardCell destination, string kind)
         {
-            UnitDefinition definition = kind == "flower" ? new UnitDefinition { Id = "flower", DisplayName = "Flor de Auxilio", MaxHealth = Has(source, "flo-flower-invulnerability") ? N(source, "flo-flower-invulnerability", "health", 1) : N(source, "flo-flower", "health", 20), Damage = 0, AttackRange = 1, AttackInterval = 100, MoveInterval = 100, UsesDocumentedRules = true } : ExpandedRoster.CreateSummonedDummy(source.Unit.BaseStats);
+            UnitDefinition definition = kind == "flower" ? new UnitDefinition { Id = "flower", DisplayName = "Flor de Auxilio", MaxHealth = Has(source, "flo-flower-invulnerability") ? N(source, "flo-flower-invulnerability", "health", 5) : N(source, FloruReworkDefinition.Main, "health", 25), Damage = 0, AttackRange = 1, AttackInterval = 100, MoveInterval = 100, UsesDocumentedRules = true } : ExpandedRoster.CreateSummonedDummy(source.Unit.BaseStats);
             if (kind == "dummy" && Has(source, "kayon-dummy-health")) definition.MaxHealth += Mathf.RoundToInt(V(source, "kayon-dummy-health", "health", 4f));
             string id = source.Unit.UnitId + "/" + kind + "-" + (++source.SummonSequence);
             var go = new GameObject(id); go.transform.SetParent(board.transform, false);
@@ -1124,7 +1288,7 @@ namespace MonsterPouch.Gameplay.Match
             if (!board.TryOccupyCell(unit, destination))
             { if (Application.isPlaying) UnityEngine.Object.Destroy(go); else UnityEngine.Object.DestroyImmediate(go); return; }
             var actor = new ActorClock { Unit = unit, LastCell = destination, Summoner = source.Unit, SummonKind = kind, UnitResetVersion = unit.CombatResetVersion,
-                NextAttack = tick + 1, NextMove = tick + 1, NextSummon = int.MaxValue, InvulnerableUntil = kind == "flower" && Has(source, "flo-flower-invulnerability") ? tick + ToTicks(V(source, "flo-flower-invulnerability", "duration", 1f)) : 0 };
+                NextAttack = tick + 1, NextMove = tick + 1, NextSummon = int.MaxValue, InvulnerableUntil = kind == "flower" && Has(source, "flo-flower-invulnerability") ? tick + FrenzyDuration(RuleEffectId.Invulnerable, EffectDurationTicks(V(source, "flo-flower-invulnerability", "duration", 2f))) : 0 };
             actors.Add(actor); combatOnlyUnits.Add(unit); lastChangeTick = tick; Summoned?.Invoke(unit, definition);
         }
         private void ResolveDocumentedDeaths()
@@ -1137,24 +1301,23 @@ namespace MonsterPouch.Gameplay.Match
                 CancelFlowerCast(actor);
                 actor.LockedTarget = null; actor.LastCell = unit.CurrentCell;
                 actor.StunRetargetPending = false;
-                int revives = Has(actor, "anuik-second-revive") ? 2 : unit.BaseStats.RevivesPerCombat;
+                if(TryBeginRuleRevival(actor)){MikoHostDied(actor);GroundRevivingMiko(actor);continue;}
+                int revives = AnikuReviveCount(actor);
                 if (actor.RevivesUsed < revives)
                 {
                     actor.RevivesUsed++; actor.ReviveDueTick = tick + ToTicks(unit.BaseStats.ReviveDelay);
-                    unit.BeginReviving(); board.CancelReservation(unit); lastChangeTick = tick;
+                    unit.BeginReviving(); MikoHostDied(actor); GroundRevivingMiko(actor); board.CancelReservation(unit); lastChangeTick = tick;
                     Reviving?.Invoke(unit, ToTicks(unit.BaseStats.ReviveDelay) * TickDuration); continue;
                 }
                 actor.DeathTick = tick;
                 actor.DeathHandled = true;
+                AnikuDefeatBurst(actor);
                 EronyaDied(actor);
                 ActorClock owner = Clock(actor.Summoner);
-                if (actor.SummonKind == "flower" && !HasEditedArea(owner,"flo-flower")) HealingArea?.Invoke(unit.CurrentCell);
-                if (actor.SummonKind == "flower")
-                    foreach (ActorClock ally in LegacyAbilityNeighbors(owner,"flo-flower",unit.CurrentCell,unit.Side)) Heal(ally, Has(owner, "flo-flower-heal") ? Mathf.RoundToInt(V(owner, "flo-flower-heal", "heal", 40f)) : Mathf.RoundToInt(V(owner, "flo-flower", "heal", 20f)));
-                if (actor.SummonKind == "dummy" && Has(owner, "kayon-dummy-legacy"))
-                    foreach (ActorClock ally in LegacyAbilityNeighbors(owner,"kayon-dummy-legacy",unit.CurrentCell,unit.Side)) ally.DamageBonus += Mathf.RoundToInt(V(owner, "kayon-dummy-legacy", "damage", 1f));
+                if(actor.SummonKind=="flower")ResolveFloruFlowerDeath(actor,owner);
+                if(actor.SummonKind=="dummy")ResolveWudoDollDeath(actor,owner);
                 OnKill(Clock(actor.LastDamager));
-                board.ReleaseUnit(unit); Died?.Invoke(unit); lastChangeTick = tick;
+                board.ReleaseUnit(unit); MikoHostDied(actor); BrolAfterDeath(actor); Died?.Invoke(unit); lastChangeTick = tick;
             }
             ReleaseDefeatedTargets();
             UpdateTaunts();
@@ -1162,30 +1325,13 @@ namespace MonsterPouch.Gameplay.Match
         private void OnKill(ActorClock killer)
         {
             if (killer == null) return;
+            RuleTrigger(killer,EffectTrigger.Kills);
             bool rewarded=false;
             int healthBefore=killer.Unit.CurrentHealth;
             float speedBefore=killer.SpeedBonus,damageBefore=killer.DamageMultiplier;
-            if (Has(killer, "sepora-kill-power") && killer.SeporaStacksThisRound < Mathf.Max(0,Mathf.RoundToInt(V(killer,"sepora-kill-power","maxPerRound",3))))
-            {
-                int bonus=Mathf.Max(0,Mathf.RoundToInt(V(killer,"sepora-kill-power","damage",1)));
-                if(bonus>0){killer.SeporaStacksThisRound++;killer.DamageBonus+=bonus;PermanentDamageEarned?.Invoke(killer.Unit,bonus);rewarded=true;}
-            }
             if (Has(killer, "bugui-kill-power")) { int bonus=Mathf.RoundToInt(V(killer, "bugui-kill-power", "damage", 1f));killer.DamageBonus+=bonus;rewarded|=bonus>0; }
             if (Has(killer, "atori-hunt-speed")) killer.SpeedBonus += V(killer, "atori-hunt-speed", "speedPercent", 50f)/100f;
             if (Has(killer, "atori-kill-heal")) Heal(killer, Mathf.RoundToInt(V(killer, "atori-kill-heal", "heal", 20f)));
-            if (Has(killer, "tauris-hunger"))
-            {
-                int health = Mathf.Max(0, Mathf.RoundToInt(V(killer, "tauris-hunger", "healthPerKill", 20)));
-                if (health > 0)
-                {
-                    // Increase the cap before healing, including a kill made at full health.
-                    killer.Unit.BaseStats.AddMaxHealth(health);
-                    PermanentHealthEarned?.Invoke(killer.Unit, health);
-                    Heal(killer, health);
-                    rewarded = true;
-                }
-                killer.DamageMultiplier += V(killer, "tauris-hunger", "damagePercent", 50f)/100f;
-            }
             if(rewarded||killer.Unit.CurrentHealth>healthBefore||killer.SpeedBonus>speedBefore||killer.DamageMultiplier>damageBefore)
                 AbilityUsed?.Invoke(killer.Unit,Id(killer)+"-kill");
         }
@@ -1194,21 +1340,7 @@ namespace MonsterPouch.Gameplay.Match
             ClearTimedSuper(actor);
             actor.StunUntil = actor.RootUntil = actor.StealthUntil = actor.PopowStunUntil = actor.ElectricStunUntil = 0;
             actor.Unit.IsPopowStunned=actor.Unit.IsElectrocuted=false;
-            // The named Siempre de Pie return is the first revival; the optional second return has25%HP.
-            if (actor.RevivesUsed != 1) return;
-            if (Has(actor, "anuik-revive-impact"))
-            {
-                BoardCell[] cells = ResolveAbilityArea(actor,"anuik-revive-impact",actor.Unit.CurrentCell,AreaCells(actor.Unit.CurrentCell,1));
-                if (!HasEditedArea(actor,"anuik-revive-impact")) AreaEffect?.Invoke(actor.Unit, "anuik-revive-impact", cells);
-                foreach (BattleUnit enemy in Enemies(actor).Where(u => cells.Contains(u.CurrentCell)).ToList())
-                {
-                    ActorClock victim = Clock(enemy); DirectDamage(actor, victim, Mathf.RoundToInt(V(actor, "anuik-revive-impact", "damage", 10f)));
-                    BoardCell cell = enemy.CurrentCell, center = actor.Unit.CurrentCell;
-                    Reposition(victim, board.GetCell(cell.X + Math.Sign(cell.X-center.X), cell.Y + Math.Sign(cell.Y-center.Y)), true);
-                    float stun = V(actor, "anuik-revive-impact", "stunDuration", 3f);
-                    if (stun > 0) Stun(victim, ToTicks(stun));
-                }
-            }
+
         }
     }
 }

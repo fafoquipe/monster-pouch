@@ -88,13 +88,14 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
         }
 
         [Test]
-        public void ThreeQuadrantCycle_AllSixPermutationsRemainUnresolved()
+        public void ThreeQuadrantCycle_AllSixPermutationsReserveForTheSameUnit()
         {
             int[][] permutations =
             {
                 new[] {0,1,2}, new[] {0,2,1}, new[] {1,0,2},
                 new[] {1,2,0}, new[] {2,0,1}, new[] {2,1,0}
             };
+            string winnerId = null;
             foreach (int[] order in permutations)
             {
                 board.BuildBoard();
@@ -110,9 +111,20 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
                 var intents = new List<BoardReservationIntent>();
                 foreach (int index in order) intents.Add(new BoardReservationIntent(units[index], board.GetCell(2, 5)));
                 List<BoardReservationResult> results = BoardReservationResolver.Resolve(board, intents);
-                foreach (BoardReservationResult result in results) Assert.AreEqual(BoardReservationOutcome.Unresolved, result.Outcome);
-                Assert.IsNull(board.GetCell(2, 5).ReservedBy);
-                foreach (FakeBoardUnit unit in units) Assert.IsNull(unit.ReservedCell);
+                var destination = board.GetCell(2, 5);
+                var winner = destination.ReservedBy;
+                Assert.IsNotNull(winner);
+                if (winnerId == null) winnerId = winner.UnitId;
+                Assert.AreEqual(winnerId, winner.UnitId);
+                Assert.AreEqual(1, results.FindAll(r => r.Outcome == BoardReservationOutcome.Reserved).Count);
+                Assert.AreEqual(2, results.FindAll(r => r.Outcome == BoardReservationOutcome.Rejected).Count);
+                foreach (var result in results)
+                {
+                    var unit = result.Intent.Unit;
+                    bool reserved = result.Outcome == BoardReservationOutcome.Reserved;
+                    Assert.AreEqual(reserved, ReferenceEquals(winner, unit));
+                    Assert.AreSame(reserved ? destination : null, unit.ReservedCell);
+                }
             }
         }
     }

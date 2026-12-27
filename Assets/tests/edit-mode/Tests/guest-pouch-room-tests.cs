@@ -30,12 +30,30 @@ public sealed class GuestPouchRoomTests
         directory = Path.Combine(Path.GetTempPath(), "MonsterPouchPouchRoomTests", Guid.NewGuid().ToString("N"));
         now = new DateTime(2026, 10, 24, 12, 0, 0, DateTimeKind.Utc);
         characters = Resources.Load<MatchConfig>("MonsterPouch/MatchConfig").CreateRuntimeConfig();
-        var daily = JsonUtility.FromJson<DailyTable>(Resources.Load<TextAsset>("MonsterPouch/UI/Lobby/Header/DailyGifts").text);
+        // Historical prizes retain their original resource snapshot, independently
+        // of today's purchased-Saturn-only reward table and new Naturalis tutorial.
         configuration = new GuestPouchRoomConfiguration {
-            ApprovalId = "approved-pouch-room-2026-10-24", ResourceTableId = daily.Id, Resources = daily.Rewards
+            ApprovalId = "historical-pouch-test-only", ResourceTableId = "historical-nine-rewards-test-only",
+            Resources = new[] {
+                new GuestPouchResourceReward { Currency=PermanentCurrency.Earthcoins,Amount=10,Chances=2000 },
+                new GuestPouchResourceReward { Currency=PermanentCurrency.Earthcoins,Amount=20,Chances=1000 },
+                new GuestPouchResourceReward { Currency=PermanentCurrency.Earthcoins,Amount=30,Chances=1000 },
+                new GuestPouchResourceReward { Currency=PermanentCurrency.Earthcoins,Amount=50,Chances=1000 },
+                new GuestPouchResourceReward { Currency=PermanentCurrency.Suncoins,Amount=10,Chances=1000 },
+                new GuestPouchResourceReward { Currency=PermanentCurrency.Suncoins,Amount=20,Chances=1000 },
+                new GuestPouchResourceReward { Currency=PermanentCurrency.Suncoins,Amount=30,Chances=1000 },
+                new GuestPouchResourceReward { Currency=PermanentCurrency.Suncoins,Amount=50,Chances=1000 },
+                new GuestPouchResourceReward { Currency=PermanentCurrency.Saturncoins,Amount=5,Chances=1000 }
+            }
         };
         store = new LocalGuestProfileStore(directory);
-        store.OpenOrCreate(false); store.ChooseStarter(characters, "bugaloo");
+        var historical=store.OpenOrCreate(false);
+        historical.StarterSelections.Add(new StarterSelection { ReceiptId=StarterRoster.CurrentReceiptId,TimestampUtc=now.ToString("O"),
+            Deck=new SavedDeck { Monster="bugaloo",Whelps=StarterRoster.Whelps.ToArray() } });
+        historical.OnboardingStage=GuestOnboardingStage.Tutorial;
+        historical.WalletEvents.Add(new GuestWalletEvent{Id="historical-starting-wallet",SourceId="fixture-only",TimestampUtc=now.ToString("O"),
+            Kind=GuestWalletEventKind.FreeCredit,Amounts=new[]{new PlayerMachineAmount{Currency=PermanentCurrency.Saturncoins,Amount=20}}});
+        File.WriteAllText(Primary,Encode(JsonUtility.ToJson(historical)));
         InitialSaturnkens = store.Reload().FreeBalance(PermanentCurrency.Saturncoins); Assert.AreEqual(20, InitialSaturnkens);
     }
     [TearDown] public void Cleanup()
@@ -62,50 +80,33 @@ public sealed class GuestPouchRoomTests
         Assert.AreEqual(10000, configuration.Resources.Sum(r => r.Chances));
     }
 
-    [TestCase(7499, GuestPouchKind.Blue)]
-    [TestCase(7500, GuestPouchKind.Character)]
-    public void FirstThreeAreBlueAndBothRemainingSlotsUseExactSeventyFiveTwentyFiveBoundary(int kindRoll, GuestPouchKind expected)
+    [TestCase(6999, GuestPouchKind.Blue)] [TestCase(7000, GuestPouchKind.Faction)] public void AllFivePositionsUseCurrentSeventyThirtyBoundary(int kindRoll, GuestPouchKind expected)
     {
-        for (int i = 0; i < 3; i++)
+        for (int i=0;i<5;i++)
         {
-            var win = Win("blue-" + i, 9999);
-            Assert.AreEqual(GuestPouchKind.Blue, win.Snapshot.Slots[i].Kind);
-        }
-        for (int i = 3; i < 5; i++)
-        {
-            var win = expected == GuestPouchKind.Blue ? Win("last-" + i, kindRoll, 0) : Win("last-" + i, kindRoll, 0, 50, 0);
-            Assert.AreEqual(expected, win.Snapshot.Slots[i].Kind);
-            Assert.AreEqual(i + 1, win.Snapshot.EarnedCount);
+            var win=Win("position-"+i,kindRoll,0);
+            Assert.AreEqual(expected,win.Snapshot.Slots[i].Kind);
+            Assert.AreEqual(i+1,win.Snapshot.EarnedCount);
         }
     }
 
-    [Test] public void RepeatingCyclesAccumulateBeyondFiveWithoutOpeningAndResumeAfterReload()
+    [Test] public void FivePositionsStayOccupiedAfterOpeningAndResumeAfterRewardedReset()
     {
-        for (int i = 0; i < 16; i++)
-        {
-            bool special = i % 5 >= 3;
-            var win = special ? Win("win-" + i, 7500, 0, 9999, 9500) : Win("win-" + i, 9500);
-            Assert.AreEqual(special ? GuestPouchKind.Character : GuestPouchKind.Blue, win.Snapshot.Slots[i].Kind);
-            Assert.AreEqual(i + 1, win.Snapshot.EarnedCount);
-            Assert.AreEqual(i, win.Profile.Pouches.Last().SlotIndex);
-            if (i == 7) store = new LocalGuestProfileStore(directory);
-        }
-        var snapshot = Read().Snapshot;
-        Assert.AreEqual(20, snapshot.Slots.Length); Assert.AreEqual(16, snapshot.Slots.Count(s => s.CanOpen));
-        Assert.AreEqual(4, snapshot.Slots.Count(s => s.Kind == GuestPouchKind.Empty));
-        Assert.IsTrue(store.Reload().PouchVictories.All(r => r.Status == GuestPouchRoomStatus.Granted));
-        foreach (var slot in snapshot.Slots.Where(s => s.CanOpen).Reverse())
-            Assert.AreEqual(GuestPouchRoomStatus.Opened, Open(slot.PouchId, "open-" + slot.Index).Status);
-        Assert.AreEqual(16, store.Reload().PouchOpenings.Count);
-        Assert.AreEqual(InitialSaturnkens + 80, store.Reload().FreeBalance(PermanentCurrency.Saturncoins));
-        Assert.IsTrue(Read().Snapshot.Slots.Where(s => s.Kind != GuestPouchKind.Empty).All(s => s.Opened && !s.CanOpen));
-        Assert.AreEqual(17, Win("after-all-opened", 0).Snapshot.EarnedCount);
-        var original = Request("win-5");
-        now = now.AddDays(1);
-        var repeated = store.RecordPouchVictoryCore(characters, configuration, original, now, _ => throw new Exception("No retry draw."));
-        Assert.AreEqual(GuestPouchRoomStatus.AlreadyApplied, repeated.Status);
-        Assert.AreEqual(0, repeated.Snapshot.EarnedCount);
-        Assert.AreEqual(1, Win("new-day-win", 0).Snapshot.EarnedCount);
+        for(int i=0;i<5;i++)Win("win-"+i,9500);
+        var snapshot=Read().Snapshot;
+        Assert.AreEqual(5,snapshot.Slots.Length);Assert.AreEqual(5,snapshot.Slots.Count(slot=>slot.CanOpen));
+        Assert.AreEqual(GuestPouchRoomStatus.CapacityReached,store.RecordPouchVictory(characters,configuration,Request("full"),now).Status);
+        foreach(var slot in snapshot.Slots.Reverse())Assert.AreEqual(GuestPouchRoomStatus.Opened,Open(slot.PouchId,"open-"+slot.Index).Status);
+        Assert.AreEqual(5,store.Reload().PouchOpenings.Count);
+        Assert.AreEqual(InitialSaturnkens+25,store.Reload().FreeBalance(PermanentCurrency.Saturncoins));
+        Assert.IsTrue(Read().Snapshot.Slots.All(slot=>slot.Opened&&!slot.CanOpen));
+        now=now.AddDays(1);Assert.AreEqual(5,Read().Snapshot.EarnedCount);
+        Assert.AreEqual(GuestPouchRoomStatus.ResetPrepared,store.PreparePouchRoomReset(characters,configuration,"reset",now).Status);
+        Assert.AreEqual(GuestPouchRoomStatus.ResetCompleted,store.CompletePouchRoomReset(characters,configuration,new GuestPouchResetAdResult{
+            RequestId="reset",ProviderId="test-local-contract",RewardReceiptId="earned",Outcome=GuestPouchResetAdOutcome.RewardEarned},now).Status);
+        store=new LocalGuestProfileStore(directory);Assert.AreEqual(0,Read().Snapshot.EarnedCount);
+        Assert.AreEqual(1,Win("new-day-win",0).Snapshot.EarnedCount);
+        Assert.AreEqual(6,store.Reload().Pouches.Count);
     }
 
     [Test] public void HistoricalOpeningsAndCappedVictoriesArePreservedButUnopenedPouchesUseTheNewRule()
@@ -114,7 +115,7 @@ public sealed class GuestPouchRoomTests
         string openedId = CharacterPouch(3000, 9500);
         Assert.AreEqual(GuestPouchRewardKind.Resources, Open(openedId, "historical-open").OpenReceipt.RewardKind);
         int flo = Array.IndexOf(Eligible(), "flo"); Assert.GreaterOrEqual(flo, 0);
-        string unopenedId = Win("historical-unopened", 7500, flo, 2999, 0).VictoryReceipt.PouchId;
+        string unopenedId = AddHistoricalSpecificPouch("historical-unopened",2999,0);
         var payload = JObject.Parse(JsonUtility.ToJson(store.Reload()));
         ((JArray)payload["Pouches"]).OfType<JObject>().Single(p => (string)p["Id"] == openedId)["CharacterRoll"] = 100;
         foreach (JObject receipt in (JArray)payload["PouchOpenings"]) receipt.Remove("RewardRulesVersion");
@@ -133,54 +134,40 @@ public sealed class GuestPouchRoomTests
         Assert.AreEqual(InitialSaturnkens + 5, store.Reload().FreeBalance(PermanentCurrency.Saturncoins));
         Assert.AreEqual(GuestPouchRoomStatus.AlreadyApplied, store.RecordPouchVictory(characters, configuration, Request("historical-cap"), now).Status);
         Assert.AreEqual(5, store.Reload().Pouches.Count, "Old capped wins do not receive retroactive pouches.");
-        Assert.AreEqual(6, Win("new-sixth", 0).Snapshot.EarnedCount);
+        Assert.AreEqual(GuestPouchRoomStatus.CapacityReached,store.RecordPouchVictory(characters,configuration,Request("new-sixth"),now).Status);
         var prize = Open(unopenedId, "new-rule-open");
         Assert.AreEqual(GuestPouchRewardKind.Character, prize.OpenReceipt.RewardKind);
-        Assert.AreEqual(1, prize.OpenReceipt.RewardRulesVersion);
+        Assert.AreEqual(2, prize.OpenReceipt.RewardRulesVersion);
         Assert.AreEqual(2999, store.Reload().Pouches.Single(p => p.Id == unopenedId).CharacterRoll);
         Assert.AreEqual(100, store.Reload().Pouches.Single(p => p.Id == openedId).CharacterRoll);
         Assert.IsTrue(store.Reload().OwnsCharacter("flo"));
         Assert.AreEqual(1, PouchWalletEvents.Length); Assert.AreEqual(2, store.Reload().PouchOpenings.Count);
     }
 
-    [TestCase(7499, GuestPouchKind.Blue)] [TestCase(7500, GuestPouchKind.Character)]
-    public void EveryFourthAndFifthPositionRepeatsTheSameKindBoundary(int roll, GuestPouchKind expected)
+    [TestCase(6999, GuestPouchKind.Blue)] [TestCase(7000, GuestPouchKind.Faction)] public void EveryPositionUsesTheSameKindBoundary(int roll, GuestPouchKind expected)
     {
-        for (int i = 0; i < 15; i++)
-        {
-            var result = i % 5 < 3 ? Win("cycle-" + i, 0) : expected == GuestPouchKind.Blue ?
-                Win("cycle-" + i, roll, 0) : Win("cycle-" + i, roll, 0, 9999, 0);
-            Assert.AreEqual(i % 5 < 3 ? GuestPouchKind.Blue : expected, result.Snapshot.Slots[i].Kind);
-        }
+        for(int i=0;i<5;i++)Assert.AreEqual(expected,Win("kind-"+i,roll,0).Snapshot.Slots[i].Kind);
     }
 
     [Test] public void UnknownOpeningRulesRequireRecoveryInsteadOfReinterpretingACommittedReward()
     {
         string id = Win("invalid-rule", 0).VictoryReceipt.PouchId; Open(id, "invalid-rule-open");
         var payload = JObject.Parse(JsonUtility.ToJson(store.Reload()));
-        payload["PouchOpenings"][0]["RewardRulesVersion"] = 2;
+        payload["PouchOpenings"][0]["RewardRulesVersion"] = 99;
         string damaged = Encode(payload.ToString()); File.WriteAllText(Primary, damaged);
         Assert.AreEqual(GuestPouchRoomStatus.RecoveryRequired, Read().Status);
         Assert.AreEqual(damaged, File.ReadAllText(Primary));
     }
 
-    [TestCase(false)] [TestCase(true)]
-    public void CharacterSelectionCanReachEitherEndOfTheCurrentUnownedRosterAndKeepsItsId(bool last)
+    [Test] public void FactionPoolIsCommittedAtAcquisitionAndKeepsItsIdAcrossReload()
     {
-        for (int i = 0; i < 3; i++) Win("before-" + i, 0);
-        var expected = Eligible();
-        int index = last ? expected.Length - 1 : 0;
-        var samples = new Queue<int>(new[] { 7500, index, 50, 0 });
-        var maxima = new List<int>();
-        var result = store.RecordPouchVictoryCore(characters, configuration, Request("target"), now,
-            max => { maxima.Add(max); return samples.Dequeue(); });
-        Assert.AreEqual(GuestPouchRoomStatus.Granted, result.Status);
-        CollectionAssert.AreEqual(new[] { 10000, expected.Length, 10000, 10000 }, maxima);
-        Assert.AreEqual(expected[index], result.Snapshot.Slots[3].CharacterId);
-        Assert.IsFalse(store.Reload().OwnsCharacter(expected[index]));
-        var reloaded = new LocalGuestProfileStore(directory).ReadPouchRoom(characters, configuration, now);
-        Assert.AreEqual(expected[index], reloaded.Snapshot.Slots[3].CharacterId);
-        Assert.AreEqual(result.Snapshot.Slots[3].PouchId, reloaded.Snapshot.Slots[3].PouchId);
+        var result=Win("faction",7000,0);
+        var pouch=result.Profile.Pouches.Single();var expected=GuestProgressionCatalogue.GetWorld("naturalis").CharacterIds;
+        Assert.AreEqual(GuestPouchKind.Faction,pouch.Kind);CollectionAssert.AreEquivalent(expected,pouch.CharacterOrder);
+        Assert.AreEqual("naturalis",pouch.WorldId);Assert.AreEqual(2000,result.Snapshot.Slots[0].CharacterChanceBasisPoints);
+        var reloaded=new LocalGuestProfileStore(directory).ReadPouchRoom(characters,configuration,now);
+        Assert.AreEqual(pouch.Id,reloaded.Snapshot.Slots[0].PouchId);
+        CollectionAssert.AreEqual(pouch.CharacterOrder,reloaded.Profile.Pouches.Single().CharacterOrder);
     }
 
     [TestCase(2999, GuestPouchRewardKind.Character)]
@@ -193,11 +180,10 @@ public sealed class GuestPouchRoomTests
         Assert.AreEqual(expected, opened.OpenReceipt.RewardKind);
         Assert.AreEqual(expected == GuestPouchRewardKind.Character, store.Reload().OwnsCharacter("flo"));
         Assert.AreEqual(InitialSaturnkens + (expected == GuestPouchRewardKind.Resources ? 5 : 0), store.Reload().FreeBalance(PermanentCurrency.Saturncoins));
-        Assert.AreEqual(0, store.Reload().GetOwnedAbilityIds("flo").Count);
+        Assert.AreEqual(expected==GuestPouchRewardKind.Character?3:0, store.Reload().GetOwnedAbilityIds("flo").Count);
         if (expected == GuestPouchRewardKind.Character)
         {
-            var machine = Resources.Load<PlayerMachineCatalogue>("MonsterPouch/VendingCatalogue").Machines.Single(m => m.Configuration.Definition.CharacterId == "flo");
-            Assert.IsTrue(store.PreviewMachine(characters, machine.Configuration).Preview.FirstAbilityGuaranteed);
+            Assert.AreEqual(3,store.Reload().GetOwnedAbilityIds("flo").Count);
             Assert.AreEqual("flo", opened.OpenReceipt.CharacterId);
         }
     }
@@ -214,14 +200,14 @@ public sealed class GuestPouchRoomTests
         Assert.AreEqual(InitialSaturnkens + 5, store.Reload().FreeBalance(PermanentCurrency.Saturncoins));
     }
 
-    [Test] public void CompleteCollectionTurnsACharacterSlotIntoBlueResourcesWithoutChoosingInvalidTarget()
+    [Test] public void CompleteCollectionKeepsFactionKindAndFallsBackToResourcesWithoutChoosingInvalidTarget()
     {
         foreach (string id in Eligible())
             Assert.AreEqual(LocalGuestProfileStore.UnlockResult.Unlocked,
                 store.UnlockCharacter(characters, "complete-" + id, id, GuestUnlockSource.NormalPouch));
         for (int i = 0; i < 3; i++) Win("blue-" + i, 0);
         var fourth = Win("complete-collection", 7500, 9500);
-        Assert.AreEqual(GuestPouchKind.Blue, fourth.Snapshot.Slots[3].Kind);
+        Assert.AreEqual(GuestPouchKind.Faction, fourth.Snapshot.Slots[3].Kind);
         Assert.IsTrue(string.IsNullOrEmpty(fourth.Snapshot.Slots[3].CharacterId));
         Assert.AreEqual(GuestPouchRewardKind.Resources, Open(fourth.VictoryReceipt.PouchId, "complete-open").OpenReceipt.RewardKind);
         Assert.AreEqual(InitialSaturnkens + 5, store.Reload().FreeBalance(PermanentCurrency.Saturncoins));
@@ -242,18 +228,16 @@ public sealed class GuestPouchRoomTests
         Assert.AreEqual(before, File.ReadAllText(Primary));
     }
 
-    [Test] public void TomorrowDiscardsUnopenedPouchesAndClockRollbackCannotRestoreThem()
+    [Test] public void TomorrowPreservesUnopenedPouchesAndClockRollbackCannotMutateThem()
     {
-        string old = Win("yesterday", 0).VictoryReceipt.PouchId;
-        now = now.AddDays(1); var today = Read();
-        Assert.AreEqual(0, today.Snapshot.EarnedCount);
-        Assert.AreEqual(GuestPouchRoomStatus.Expired, Open(old, "expired-open").Status);
-        string before = File.ReadAllText(Primary);
-        Assert.AreEqual(GuestPouchRoomStatus.ClockRollback, store.ReadPouchRoom(characters, configuration, now.AddDays(-1)).Status);
-        Assert.AreEqual(GuestPouchRoomStatus.ClockRollback, store.OpenPouch(characters, configuration, old, "clock-open", now.AddDays(-1)).Status);
-        Assert.AreEqual(before, File.ReadAllText(Primary));
-        Assert.IsEmpty(store.Reload().PouchOpenings); Assert.IsEmpty(PouchWalletEvents);
-        Assert.AreEqual(1, Win("today", 0).Snapshot.EarnedCount);
+        string old=Win("yesterday",0).VictoryReceipt.PouchId;
+        now=now.AddDays(1);var today=Read();Assert.AreEqual(1,today.Snapshot.EarnedCount);
+        Assert.AreEqual(GuestPouchRoomStatus.Opened,Open(old,"next-day-open").Status);
+        string before=File.ReadAllText(Primary);
+        Assert.AreEqual(GuestPouchRoomStatus.ClockRollback,store.ReadPouchRoom(characters,configuration,now.AddDays(-1)).Status);
+        Assert.AreEqual(GuestPouchRoomStatus.ClockRollback,store.OpenPouch(characters,configuration,old,"clock-open",now.AddDays(-1)).Status);
+        Assert.AreEqual(before,File.ReadAllText(Primary));Assert.AreEqual(1,store.Reload().PouchOpenings.Count);
+        Assert.AreEqual(2,Win("today",0).Snapshot.EarnedCount);
     }
 
     [Test] public void DelayedVictoryNeverTransfersAnOpportunityIntoANewDay()
@@ -313,7 +297,7 @@ public sealed class GuestPouchRoomTests
             Assert.Throws<IOException>(() => Read());
         Assert.AreEqual(before, File.ReadAllText(Primary));
         Assert.AreEqual("2026-10-24", store.Reload().PouchRoomDay);
-        Read(); Assert.AreEqual(GuestPouchRoomStatus.Expired, Open(id, "too-late").Status);
+        Read(); Assert.AreEqual(GuestPouchRoomStatus.Opened, Open(id, "next-day").Status);
     }
 
     [Test] public void AcquiredPouchRetainsItsResourceSnapshotAfterConfigurationChanges()
@@ -349,13 +333,24 @@ public sealed class GuestPouchRoomTests
 
     [Test] public void VersionSixMigratesWithoutGiftsAndPreservesWalletCharacterAndMachineReceipts()
     {
-        store = GuestHistoricalProfileFixture.CreateVersionSeven(directory, characters);
-        store.CreditFreeCurrency("old-earned", "test-only", PermanentCurrency.Saturncoins, 10);
+        // Construct an actual saved machine receipt: retired machines cannot
+        // perform new draws, and current APIs cannot issue free Saturnkens.
         var machine = Resources.Load<PlayerMachineCatalogue>("MonsterPouch/VendingCatalogue").Machines.Single(m => m.Configuration.Definition.CharacterId == "flo").Configuration;
-        Assert.AreEqual(GuestVendingStatus.Committed, store.DrawMachineCore(characters, machine, new MachineDrawRequest {
-            RequestId = "old-machine", MachineId = machine.Definition.MachineId, CatalogVersion = machine.Definition.CatalogVersion, ExpectedRevision = 0
-        }, () => 0).Status);
-        var profile = store.Reload(); var payload = JObject.Parse(JsonUtility.ToJson(profile)); payload["Version"] = 6; payload.Remove("TrophyLadder");
+        var profile=store.Reload();profile.WalletEvents.Clear();
+        profile.WalletEvents.Add(new GuestWalletEvent{Id="old-earned",SourceId="historical-test-only",TimestampUtc=now.ToString("O"),
+            Kind=GuestWalletEventKind.FreeCredit,Amounts=new[]{new PlayerMachineAmount{Currency=PermanentCurrency.Saturncoins,Amount=10}}});
+        var context=MachineDrawEngine.Prepare(machine.Definition,machine.Policy);
+        var request=new MachineDrawRequest{RequestId="old-machine",MachineId=machine.Definition.MachineId,CatalogVersion=machine.Definition.CatalogVersion,ExpectedRevision=0};
+        var ownership=new MachineOwnership{CharacterOwned=false};var draw=context.TryDraw(context.CreateState(),ownership,request,0);
+        Assert.AreEqual(MachineStatus.Drawn,draw.Status);
+        var reward=machine.Definition.Rewards.Single(r=>r.RewardId==draw.Receipt.RewardId);Assert.AreEqual(MachineRewardKind.Character,reward.Kind);
+        profile.VendingMachines.Add(new GuestVendingMachine{Configuration=machine,State=draw.State});
+        profile.WalletEvents.Add(new GuestWalletEvent{Id=request.RequestId,SourceId=machine.ApprovalId,TimestampUtc=now.ToString("O"),
+            Kind=GuestWalletEventKind.MachineDraw,MachineId=request.MachineId,Draw=draw.Receipt,OwnershipBefore=ownership,
+            Amounts=LocalGuestProfile.VendingAmounts(machine,reward)});
+        profile.CharacterUnlocks.Add(new GuestCharacterUnlockReceipt{ReceiptId=LocalGuestProfile.VendingUnlockId(request.RequestId),
+            CharacterId="flo",TimestampUtc=now.ToString("O"),Source=GuestUnlockSource.Machine});
+        var payload = JObject.Parse(JsonUtility.ToJson(profile)); payload["Version"] = 6; payload.Remove("TrophyLadder");
         foreach (string field in new[] { "PouchRoomDay", "PouchVictories", "Pouches", "PouchOpenings" }) payload.Remove(field);
         string old = Encode(payload.ToString()); File.WriteAllText(Primary, old);
         var migrated = store.Reload();
@@ -397,11 +392,15 @@ public sealed class GuestPouchRoomTests
     };
     GuestPouchRoomResult Win(string id, params int[] rolls)
     {
-        var queue = new Queue<int>(rolls);
-        var result = store.RecordPouchVictoryCore(characters, configuration, Request(id), now, max => {
-            Assert.IsNotEmpty(queue, "Unexpected random sample."); int value = queue.Dequeue(); Assert.Less(value, max); return value;
+        int call=0;
+        int kind=rolls.Length==1?0:rolls[0];
+        int resource=rolls.Length==1?rolls[0]:rolls[rolls.Length-1];
+        var result=store.RecordPouchVictoryCore(characters,configuration,Request(id),now,max=>{
+            if(call++==0)return kind;
+            if(max==10000)return call>2?resource:9999;
+            return 0;
         });
-        Assert.AreEqual(GuestPouchRoomStatus.Granted, result.Status, result.Reason); Assert.IsEmpty(queue);
+        Assert.AreEqual(GuestPouchRoomStatus.Granted, result.Status, result.Reason);
         return result;
     }
     string[] Eligible()
@@ -412,10 +411,19 @@ public sealed class GuestPouchRoomTests
     string CharacterPouch(int characterRoll, int resourceRoll)
     {
         for (int i = 0; i < 3; i++) Win("prefix-" + i, 0);
-        int index = Array.IndexOf(Eligible(), "flo"); Assert.GreaterOrEqual(index, 0);
-        var result = Win("target-pouch", 7500, index, characterRoll, resourceRoll);
-        Assert.AreEqual("flo", result.Snapshot.Slots[3].CharacterId);
-        return result.VictoryReceipt.PouchId;
+        return AddHistoricalSpecificPouch("target-pouch",characterRoll,resourceRoll);
+    }
+    string AddHistoricalSpecificPouch(string match,int characterRoll,int resourceRoll)
+    {
+        // Specific-character cases stopped being generated before the five-position
+        // change. Keep explicit saved fixtures to verify their existing receipts.
+        var profile=store.Reload();string id=Guid.NewGuid().ToString("N");
+        profile.PouchVictories.Add(new GuestPouchVictoryReceipt{MatchId=match,SourceModeId="bot",CompletedUtc=now.ToString("O"),RecordedUtc=now.ToString("O"),
+            Day=profile.PouchRoomDay,PouchId=id,Status=GuestPouchRoomStatus.Granted});
+        profile.Pouches.Add(new GuestPouchInstance{Id=id,MatchId=match,Day=profile.PouchRoomDay,SlotIndex=profile.Pouches.Count(p=>p.Day==profile.PouchRoomDay),
+            Kind=GuestPouchKind.Character,CharacterId="flo",CharacterRoll=characterRoll,ResourceRoll=resourceRoll,Configuration=configuration.Snapshot()});
+        profile.PouchRoomActiveIds.Add(id);profile.PouchRoomLastMutationUtc=now.ToString("O");profile.Validate();
+        File.WriteAllText(Primary,Encode(JsonUtility.ToJson(profile)));return id;
     }
     static string Encode(string payload)
     {

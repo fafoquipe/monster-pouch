@@ -1,11 +1,18 @@
 using UnityEngine;
 using UnityEngine.UI;
+using MonsterPouch.Gameplay.Units;
 
 namespace MonsterPouch.Local
 {
     /// <summary>Small UI orb; its position, color and scale follow the round timeline.</summary>
     public sealed class RoundHealthOrb : MaskableGraphic
     {
+        public BattleUnit SourceUnit {get;private set;}
+        public float LaunchTime {get;private set;}
+        // Local position in this orb's actual parent RectTransform, sampled at departure.
+        public Vector2 Origin {get;private set;}
+        public void Configure(BattleUnit unit,float launchTime,Vector2 origin)
+        {SourceUnit=unit;LaunchTime=launchTime;Origin=origin;}
         protected override void OnPopulateMesh(VertexHelper mesh)
         {
             mesh.Clear();

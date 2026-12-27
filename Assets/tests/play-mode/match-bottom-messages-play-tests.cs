@@ -22,6 +22,8 @@ public sealed class MatchBottomMessagesPlayTests
     string directory;
     string[] oldDirectories;
     LocalGameUI ui;
+    InteractionCaptureGameView captureView;
+    bool previousSpanish;
     MatchController Match => ui.Match;
 
     [UnitySetUp] public IEnumerator Setup()
@@ -30,6 +32,8 @@ public sealed class MatchBottomMessagesPlayTests
         oldDirectories = Overrides.Select(p => (string)p.GetValue(null)).ToArray();
         for (int i = 0; i < Overrides.Length; i++) Overrides[i].SetValue(null, Path.Combine(directory, "store-" + i));
         new LocalGuestProfileStore(Path.Combine(directory, "store-0")).OpenOrCreate(true);
+        previousSpanish=GameText.Spanish;GameText.SetLanguage(true);
+        captureView=new InteractionCaptureGameView();yield return captureView.Open(1080,2400);
         yield return SceneManager.LoadSceneAsync("Assets/Scenes/main-scene.unity");
         yield return null; yield return null;
         ui = Object.FindFirstObjectByType<LocalGameUI>();
@@ -38,6 +42,10 @@ public sealed class MatchBottomMessagesPlayTests
         ui.CloseModal();
         Assert.IsTrue(Match.StartMatch("popow", new[] { "atori" }, 20261022));
         yield return null; yield return null;
+        float deadline = Time.realtimeSinceStartup + 30;
+        while ((LoadingArtworkScreen.IsBlocking || MatchEntryLoadingScreen.IsBlocking || ui.MapTransitionActive) && Time.realtimeSinceStartup < deadline)
+            yield return null;
+        Assert.IsFalse(LoadingArtworkScreen.IsBlocking || MatchEntryLoadingScreen.IsBlocking || ui.MapTransitionActive);
     }
 
     [UnityTearDown] public IEnumerator Cleanup()
@@ -46,9 +54,12 @@ public sealed class MatchBottomMessagesPlayTests
         {
             if (ui != null) { ui.CloseModal(); Match.Menu(); }
             yield return null;
+            captureView?.RestoreSelection();
+            if(captureView!=null)yield return captureView.WaitForRestoration();
         }
         finally
         {
+            GameText.SetLanguage(previousSpanish);captureView?.RestoreSelection();
             if (oldDirectories != null)
                 for (int i = 0; i < Overrides.Length; i++) Overrides[i].SetValue(null, oldDirectories[i]);
             if (directory != null)
@@ -67,7 +78,7 @@ public sealed class MatchBottomMessagesPlayTests
         for (int win = 1; win <= targetWins; win++)
         {
             StartPassiveCombat();
-            foreach (var actor in Match.Actors.Values.Where(a => a.Side == Match.RivalSide)) actor.ApplyDamage(actor.CurrentHealth);
+            foreach (var actor in Match.Actors.Values.Where(a => a != null && a.isActiveAndEnabled && a.Side == Match.RivalSide)) actor.ApplyDamage(actor.CurrentHealth);
             Match.Advance(.2f);
             yield return null; yield return null;
             Assert.That(Match.Phase, Is.EqualTo(win == targetWins ? MatchPhase.MatchResult : MatchPhase.RoundResult));
@@ -83,6 +94,22 @@ public sealed class MatchBottomMessagesPlayTests
             {
                 Assert.IsTrue(ui.CanvasRoot.GetComponentsInChildren<Text>().Any(t => t.text == GameText.Resolve("VICTORYYY")));
                 Assert.IsNotNull(Find("Match actions"));
+                var actions=Find("Match actions");
+                var buttons=actions.GetComponentsInChildren<Button>();Assert.AreEqual(1,buttons.Length);
+                Assert.AreEqual("Match return",buttons[0].name);
+                Assert.IsNotNull(buttons[0].GetComponent<LobbyControlFace>());
+                Match.Advance(2);yield return null;yield return null;
+                Assert.IsTrue(ui.RoundFinalActionsVisible);
+                float captureDeadline=Time.realtimeSinceStartup+30;
+                while ((LoadingArtworkScreen.IsBlocking || MatchEntryLoadingScreen.IsBlocking || ui.MapTransitionActive) && Time.realtimeSinceStartup<captureDeadline)
+                    yield return null;
+                Assert.IsFalse(LoadingArtworkScreen.IsBlocking || MatchEntryLoadingScreen.IsBlocking || ui.MapTransitionActive);
+                yield return CaptureFullScreenResult(1080,2400);
+                yield return CaptureFullScreenResult(1200,1600);
+                Find("Match actions").GetComponentsInChildren<Button>().Single().onClick.Invoke();yield return null;
+                Assert.AreEqual(MatchPhase.Menu,Match.Phase);
+                var margin=(RectTransform)typeof(LocalGameUI).GetField("leftMargin",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(ui);
+                Assert.AreEqual((Color)new Color32(22,73,133,255),margin.GetComponent<Image>().color,"Leaving results restores the original tablet margin.");
             }
             else
             {
@@ -121,15 +148,57 @@ public sealed class MatchBottomMessagesPlayTests
         Assert.IsFalse(notice.GetComponent<CanvasGroup>().blocksRaycasts);
     }
 
+    IEnumerator CaptureFullScreenResult(int width,int height)
+    {
+#if UNITY_EDITOR
+        var type=AppDomain.CurrentDomain.GetAssemblies().Select(a=>a.GetType("MonsterPouchLayoutPreview")).First(t=>t!=null);
+        type.GetMethod("Resize",BindingFlags.Public|BindingFlags.Static).Invoke(null,new object[]{width+"x"+height});
+#else
+        Screen.SetResolution(width,height,FullScreenMode.Windowed);
+#endif
+        for(int frame=0;frame<120&&(Screen.width!=width||Screen.height!=height);frame++)yield return null;
+        Assert.AreEqual(new Vector2Int(width,height),new Vector2Int(Screen.width,Screen.height));
+        typeof(LocalGameUI).GetMethod("UpdateLayout",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(ui,null);
+        ui.RenderPage();yield return null;yield return null;Canvas.ForceUpdateCanvases();
+        float deadline=Time.realtimeSinceStartup+30;
+        while(ui.MapTransitionActive&&Time.realtimeSinceStartup<deadline)yield return null;
+        Assert.IsFalse(ui.MapTransitionActive);yield return new WaitForEndOfFrame();
+        var shade=Find("Full screen round shade");Assert.IsNotNull(shade);
+        var corners=new Vector3[4];shade.GetWorldCorners(corners);
+        Vector2 low=RectTransformUtility.WorldToScreenPoint(null,corners[0]),high=RectTransformUtility.WorldToScreenPoint(null,corners[2]);
+        Assert.LessOrEqual(Vector2.Distance(low,Vector2.zero),1);
+        Assert.LessOrEqual(Vector2.Distance(high,new Vector2(width,height)),1);
+        Assert.Greater(shade.GetComponent<Image>().color.a,.6f);
+        Assert.AreEqual(1,Find("Match actions").GetComponentsInChildren<Button>().Length);
+        var margin=(RectTransform)typeof(LocalGameUI).GetField("leftMargin",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(ui);
+        if(margin.gameObject.activeInHierarchy&&margin.rect.width>0)
+            Assert.Less(margin.GetComponent<Image>().color.b,133f/255f,"Tablet side bands receive the same darkening.");
+        string folder=Path.Combine("Logs","local-validation","round-shade-20261126");Directory.CreateDirectory(folder);
+        var capture=ScreenCapture.CaptureScreenshotAsTexture();
+        try{File.WriteAllBytes(Path.Combine(folder,"final-full-shade-"+width+"x"+height+".png"),capture.EncodeToPNG());}
+        finally{Object.Destroy(capture);}
+    }
     void StartPassiveCombat()
     {
         Match.Ready();
         Assert.AreEqual(MatchPhase.Combat, Match.Phase);
         // Change only this fixture's actor stats: no attacks, effects or revivals
         // can race the requested elimination/timeout and no asset is changed.
-        foreach (var actor in Match.Actors.Values)
+        // Ready may immediately create combat-only summons. Stop retires those
+        // objects, so they must not be supplied to the restarted passive fixture.
+        var participants = Match.Actors.Values.Where(a => !a.IsCombatSummon).ToArray();
+        Match.Simulation.Stop();
+        Assert.IsTrue(participants.Any(a => a.Side == Match.LocalSide));
+        Assert.IsTrue(participants.Any(a => a.Side == Match.RivalSide));
+        foreach (var actor in participants)
+        {
+            var cell=actor.CurrentCell;
+            Assert.IsNotNull(cell);
+            Assert.AreSame(actor,cell.OccupiedBy);
             actor.Initialize(actor.UnitId, actor.Side, new UnitStats(101, 0, 99, 100, 100));
-        Match.Simulation.Begin(Match.Actors.Values.ToArray());
+            Assert.AreSame(cell,actor.CurrentCell);
+        }
+        Match.Simulation.Begin(participants);
     }
 
     void AssertSummaryHasNoReason()

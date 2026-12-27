@@ -31,6 +31,19 @@ public static class MonsterPouchLayoutPreview
         var runner=ScriptableObject.CreateInstance<TestRunnerApi>();
         runner.Execute(new ExecutionSettings(new Filter{testMode=TestMode.PlayMode,testNames=names.Split('|')}));
     }
+    // Review a portrait background at the actual board scale without importing or replacing any game art.
+    public static void PlaygroundPlate(string request)
+    {
+        var parts = request.Split('|');
+        string png=parts[0];
+        float scale=parts.Length>1?float.Parse(parts[1],System.Globalization.CultureInfo.InvariantCulture):1f;
+        if (!(scale>=.5f && scale<=1f)) throw new System.ArgumentOutOfRangeException("scale");
+        bool installed = png == "@active";
+        if (!installed && !File.Exists(png)) throw new FileNotFoundException("Missing playground preview", png);
+        SessionState.SetFloat("MonsterPouch.Preview.PlaygroundScale",scale);
+        SessionState.SetString("MonsterPouch.Preview.PlaygroundPlate", installed ? png : Path.GetFullPath(png));
+        FocusedTests("BoardVisualProjectionPlayTests.CasesClearBeforeZoomAndTheNextPreparationRestoresTheBoard");
+    }
     public static string Resize(string dimensions)
     {
         var parts=dimensions.Split('x');int width=int.Parse(parts[0]),height=int.Parse(parts[1]);

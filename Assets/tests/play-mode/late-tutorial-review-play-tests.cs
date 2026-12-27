@@ -21,6 +21,7 @@ public sealed class LateTutorialReviewPlayTests
     string root,guestBefore,guestFolder;
     string[] previousDirectories;
     LocalGameUI ui;
+    FileStream saveLock;
     string GuestDirectory=>Path.Combine(root,guestFolder);
     string ProgressDirectory=>Path.Combine(root,"PlayerProgress");
     string GuestPrimary=>Path.Combine(GuestDirectory,"guest-profile.json");
@@ -36,13 +37,16 @@ public sealed class LateTutorialReviewPlayTests
         new LocalGuestProfileStore(GuestDirectory).OpenOrCreate(true);guestBefore=File.ReadAllText(GuestPrimary);
         new LocalProgressStore(ProgressDirectory).LoadOrImport("");
         var catalogue=Resources.Load<MatchConfig>("MonsterPouch/MatchConfig").CreateRuntimeConfig();
-        new LocalDeckStore(Path.Combine(root,"PlayerDecks")).LoadOrImport(null,catalogue,"popow",StarterRoster.Whelps);
+        new LocalDeckStore(Path.Combine(root,"PlayerDecks")).LoadOrImport(null,catalogue,"popow",StarterRoster.LegacyWhelps);
         UnityEngine.Object.Destroy(catalogue);
         yield return SceneManager.LoadSceneAsync("Assets/Scenes/main-scene.unity");yield return null;yield return null;
-        ui=UnityEngine.Object.FindFirstObjectByType<LocalGameUI>();ui.Match.enabled=false;
+        ui=UnityEngine.Object.FindFirstObjectByType<LocalGameUI>();
+        // Include the one-time profile migration in the baseline, before opening any review.
+        guestBefore=File.ReadAllText(GuestPrimary);
     }
     [UnityTearDown] public IEnumerator Cleanup()
     {
+        saveLock?.Dispose();saveLock=null;
         if(ui!=null){ui.CloseModal();ui.Match.Pause(false);ui.Match.Menu();}
         yield return null;
         for(int i=0;i<Overrides.Length;i++)Overrides[i].SetValue(null,previousDirectories[i]);
@@ -53,7 +57,7 @@ public sealed class LateTutorialReviewPlayTests
     [UnityTest] public IEnumerator NormalBo5ReviewVerifiesTheCommittedResultWithoutCompletingTutorialModules()
     {
         ui.ShowLateTutorialReview();ButtonNamed("Open BO5 review").onClick.Invoke();yield return null;
-        ButtonNamed("Start BO5 review").onClick.Invoke();yield return null;
+        yield return StartReview();
         Assert.IsFalse(ui.Match.IsTraining);Assert.IsFalse(ui.Match.IsOnline);
         string session=ui.Match.SessionId;Assert.IsNotEmpty(session);
         yield return WinCurrentMatch();
@@ -68,9 +72,9 @@ public sealed class LateTutorialReviewPlayTests
     }
     [UnityTest] public IEnumerator FailedXpSaveIsNotPresentedAsSavedAndTheExistingRetryCommitsIt()
     {
-        ui.ShowNormalBo5Review();ButtonNamed("Start BO5 review").onClick.Invoke();yield return null;
+        ui.ShowNormalBo5Review();yield return StartReview();
         string before=File.ReadAllText(ProgressPrimary),session=ui.Match.SessionId;
-        using(new FileStream(Path.Combine(ProgressDirectory,"progress.lock"),FileMode.Open,FileAccess.ReadWrite,FileShare.None))
+        using(saveLock=new FileStream(Path.Combine(ProgressDirectory,"progress.lock"),FileMode.Open,FileAccess.ReadWrite,FileShare.None))
         {
             yield return WinCurrentMatch();ui.Match.Menu();yield return null;
             Assert.AreEqual(before,File.ReadAllText(ProgressPrimary));
@@ -92,7 +96,7 @@ public sealed class LateTutorialReviewPlayTests
     [UnityTest] public IEnumerator AbortedReviewAndTrainingCannotProduceACompletedBo5Receipt()
     {
         string before=File.ReadAllText(ProgressPrimary);
-        ui.ShowNormalBo5Review();ButtonNamed("Start BO5 review").onClick.Invoke();yield return null;
+        ui.ShowNormalBo5Review();yield return StartReview();
         ui.Match.Menu();
         Assert.IsTrue(ui.Match.StartTraining("popow",StarterRoster.Whelps));
         ui.Match.Advance(50);ui.Match.Menu();ui.ShowNormalBo5Review();yield return null;
@@ -107,8 +111,11 @@ public sealed class LateTutorialReviewPlayTests
         Assert.IsFalse(online.Active);Assert.IsFalse(online.Busy);
         ButtonNamed("Review open friend rooms").onClick.Invoke();yield return null;
         Assert.IsNotNull(ui.CanvasRoot.Find("Online room"));Assert.IsFalse(online.Active);Assert.IsFalse(online.Busy);
-        ui.ShowMultiplayerReview();ButtonNamed("Review open room code").onClick.Invoke();yield return null;
-        Assert.IsNotNull(ui.CanvasRoot.Find("Join room"));Assert.IsFalse(online.Active);Assert.IsFalse(online.Busy);
+        var room=ui.CanvasRoot.Find("Online room");
+        Assert.IsNotNull(room.GetComponentInChildren<InputField>());
+        foreach(string action in new[]{"UNIRSE","CREAR SALA"})
+            Assert.IsTrue(room.GetComponentsInChildren<Button>().Any(b=>b.GetComponentsInChildren<Text>().Any(t=>t.text==GameText.Resolve(action))));
+        Assert.IsNull(ui.CanvasRoot.Find("Join room"));Assert.IsFalse(online.Active);Assert.IsFalse(online.Busy);
         Assert.IsFalse(ui.Match.IsOnline);Assert.AreEqual(MatchPhase.Menu,ui.Match.Phase);
         Assert.AreEqual(progressBefore,File.ReadAllText(ProgressPrimary));Assert.AreEqual(guestBefore,File.ReadAllText(GuestPrimary));
     }
@@ -119,7 +126,7 @@ public sealed class LateTutorialReviewPlayTests
         guestFolder="NewGuestProfile";Overrides[0].SetValue(null,GuestDirectory);
         var guestStore=new LocalGuestProfileStore(GuestDirectory);guestStore.OpenOrCreate(false);
         var catalogue=Resources.Load<MatchConfig>("MonsterPouch/MatchConfig").CreateRuntimeConfig();
-        Assert.AreEqual(LocalGuestProfileStore.SelectionResult.Selected,guestStore.ChooseStarter(catalogue,"popow"));
+        Assert.AreEqual(LocalGuestProfileStore.SelectionResult.Selected,guestStore.ChooseStarter(catalogue,"cael"));
         UnityEngine.Object.Destroy(catalogue);guestBefore=File.ReadAllText(GuestPrimary);
         yield return ReloadNewGuestAndExitFirstContact();
         ui.ShowLateTutorialReview();yield return null;
@@ -127,9 +134,9 @@ public sealed class LateTutorialReviewPlayTests
         // A queued callback/direct method cannot bypass the disabled button.
         ButtonNamed("Open multiplayer review").onClick.Invoke();ui.ShowMultiplayerReview();yield return null;
         Assert.IsNull(ui.CanvasRoot.Find("Multiplayer review"));
-        ui.ShowNormalBo5Review();ButtonNamed("Start BO5 review").onClick.Invoke();yield return null;
+        ui.ShowNormalBo5Review();yield return StartReview();
         string session=ui.Match.SessionId;
-        using(new FileStream(Path.Combine(ProgressDirectory,"progress.lock"),FileMode.Open,FileAccess.ReadWrite,FileShare.None))
+        using(saveLock=new FileStream(Path.Combine(ProgressDirectory,"progress.lock"),FileMode.Open,FileAccess.ReadWrite,FileShare.None))
         {yield return WinCurrentMatch();ui.Match.Menu();yield return null;}
         ui.ShowLateTutorialReview();yield return null;
         Assert.IsFalse(ButtonNamed("Open multiplayer review").interactable,"Finishing without committed XP is insufficient.");
@@ -155,17 +162,35 @@ public sealed class LateTutorialReviewPlayTests
     {
         yield return SceneManager.LoadSceneAsync("Assets/Scenes/main-scene.unity");
         yield return null;yield return null;yield return null;yield return null;
-        ui=UnityEngine.Object.FindFirstObjectByType<LocalGameUI>();ui.Match.enabled=false;
+        ui=UnityEngine.Object.FindFirstObjectByType<LocalGameUI>();
         Assert.IsTrue(ui.FirstContactTutorialActive);
         ButtonNamed("Exit first contact tutorial").onClick.Invoke();yield return null;yield return null;
         Assert.AreEqual(MatchPhase.Menu,ui.Match.Phase);
     }
+    IEnumerator StartReview()
+    {
+        ButtonNamed("Start BO5 review").onClick.Invoke();
+        float deadline=Time.realtimeSinceStartup+15;
+        do {yield return null;} while((ui.Match.Phase==MatchPhase.Menu||MatchEntryLoadingScreen.Current!=null)&&Time.realtimeSinceStartup<deadline);
+        Assert.AreEqual(MatchPhase.Preparation,ui.Match.Phase);
+        Assert.IsNotEmpty(ui.Match.SessionId);
+    }
     IEnumerator WinCurrentMatch()
     {
         var match=ui.Match;Assert.AreEqual(MatchPhase.Preparation,match.Phase);
+        var store=new LocalGuestProfileStore(GuestDirectory);
+        var before=store.Reload();
+        // The map transition only commits to a live controller. Keep the actual clock and callbacks.
+        Assert.IsTrue(match.isActiveAndEnabled);
         for(int win=1;win<=3;win++)
         {
+            float deadline=Time.realtimeSinceStartup+15;
+            do {yield return null;} while((match.Phase==MatchPhase.RoundResult||match.RoundIntroductionPending||ui.MapTransitionActive)&&Time.realtimeSinceStartup<deadline);
+            Assert.AreEqual(win,match.Round);
+            Assert.IsFalse(match.RoundIntroductionPending);
+            Assert.AreEqual(MatchPhase.Preparation,match.Phase);
             match.Ready();
+            Assert.AreEqual(MatchPhase.Combat,match.Phase);
             for(int tick=0;tick<200&&match.Phase==MatchPhase.Combat;tick++)
             {
                 foreach(var actor in match.Actors.Values.Concat(match.Simulation.CombatOnlyUnits)
@@ -176,6 +201,23 @@ public sealed class LateTutorialReviewPlayTests
             if(win<3){match.Advance(match.RoundTransitionDuration+.1f);yield return null;}
         }
         Assert.AreEqual(MatchPhase.MatchResult,match.Phase);
+        // This optional review is a normal bot match. Its settlement is legitimate,
+        // but it must not complete the guided lessons or give a second award on review.
+        var after=store.Reload();
+        Assert.AreEqual(before.ProfileId,after.ProfileId);
+        Assert.AreEqual(before.OnboardingStage,after.OnboardingStage);
+        CollectionAssert.AreEqual(before.CompletedTutorialModules,after.CompletedTutorialModules);
+        CollectionAssert.AreEqual(before.CompletedMiniTutorialModules,after.CompletedMiniTutorialModules);
+        CollectionAssert.AreEqual(before.TutorialMenuVisits,after.TutorialMenuVisits);
+        Assert.AreEqual(before.TutorialPouches.Count,after.TutorialPouches.Count);
+        Assert.AreEqual(before.StarterSelections.Count,after.StarterSelections.Count);
+        Assert.AreEqual(before.WalletEvents.Count+1,after.WalletEvents.Count);
+        var award=after.WalletEvents.Single(e=>e.Id==GuestMatchVictoryReward.ReceiptId(match.SessionId));
+        Assert.AreEqual(GuestMatchVictoryReward.ApprovalId,award.SourceId);
+        Assert.AreEqual(2,award.Amounts.Length);
+        Assert.AreEqual(20,award.Amounts.Single(a=>a.Currency==PermanentCurrency.Earthcoins).Amount);
+        Assert.AreEqual(20,award.Amounts.Single(a=>a.Currency==PermanentCurrency.Suncoins).Amount);
+        guestBefore=File.ReadAllText(GuestPrimary);
     }
     Button ButtonNamed(string name)=>ui.CanvasRoot.GetComponentsInChildren<Button>(true).Single(b=>b.name==name);
     string Status=>ui.CanvasRoot.GetComponentsInChildren<Text>().Single(t=>t.name=="BO5 review saved experience").text;

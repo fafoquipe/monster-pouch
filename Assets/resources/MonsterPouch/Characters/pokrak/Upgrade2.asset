@@ -13,15 +13,19 @@ MonoBehaviour:
   m_Name: Upgrade2
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: pokrak-wide-bubbles
+    EffectId: pokrak-reinforced-bubbles
     Trigger: 0
     EveryAttacks: 0
     Id: pokrak-wide-bubbles
-    Name: Marea Protectora
-    Description: "A\xF1ade 1 casilla en el centro de cada lado del \xE1rea."
+    Name: "Escudos Reforzados"
+    NameEs: "Escudos Reforzados"
+    NameEn: "Reinforced Shields"
+    AutoNameEs: "Escudos Reforzados"
+    AutoNameEn: "Reinforced Shields"
+    Description: "Escudo reductor del súper: {reduction} %."
     Parameters:
-    - Key: extension
-      Value: 1
+    - Key: reduction
+      Value: 30
     Cost: 2
     HealthBonus: 0
     DamageBonus: 0

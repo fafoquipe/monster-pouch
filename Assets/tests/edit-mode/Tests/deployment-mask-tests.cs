@@ -112,7 +112,7 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
         }
 
         [Test]
-        public void Controller_NewFrontRowSupportsBuyingMovingAndBankReturn_AndBotUsesItsFifthRow()
+        public void Controller_NewFrontRowSupportsBuyingMovingAndBankReturn_AndBotUsesLegalTerritory()
         {
             root = new GameObject("deployment-controller-test");
             var board = root.AddComponent<BoardManager>();
@@ -120,10 +120,12 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             mapper.Configure(board, root.transform, new Vector2(1, -1), Vector2.zero);
             var match = root.AddComponent<MatchController>();
             match.Configure(config, board, mapper);
+            match.CurrentLocalTrophies = () => 1500; // Synthetic historical catalogue includes Aireola pieces.
             Assert.IsTrue(match.StartMatch("bugaloo", new[] { "dummy" }, 811));
             Assert.AreEqual(5, match.Player.Monster.Deployment.y);
             Assert.AreEqual(4, match.Bot.Monster.Deployment.y);
-            Assert.AreEqual(4, match.Bot.Owned["dummy"].Deployment.y, "The bot must use the newly legal front row.");
+            Assert.IsTrue(match.Bot.Owned.Values.Where(u => !u.Definition.IsMonster).All(u =>
+                config.IsDeploymentLegal(BoardSide.Red, u.Deployment)), "Bot role bands are soft; every choice must remain in its territory.");
             Assert.IsTrue(match.Place("bugaloo", board.GetCell(5, 9)));
 
             PouchOffer offer = match.Player.Offers[0];

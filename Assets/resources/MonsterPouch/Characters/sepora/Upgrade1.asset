@@ -17,14 +17,25 @@ MonoBehaviour:
     Trigger: 0
     EveryAttacks: 0
     Id: sepora-stealth
-    Name: Velo de Tormenta
-    Description: Al bajar del 50% de vida, ella y sus aliados cercanos se ocultan
-      2 s.
+    Name: "Velo de Emergencia"
+    NameEs: "Velo de Emergencia"
+    AutoNameEs: "Velo de Emergencia"
+    NameEn: "Emergency Veil"
+    AutoNameEn: "Emergency Veil"
+    Description: "Al llegar al {threshold}% de vida, ella y los aliados del área obtienen invisibilidad durante {duration} s. Aumento de daño: {damagePercent}%."
     Parameters:
     - Key: threshold
-      Value: 60
+      Value: 50
     - Key: duration
-      Value: 5
+      Value: 4
+    - Key: damagePercent
+      Value: 25
+    - Key: width
+      Value: 3
+    - Key: maxTriggers
+      Value: 1
+    - Key: bonusToAllies
+      Value: 1
     - Key: animationDuration
       Value: 0.4
     Cost: 3

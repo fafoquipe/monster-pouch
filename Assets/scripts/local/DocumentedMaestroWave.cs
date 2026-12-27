@@ -10,8 +10,11 @@ namespace MonsterPouch.Local
         {
             if(emission?.Wave==null)return false;
             if(!isActiveAndEnabled||layer==null||match?.Mapper==null)return true;
-            var sprite=Resources.Load<Sprite>(MaestroWaveArt.Resource);
-            if(sprite!=null)StartCoroutine(MaestroWave(emission,sprite));
+            var art=SmoothAttackFxRuntime.Catalog(emission.Source?.BaseStats.DefinitionId);
+            bool smooth=art?.SpecialFlight!=null;
+            var visible=new Rect(0,0,1,1);
+            var sprite=smooth?art.Resolve("special","flight",out visible):Resources.Load<Sprite>(MaestroWaveArt.Resource);
+            if(sprite!=null)StartCoroutine(MaestroWave(emission,sprite,smooth,visible));
             return true;
         }
         Vector2 MaestroBoardPoint(float x,float y)
@@ -21,10 +24,17 @@ namespace MonsterPouch.Local
             float sign=mapper.Flipped?-1:1;
             return Point(origin+new Vector3(sign*x*mapper.CellSize.x,sign*y*mapper.CellSize.y,0));
         }
-        IEnumerator MaestroWave(CombatAttackPresentationSnapshot emission,Sprite sprite)
+        // The new single-view art is always upright on screen, independently of board perspective.
+        internal static Rect MaestroUprightUv(Rect section,Rect visible,bool reverseX,bool reverseY)
+        {
+            float u=reverseX?1-section.x:section.x,v=reverseY?1-section.y:section.y;
+            return new Rect(visible.x+u*visible.width,visible.y+v*visible.height,
+                section.width*visible.width*(reverseX?-1:1),section.height*visible.height*(reverseY?-1:1));
+        }
+        IEnumerator MaestroWave(CombatAttackPresentationSnapshot emission,Sprite sprite,bool smooth,Rect visible)
         {
             var simulation=match.Simulation;
-            float released=simulation.Elapsed,visualElapsed=0;
+            float released=simulation.Elapsed;
             var wave=emission.Wave;
             var root=EffectRoot("maestro-traveling-wave-"+emission.EmissionId);
             var graphic=root.gameObject.AddComponent<MaestroWaveGraphic>();
@@ -34,7 +44,7 @@ namespace MonsterPouch.Local
                     emission.Source.CombatResetVersion==emission.SourceResetVersion)
                 {
                     float authoritative=Mathf.Max(0,simulation.Elapsed-released);
-                    visualElapsed=Mathf.Min(Mathf.Max(visualElapsed,authoritative),authoritative+CombatSimulation.TickDuration);
+                    float visualElapsed=Mathf.Max(0,simulation.PresentationElapsed-released);
                     float shown=authoritative+.00001f<wave.TravelSeconds
                         ?Mathf.Min(visualElapsed,wave.TravelSeconds-.00001f):Mathf.Max(wave.TravelSeconds,visualElapsed);
                     if(shown>=wave.TravelSeconds+MaestroWaveFlight.CollapseSeconds)break;
@@ -46,13 +56,15 @@ namespace MonsterPouch.Local
                     {
                         wave.SampleColumn(x,shown,out var bounds,out var section,out float columnAlpha);
                         if(columnAlpha<=0)continue;
-                        graphic.Add(MaestroWaveArt.Uv(section,wave.Forward,reverseX,reverseY),columnAlpha,
+                        var uv=smooth?MaestroUprightUv(section,visible,reverseX,reverseY)
+                            :MaestroWaveArt.Uv(section,wave.Forward,reverseX,reverseY);
+                        graphic.Add(uv,columnAlpha,
                             MaestroBoardPoint(bounds.xMin,bounds.yMin),MaestroBoardPoint(bounds.xMin,bounds.yMax),
                             MaestroBoardPoint(bounds.xMax,bounds.yMax),MaestroBoardPoint(bounds.xMax,bounds.yMin));
                     }
                     graphic.Complete();
                     yield return null;
-                    visualElapsed+=EffectDelta;
+
                 }
             }
             finally{ReleaseEffect(root);}

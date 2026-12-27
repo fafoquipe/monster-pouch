@@ -17,25 +17,41 @@ MonoBehaviour:
     Trigger: 1
     EveryAttacks: 0
     Id: zephalontropo-esfera-comprimida
-    Name: Esfera comprimida
-    Description: "Inflige 18 de da\xF1o f\xEDsico al objetivo a alcance 4 y 9 a los
-      dem\xE1s enemigos a radio 1. La activa no hereda la penetraci\xF3n de la pasiva."
+    Name: Aire Comprimido
+    NameEs: Aire Comprimido
+    NameEn: Compressed Air
+    AutoNameEs: Aire Comprimido
+    AutoNameEn: Compressed Air
+    Description: "Lanza aire comprimido: {damage} de da\xF1o y empuje de {pushCells}
+      casillas. Alcance: {range} casillas."
     Parameters:
     - Key: damage
-      Value: 15
-    - Key: secondaryDamage
-      Value: 5
-    - Key: range
       Value: 7
-    - Key: radius
-      Value: 1
-    - Key: holdDuration
-      Value: 0.2
-    - Key: recoveryDuration
-      Value: 0.3
+    - Key: range
+      Value: 10
+    - Key: pushCells
+      Value: 2
+    - Key: rechargePerTarget
+      Value: 2
+    - Key: pushTravelSeconds
+      Value: 0.5
+    RangeArea:
+      Shape: 0
+      SquareSize: 0
+      DiamondRadius: 0
+      IncludeCenter: 0
+      UpWidth: 1
+      UpDepth: 0
+      RightWidth: 1
+      RightDepth: 0
+      DownWidth: 1
+      DownDepth: 0
+      LeftWidth: 1
+      LeftDepth: 0
     Area:
       Shape: 1
-      SquareSize: 3
+      SquareSize: 7
+      DiamondRadius: 0
       IncludeCenter: 0
       UpWidth: 1
       UpDepth: 0
@@ -60,6 +76,9 @@ MonoBehaviour:
     NameEnglish: Compressed sphere
     NameSpanish: Esfera comprimida
     OverrideSize: 1
+    ArcHeightInCells: 0
+    OverridePlaybackSpeed: 0
+    PlaybackSpeed: 1
     SizePercent: 41.9
     LegacyPercent: -1
     LegacyNoteEnglish: Shared Aireola sampler; fixed flight envelope at alpha >=

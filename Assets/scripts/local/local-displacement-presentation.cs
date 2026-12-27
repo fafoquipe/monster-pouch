@@ -18,6 +18,7 @@ namespace MonsterPouch.Local
                 if (!float.IsNaN(configured) && !float.IsInfinity(configured))
                     remaining = Mathf.Max(0, Mathf.Clamp(configured, 0, 40) - simulation.Elapsed);
             }
+            view.BindDisplacementClock(()=>Match?.Simulation?.PresentationElapsed??float.NaN,()=>Match?.Simulation?.Elapsed??float.NaN);
             view.PresentDisplacement(motion, remaining);
         }
     }

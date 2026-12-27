@@ -68,14 +68,15 @@ public sealed class AbilityPurchaseEligibilityTests
     }
 
     [TestCase(0)] [TestCase(5)] [TestCase(100)]
-    public void MonsterPreviewMatchesAffordabilityAndOneUpgradeLimitWithoutSpending(int budget)
+    public void MonsterPreviewMatchesAffordabilityBeforeAndAfterFirstPurchase(int budget)
     {
         for(int index=0;index<3;index++)
         {
             var pouch=Pouch();pouch.AddCombatCoins(budget-pouch.Coins);string before=Snapshot(pouch);
             bool available=pouch.CanUpgradeMonster(index);Assert.AreEqual(before,Snapshot(pouch));
             Assert.AreEqual(available,pouch.TryUpgradeMonster(index,out _));
-            if(available)for(int other=0;other<3;other++)Assert.IsFalse(pouch.CanUpgradeMonster(other));
+            if(available)for(int other=0;other<3;other++)
+                Assert.AreEqual(other!=index && pouch.Coins>=pouch.Monster.TrickPrice(other),pouch.CanUpgradeMonster(other));
             else Assert.AreEqual(before,Snapshot(pouch));
         }
     }

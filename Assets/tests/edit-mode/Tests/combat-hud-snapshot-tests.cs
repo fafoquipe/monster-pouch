@@ -38,27 +38,29 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             .Cast<object>().Single(a => a.GetType().GetField("Unit").GetValue(a) == (object)unit);
         static void Set(object actor, string name, object value) => actor.GetType().GetField(name).SetValue(actor, value);
 
-        [TestCase("trimol", 4)] [TestCase("tsu", 4)] [TestCase("atong", 2)] [TestCase("popow", 3)]
+        [TestCase("trimol", 3)] [TestCase("tsu", 3)] [TestCase("atong", 2)] [TestCase("popow", 3)]
         public void RealAttacksAdvanceReadyAndWrapWithoutEnergyReplacingThePassive(string id, int every)
         {
             var definition = DocumentedRoster.CreateAll().Single(d => d.Id == id);
             var unit = Unit(definition, BoardSide.Blue, id == "popow" ? new[] { 1 } : new int[0]);
             var enemy = Enemy(); Begin(unit, enemy);
-            var sequence = new List<int>(); bool sawReady = false, wrapped = false;
+            var sequence = new List<int>(); bool sawReady = false, wrapped = false; int lastActivations = 0;
             for (int i = 0; i < 150 && !wrapped; i++)
             {
                 sim.CollectPassiveProgress(unit, progress); Assert.AreEqual(1, progress.Count);
                 var p = progress[0]; Assert.AreEqual(every, p.Every);
+                Assert.GreaterOrEqual(p.ActivationCount,lastActivations); lastActivations=p.ActivationCount;
+                Assert.AreEqual(every-p.Completed,p.AttacksUntilTrigger);
                 if (sequence.Count == 0 || sequence.Last() != p.Completed) sequence.Add(p.Completed);
                 if (p.Ready) { sawReady = true; Assert.AreEqual(every - 1, p.Completed); }
                 wrapped = sawReady && p.Completed == 0;
                 sim.Step(.1f);
             }
             CollectionAssert.AreEqual(Enumerable.Range(0, every).Concat(new[] { 0 }).ToArray(), sequence);
-            Assert.IsTrue(wrapped);
+            Assert.IsTrue(wrapped); Assert.AreEqual(1,lastActivations);
             if (id == "popow") Assert.Greater(unit.BaseStats.EnergyMax, 0);
             sim.Begin(new[] { unit, enemy });
-            sim.CollectPassiveProgress(unit, progress); Assert.AreEqual(0, progress[0].Completed);
+            sim.CollectPassiveProgress(unit, progress); Assert.AreEqual(0, progress[0].Completed); Assert.AreEqual(0,progress[0].ActivationCount);
         }
 
         [Test] public void EditedPeriodAndAlwaysCriticalAreReflectedAndRefreshNeverConsumesAttacks()
@@ -87,10 +89,29 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
 
         [Test] public void AtongControlImmunityIsTimedAndIsNotDamageInvulnerability()
         {
-            var unit = Unit(DocumentedRoster.CreateAtong(), BoardSide.Blue, 2); Begin(unit, Enemy());
-            sim.CollectStatuses(unit, states); Assert.AreEqual(5, states.Single(s => s.Id == "control-immunity").Remaining);
+            var definition = DocumentedRoster.CreateAtong();
+            var unit = Unit(definition, BoardSide.Blue, 2); var enemy = Enemy();
+            unit.IsPassiveTrainingTarget = enemy.IsPassiveTrainingTarget = true; Begin(unit, enemy);
+            const string flash = "robtron-unshakable";
+            Assert.AreEqual(flash, definition.Tricks[2].EffectId);
+            float duration = AbilityBalance.Value(definition.Tricks[2], "duration");
+            Assert.AreEqual(15, duration, "The current Robtron kit grants 15 seconds of Inamovible.");
+            int preparation = OpeningFlashTiming.PreparationTicks(unit.BaseStats, flash);
+            Assert.Greater(preparation, 0);
+            sim.Step((preparation - 1) * CombatSimulation.TickDuration);
+            sim.CollectStatuses(unit, states);
+            Assert.IsFalse(states.Any(s => s.Id == "control-immunity"), "Flash grants nothing before its release.");
+            sim.Step(CombatSimulation.TickDuration); sim.CollectStatuses(unit, states);
+            Assert.AreEqual(duration, states.Single(s => s.Id == "control-immunity").Remaining, .001f);
             Assert.IsFalse(states.Any(s => s.Id == "invulnerable"));
-            sim.Step(5); sim.CollectStatuses(unit, states); Assert.IsFalse(states.Any(s => s.Id == "control-immunity"));
+            int before = unit.CurrentHealth;
+            typeof(CombatSimulation).GetMethod("DirectDamage", BindingFlags.Instance | BindingFlags.NonPublic)
+                .Invoke(sim, new object[] { Clock(enemy), Clock(unit), 7 });
+            Assert.AreEqual(7, before - unit.CurrentHealth, "Inamovible does not prevent damage.");
+            sim.Step(duration - CombatSimulation.TickDuration); sim.CollectStatuses(unit, states);
+            Assert.AreEqual(CombatSimulation.TickDuration, states.Single(s => s.Id == "control-immunity").Remaining, .001f);
+            sim.Step(CombatSimulation.TickDuration); sim.CollectStatuses(unit, states);
+            Assert.IsFalse(states.Any(s => s.Id == "control-immunity"));
         }
 
         [Test] public void FloSummonsFlowerWithItsOwnDamageInvulnerabilityCountdown()
@@ -100,23 +121,44 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
             BattleUnit flower = null; sim.Summoned += (u, d) => { if (d.Id == "flower") flower = u; };
             for (int i = 0; i < 25 && flower == null; i++) sim.Step(.1f);
             Assert.IsNotNull(flower); sim.CollectStatuses(flower, states);
-            Assert.AreEqual(1, states.Single(s => s.Id == "invulnerable").Remaining, .001f);
+            Assert.AreEqual(2, states.Single(s => s.Id == "invulnerable").Remaining, .001f);
             Assert.IsFalse(states.Any(s => s.Id == "control-immunity"));
             sim.Step(.4f); sim.CollectStatuses(flower, states);
-            Assert.AreEqual(.6f, states.Single(s => s.Id == "invulnerable").Remaining, .001f);
-            sim.Step(.6f); sim.CollectStatuses(flower, states); Assert.IsFalse(states.Any(s => s.Id == "invulnerable"));
+            Assert.AreEqual(1.6f, states.Single(s => s.Id == "invulnerable").Remaining, .001f);
+            sim.Step(1.6f); sim.CollectStatuses(flower, states); Assert.IsFalse(states.Any(s => s.Id == "invulnerable"));
         }
 
         [Test] public void TemporaryAndPermanentSpeedBonusesCoexistAndExpireIndependently()
         {
-            var unit = Unit(DocumentedRoster.CreateBugui(), BoardSide.Blue); Begin(unit, Enemy()); var clock = Clock(unit);
-            Set(clock, "ExternalSpeedUntil", 5); Set(clock, "ExternalSpeedBonus", .3f); Set(clock, "ExternalSpeedId", "rose-haste"); Set(clock, "SpeedBonus", .2f); Set(clock, "Attacks", 3);
+            var definition = DocumentedRoster.CreateBugui();
+            definition.AttackWindup = .1f; definition.AttackHold = definition.AttackRecovery = 0; definition.ProjectileSpeed = 100;
+            var unit = Unit(definition, BoardSide.Blue); var enemy = Enemy(); enemy.IsPassiveTrainingTarget = true;
+            sim = new CombatSimulation(board);
+            var config = ScriptableObject.CreateInstance<MatchConfig>();
+            try { config.Units = new[] { definition }; sim.ConfigureRuleEffects(config); }
+            finally { Object.DestroyImmediate(config); }
+            sim.Begin(new[] { unit, enemy });
+            // Escalador belongs to landed basics, not to the number of attacks started.
+            int landed = 0;
+            sim.Impacted += (source, target, amount) => {
+                if (source != unit || target != enemy || amount <= 0) return;
+                if (++landed == 3) unit.IsPassiveTrainingTarget = true;
+            };
+            sim.CollectStatuses(unit, states); Assert.IsFalse(states.Any(s => s.Id == "rhythm"));
+            for (int i = 0; i < 100 && landed < 3; i++) sim.Step(CombatSimulation.TickDuration);
+            Assert.AreEqual(3, landed, "Three actual basic impacts must create the three Escalador stacks.");
+            var clock = Clock(unit);
+            int now = Mathf.RoundToInt(sim.Elapsed / CombatSimulation.TickDuration);
+            Set(clock, "ExternalSpeedUntil", now + 5); Set(clock, "ExternalSpeedBonus", .3f); Set(clock, "ExternalSpeedId", "rose-haste"); Set(clock, "SpeedBonus", .2f);
             sim.CollectStatuses(unit, states);
             Assert.AreEqual(.5f, states.Single(s => s.Id == "rose-haste").Remaining, .001f);
             Assert.AreEqual(-1, states.Single(s => s.Id == "haste").Remaining);
             Assert.AreEqual(3, states.Single(s => s.Id == "rhythm").Intensity);
-            sim.Step(.5f); sim.CollectStatuses(unit, states);
+            sim.Step(.4f); sim.CollectStatuses(unit, states);
+            Assert.AreEqual(.1f, states.Single(s => s.Id == "rose-haste").Remaining, .001f);
+            sim.Step(.1f); sim.CollectStatuses(unit, states);
             Assert.IsFalse(states.Any(s => s.Id == "rose-haste")); Assert.IsTrue(states.Any(s => s.Id == "haste"));
+            Assert.AreEqual(3, states.Single(s => s.Id == "rhythm").Intensity);
         }
 
         [Test] public void StealthSnapshotKeepsRemainingTimeAndClearsAtExpiryDeathAndStop()

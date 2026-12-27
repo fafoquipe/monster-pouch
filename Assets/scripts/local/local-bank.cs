@@ -7,11 +7,18 @@ namespace MonsterPouch.Local
 {
     public sealed partial class LocalGameUI
     {
-        RectTransform bankLid,bankContents,bankGroundShadow,bankContactShadow;
-        Image bankClosedImage,bankBodyImage,bankLidImage;
+        RectTransform bankContents,bankGroundShadow,bankContactShadow;
+        Image bankClosedImage,bankLidImage;
         CanvasGroup bankContentsGroup;
         bool bankVisible,bankHover;
-        float bankOpen;
+        float bankOpen,bankExpansion;
+        bool bankExpanded;
+        object bankExpansionOwner;
+        int bankExpansionRound;
+        Button bankToggleButton;
+        RectTransform bankReturnDrop;
+        Image bankEntryImage;
+        public bool BankExpanded=>bankExpanded;
         int originalSleepTimeout=SleepTimeout.SystemSetting;
         bool applicationPaused;
         public float BankOpenAmount=>bankOpen;
@@ -26,29 +33,45 @@ namespace MonsterPouch.Local
             Screen.sleepTimeout=!applicationPaused&&Match!=null&&Match.Phase!=MatchPhase.Menu
                 ?SleepTimeout.NeverSleep:originalSleepTimeout;
         }
-        void OnApplicationPause(bool paused){applicationPaused=paused;UpdateScreenAwakePolicy();}
+        void OnApplicationPause(bool paused)
+        {
+            bool resumed=applicationPaused&&!paused;
+            applicationPaused=paused;
+            if(paused)SuspendCharacterSkinCommerce();
+            else
+            {
+                skinCommerce?.ValidateCurrent();
+                if(resumed)RefreshDetachedLobbyOnResume();
+            }
+            UpdateScreenAwakePolicy();
+        }
 
         void RenderBank(RectTransform tray)
         {
-            benchDrop=HitArea(tray,"Bench drop",new Rect(374,BankRestTop,150,74));
-            // A wide cast shadow and a tighter contact shadow anchor the case
-            // to the table. Both sit behind its artwork and ignore pointer input.
-            bankGroundShadow=BankShadow("Bank ground shadow",new Rect(7,BankRestHeight-8,142,20),.18f);
-            bankContactShadow=BankShadow("Bank contact shadow",new Rect(19,BankRestHeight-4,114,10),.30f);
-            var body=Panel(benchDrop,"Bank body",new Rect(10,20,130,54),Color.clear,false);
-            bankBodyImage=body.gameObject.AddComponent<Image>();bankBodyImage.sprite=briefBodySprite;bankBodyImage.raycastTarget=false;
-            bankLid=Panel(benchDrop,"Bank lid",new Rect(10,0,130,22),Color.clear,false);
-            bankLid.pivot=new Vector2(.5f,0);bankLid.anchoredPosition=new Vector2(75,-21);
-            bankLidImage=bankLid.gameObject.AddComponent<Image>();bankLidImage.sprite=briefLidSprite;bankLidImage.raycastTarget=false;
-            var closed=Panel(benchDrop,"Bank closed",new Rect(10,0,130,70),Color.clear,false);
-            bankClosedImage=closed.gameObject.AddComponent<Image>();bankClosedImage.sprite=ClosedBriefArt;
-            bankClosedImage.preserveAspect=true;bankClosedImage.raycastTarget=false;
-            int count=Match.Player.BankedUnits.Count();
-            Label(benchDrop,count+" / "+MatchConfig.MaxBenchUnits,new Rect(109,50,41,24),17,gold,FontStyle.Bold);
-            benchDrop.gameObject.AddComponent<Button>().onClick.AddListener(ToggleBankContents);
+            if(bankExpansionOwner!=Match.Player||bankExpansionRound!=Match.Round||Match.Phase!=MatchPhase.Preparation)
+            {
+                bankExpansionOwner=Match.Player;bankExpansionRound=Match.Round;
+                bankExpanded=false;bankExpansion=0;
+            }
+            Rect compact=new Rect(0,TrayBankTop,BattleBankWidth,trayBankHeight);
+            Rect open=new Rect(0,TrayCaseTop,BriefCaseWidth,trayLidHeight+trayOfferHeight);
+            benchDrop=HitArea(tray,"Bench drop",bankExpanded?open:compact);
             bankContents=null;bankContentsGroup=null;
-            if(Match.Phase!=MatchPhase.Preparation)bankVisible=false;
-            if(bankVisible)ShowBankContents();
+            bankVisible=Match.Phase==MatchPhase.Preparation;
+            bankOpen=bankVisible?1:0;
+            RectTransform entry=bankExpanded?HitArea(tray,"Bank return to Brief",compact):benchDrop;
+            bankReturnDrop=bankExpanded?entry:null;
+            Image(entry,BattleBankSprite,new Rect(0,0,BattleBankWidth,trayBankHeight));
+            bankEntryImage=entry.GetComponentsInChildren<Image>().Last();
+            bankToggleButton=entry.gameObject.AddComponent<Button>();
+            bankToggleButton.transition=Selectable.Transition.None;
+            bankToggleButton.onClick.AddListener(()=>
+            {
+                if(!BriefReady||!TutorialControlReady(entry))return;
+                if(bankExpanded){PlaySound("UI_panel_cerrar");CloseBankContents();}
+                else ToggleBankContents();
+            });
+            ShowBankContents();
             ApplyBankPose();
         }
         RectTransform BankShadow(string name,Rect bounds,float opacity)
@@ -56,68 +79,93 @@ namespace MonsterPouch.Local
             var shadow=Panel(benchDrop,name,bounds,Color.clear,false);
             var image=shadow.gameObject.AddComponent<Image>();
             image.sprite=MonsterPouch.Gameplay.Presentation.UnitPresentation.ContactShadowSprite;
-            image.color=new Color(.025f,.02f,.035f,opacity);
-            image.raycastTarget=false;
+            image.color=new Color(.025f,.02f,.035f,opacity);image.raycastTarget=false;
             return shadow;
         }
         public void ToggleBankContents()
         {
-            if(bankVisible){CloseBankContents();return;}
-            bankVisible=true;ShowBankContents();
+            // Compatibility entry point opens idempotently; the header button returns to offers.
+            if(!BriefReady||bankExpanded||!TutorialAllows(TutorialAction.OpenBank))return;
+            CancelPendingBriefTap();
+            bankExpanded=true;bankExpansion=0;rebuild=true;
+            PlaySound("UI_panel_abrir");
+        }
+        internal bool TryOpenBankUnit(OwnedUnit owned,bool enemy)
+        {
+            if(enemy||owned==null||owned.Location!=UnitLocation.Bench||bankExpanded||!BriefReady)return false;
+            ToggleBankContents();return bankExpanded;
         }
         void ShowBankContents()
         {
-            if(Match.Player==null||bankContents!=null)return;
-            bankContents=BluePanel(page,"Bank contents",new Rect(16,CardTableArena.BriefTop+45,346,171),ink);
+            if(Match.Player==null||bankContents!=null||benchDrop==null)return;
+            bankContents=Panel(benchDrop,"Bank contents",bankExpanded?
+                new Rect(0,-TrayCaseTop,BriefCaseWidth,TrayCaseBottom):new Rect(0,0,BattleBankWidth,trayBankHeight),Color.clear,false);
             bankContentsGroup=bankContents.gameObject.AddComponent<CanvasGroup>();
-            Label(bankContents,GameText.Spanish?"BANCO":"BANK",new Rect(14,2,252,34),18,gold,FontStyle.Bold,TextAnchor.MiddleLeft);
-            Button(bankContents,"×",new Rect(292,-2,48,40),CloseBankContents,new Color(0,0,0,.001f),Color.white,25).name="bank-close";
-            var stored=Match.Player.BankedUnits.ToArray();
+            var pending=Match.AuthorityPlacementPreview;
+            var stored=pending==null ? Match.Player.BankedUnits.ToArray() :
+                Match.Player.BankedUnits.Where(x=>pending.BankedUnits.Any(y=>y.Definition.Id==x.Definition.Id)).ToArray();
             for(int i=0;i<MatchConfig.MaxBenchUnits;i++)
             {
-                var card=BluePanel(bankContents,i<stored.Length?"bank-unit-"+stored[i].Definition.Id:"bank-empty-"+i,
-                    new Rect(10+i*110,38,106,120),new Color(.055f,.19f,.21f));
-                if(i>=stored.Length){Label(card,"—",new Rect(0,0,106,120),24,new Color(.45f,.58f,.58f));continue;}
-                var owned=stored[i];Portrait(card,owned.Definition.Id,new Rect(13,8,80,80));
-                Label(card,Stars(owned.TrickCount),new Rect(6,92,58,24),14,gold);
-                int cost=Match.Player.GetDeploymentCost(owned);
-                if(cost>=0)MoonkenCost(card,cost,new Rect(70,87,32,32));
+                float figureFeet=TrayBriefBodyTop+trayOfferHeight*.55f;
+                Rect bounds=bankExpanded?
+                    new Rect(BattleBriefSlotCenter(i)-72,figureFeet-trayPortraitHeight,144,trayPortraitHeight+BriefOfferCostSize-6):
+                    new Rect(i*108,i<stored.Length?trayBankHeight-108:0,108,i<stored.Length?108:trayBankHeight);
+                var card=HitArea(bankContents,i<stored.Length?"bank-unit-"+stored[i].Definition.Id:"bank-empty-"+i,bounds);
+                if(i>=stored.Length)continue;
+                var owned=stored[i];
+                if(bankExpanded)
+                {
+                    // Exactly the same source, box, context scale and feet as a Brief offer.
+                    Portrait(card,owned.Definition.Id,BattleBriefPortraitBounds(owned.Definition.Id,new Rect(-2,0,148,trayPortraitHeight),true));
+                }
+                else
+                {
+                    // Enlarge only compact-bank figures, keeping the original feet line.
+                    // The normal figure renderer preserves physique, front art and shadow.
+                    Portrait(card,owned.Definition.Id,BattleBriefPortraitBounds(owned.Definition.Id,
+                        new Rect(2,0,104,104),true));
+                }
                 AddUnitGesture(card,owned,false);
             }
         }
+        internal bool CanPreviewOwnedPlacement(OwnedUnit owned)
+        {
+            if(owned==null||Match?.Player==null)return false;
+            int price=Match.Player.GetDeploymentCost(owned);
+            return price>=0&&price<=Match.Player.Coins;
+        }
         void CloseBankContents()
         {
-            bankVisible=false;
-            if(bankContents!=null){bankContents.gameObject.SetActive(false);Destroy(bankContents.gameObject);}
-            bankContents=null;bankContentsGroup=null;
+            bankVisible=Match!=null&&Match.Phase==MatchPhase.Preparation;
+            if(!bankExpanded)return;
+            bankExpanded=false;bankExpansion=0;rebuild=true;
         }
         void PreviewBankDrop(OwnedUnit owned,Vector2 screen)
         {
-            bankHover=owned!=null&&!owned.Definition.IsMonster&&Contains(benchDrop,screen);
-            // Keep the pointer's source alive through release, but uncover the board.
-            if(owned!=null&&owned.Location==UnitLocation.Bench&&bankContentsGroup!=null)
-            {bankContentsGroup.alpha=0;bankContentsGroup.blocksRaycasts=false;}
+            bankHover=owned!=null&&!owned.Definition.IsMonster&&IsBankReceptionPoint(screen);
+            if(bankExpanded&&bankEntryImage!=null&&owned!=null&&!owned.Definition.IsMonster)
+                bankEntryImage.color=new Color(1,.62f,.53f,1);
+            // Keep all three slots visible and their gesture source alive during drag.
         }
         void EndBankDrag()
         {
             bankHover=false;
-            if(bankContentsGroup!=null){bankContentsGroup.alpha=1;bankContentsGroup.blocksRaycasts=true;}
+            if(bankEntryImage!=null)bankEntryImage.color=Color.white;
+            ApplyBankPose();
         }
         void UpdateBankMotion()
         {
-            bankOpen=Mathf.MoveTowards(bankOpen,bankHover?1:0,Time.unscaledDeltaTime/.18f);ApplyBankPose();
+            if(bankExpanded&&!Match.Paused)bankExpansion=Mathf.MoveTowards(bankExpansion,1,Time.unscaledDeltaTime/.16f);
+            ApplyBankPose();
         }
         void ApplyBankPose()
         {
-            if(bankLid==null)return;
-            float open=Mathf.SmoothStep(0,1,bankOpen);
-            float baseHeight=Mathf.Lerp(BankRestHeight,74,open);
-            if(bankGroundShadow!=null)SetRect(bankGroundShadow,new Rect(7,baseHeight-8,142,20));
-            if(bankContactShadow!=null)SetRect(bankContactShadow,new Rect(19,baseHeight-4,114,10));
-            bankClosedImage.color=new Color(1,1,1,1-open);
-            bankBodyImage.color=bankLidImage.color=new Color(1,1,1,open);
-            bankLid.localScale=new Vector3(1,Mathf.Lerp(.12f,1,open),1);
-            bankLid.localRotation=Quaternion.Euler(0,0,Mathf.Lerp(-12,0,open));
+            if(bankContentsGroup==null)return;
+            if(bankToggleButton!=null)bankToggleButton.interactable=BriefReady;
+            float reveal=bankExpanded?Mathf.SmoothStep(0,1,bankExpansion):1;
+            bankContentsGroup.alpha=reveal;
+            bankContentsGroup.blocksRaycasts=BriefReady&&reveal>=.999f;
+            if(bankExpanded)bankContents.anchoredPosition=new Vector2(0,TrayCaseTop-(1-reveal)*8);
         }
     }
 }

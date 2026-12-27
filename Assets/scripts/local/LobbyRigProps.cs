@@ -13,6 +13,11 @@ namespace MonsterPouch.Local
         static readonly HashSet<string> loaded=new HashSet<string>();
         public static Sprite Get(string atlas,string name)
         {
+            if(atlas=="props"&&name=="wooden-dummy")
+            {
+                var clean=MonsterPouch.Gameplay.Presentation.WoodenDummyArt.LobbySprite;
+                if(clean!=null)return clean;
+            }
             string key=atlas+"/"+name;
             if(!loaded.Contains(atlas))
             {

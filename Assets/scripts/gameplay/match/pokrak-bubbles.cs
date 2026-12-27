@@ -13,6 +13,7 @@ namespace MonsterPouch.Gameplay.Match
             public BattleUnit Source, Recipient;
             public int SourceVersion, RecipientVersion, Until;
             public float Reduction;
+            public BoardCell[] VisualCells; // Resolved cast footprint; presentation only.
         }
         readonly List<PokrakBubble> pokrakBubbles = new List<PokrakBubble>();
 
@@ -52,7 +53,7 @@ namespace MonsterPouch.Gameplay.Match
                     until = Mathf.Max(until, bubble.Until);
             return (until - tick) * TickDuration;
         }
-        void CastPokrakBubbles(ActorClock caster)
+        void CastLegacyPokrakBubbles(ActorClock caster)
         {
             var source = caster.Unit;
             if (!source.IsAlive || source.CurrentCell == null) return;
@@ -64,22 +65,22 @@ namespace MonsterPouch.Gameplay.Match
             cells = ResolveAbilityArea(caster,areaEffect,source.CurrentCell,cells);
             float reduction = Mathf.Clamp01((Has(caster, "pokrak-strong-bubbles") ?
                 V(caster, "pokrak-strong-bubbles", "reduction", 25) : V(caster, "pokrak-bubbles", "reduction", 20)) / 100f);
-            int duration = AbilityTiming.Ticks(Has(caster, "pokrak-long-bubbles") ?
+            int duration = EffectDurationTicks(Has(caster, "pokrak-long-bubbles") ?
                 V(caster, "pokrak-long-bubbles", "duration", 3) : V(caster, "pokrak-bubbles", "duration", 2));
             if (duration <= 0 || reduction <= 0) return;
             foreach (var actor in actors)
             {
                 var recipient = actor.Unit;
-                if (recipient == null || !recipient.IsAlive || !recipient.isActiveAndEnabled || recipient.IsReviving ||
+                if (recipient == null || !recipient.IsAlive || !recipient.isActiveAndEnabled || recipient.IsReviving || recipient.IsProtectedDuringJump ||
                     recipient.Side != source.Side || !cells.Contains(recipient.CurrentCell)) continue;
                 if (!ApplyReduction(actor, reduction, tick + duration, "pokrak-guard")) continue;
                 pokrakBubbles.Add(new PokrakBubble { Source = source, Recipient = recipient,
                     SourceVersion = source.CombatResetVersion, RecipientVersion = recipient.CombatResetVersion,
-                    Until = tick + duration, Reduction = reduction });
+                    Until = actor.DamageReductionUntil, Reduction = actor.DamageReduction, VisualCells = cells });
             }
             if (!HasEditedArea(caster,areaEffect)) AreaEffect?.Invoke(source, "pokrak-bubbles", cells);
             lastChangeTick = tick;
         }
-        void TickPokrakBubbles() => pokrakBubbles.RemoveAll(b => !ActiveBubble(b));
+        void TickPokrakBubbles() {pokrakBubbles.RemoveAll(b => !ActiveBubble(b));TickPokrakPulses();}
     }
 }

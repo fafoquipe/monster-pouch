@@ -13,17 +13,21 @@ MonoBehaviour:
   m_Name: Upgrade1
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: alboguera-armonia-protectora
+    EffectId: alvora-triple-notes
     Trigger: 0
     EveryAttacks: 0
     Id: alboguera-armonia-protectora
-    Name: "Armon\xEDa protectora"
-    Description: "Los afectados reciben tambi\xE9n 7 de escudo durante 4 s."
+    Name: "Notas Multiplicadas"
+    NameEs: "Notas Multiplicadas"
+    AutoNameEs: "Notas Multiplicadas"
+    NameEn: "Split Notes"
+    AutoNameEn: "Split Notes"
+    Description: "Lanza {extraProjectiles} notas adicionales con sus básicos y su nota especial."
     Parameters:
-    - Key: shield
-      Value: 10
-    - Key: duration
-      Value: 4
+    - Key: extraProjectiles
+      Value: 2
+    - Key: angleDegrees
+      Value: 30
     Cost: 3
     HealthBonus: 0
     DamageBonus: 0

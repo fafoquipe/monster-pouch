@@ -25,20 +25,18 @@ namespace MonsterPouch.Gameplay.Board
             IReadOnlyList<BoardMovementIntent> movementIntents,
             bool confirmImmediately)
         {
-            if (movementIntents == null)
-                return new List<BoardMovementResult>();
-
-            if (boardManager == null)
+            if (movementIntents == null || boardManager == null || movementIntents.Count == 0)
                 return new List<BoardMovementResult>();
 
             int count = movementIntents.Count;
-            var results = new BoardMovementResult[count];
-            var reservationIntents = new List<BoardReservationIntent>();
-            var intentToReservationIndex = new Dictionary<int, int>();
+            var results = new List<BoardMovementResult>(count);
+            var reservationIntents = new List<BoardReservationIntent>(count);
+            var originalIndices = new List<int>(count);
             var seenUnits = new HashSet<IBoardUnit>();
             var duplicateUnits = new HashSet<IBoardUnit>();
             for (int i = 0; i < count; i++)
             {
+                results.Add(default);
                 IBoardUnit unit = movementIntents[i].Unit;
                 if (unit != null && !seenUnits.Add(unit)) duplicateUnits.Add(unit);
             }
@@ -67,24 +65,14 @@ namespace MonsterPouch.Gameplay.Board
                     continue;
                 }
 
-                var path = new List<BoardCell>();
-                bool pathFound = BoardPathfinder.TryFindPath(boardManager, unit, unit.CurrentCell, targetCell, path);
-
-                if (!pathFound)
+                if (!BoardPathfinder.TryFindNextStep(boardManager, unit, unit.CurrentCell, targetCell, out BoardCell nextCell))
                 {
                     results[i] = new BoardMovementResult(unit, targetCell, null, BoardMovementStatus.NoPath);
                     continue;
                 }
 
-                if (path.Count == 0)
-                {
-                    results[i] = new BoardMovementResult(unit, targetCell, null, BoardMovementStatus.AlreadyAtTarget);
-                    continue;
-                }
-
-                BoardCell nextCell = path[0];
                 var reservationIntent = new BoardReservationIntent(unit, nextCell);
-                intentToReservationIndex[i] = reservationIntents.Count;
+                originalIndices.Add(i);
                 reservationIntents.Add(reservationIntent);
             }
 
@@ -93,24 +81,15 @@ namespace MonsterPouch.Gameplay.Board
                 List<BoardReservationResult> reservationResults =
                     BoardReservationResolver.Resolve(boardManager, reservationIntents);
 
-                var reservationOutcomeByUnit = new Dictionary<IBoardUnit, BoardReservationOutcome>();
-
+                // Resolve returns one result per input in input order, including rejections.
                 for (int i = 0; i < reservationResults.Count; i++)
                 {
-                    BoardReservationResult rr = reservationResults[i];
-                    reservationOutcomeByUnit[rr.Intent.Unit] = rr.Outcome;
-                }
-
-                foreach (var kvp in intentToReservationIndex)
-                {
-                    int originalIndex = kvp.Key;
+                    int originalIndex = originalIndices[i];
                     BoardMovementIntent originalIntent = movementIntents[originalIndex];
                     IBoardUnit unit = originalIntent.Unit;
                     BoardCell targetCell = originalIntent.TargetCell;
-                    BoardReservationIntent reservationIntent = reservationIntents[kvp.Value];
-                    BoardCell nextCell = reservationIntent.DestinationCell;
-
-                    BoardReservationOutcome outcome = reservationOutcomeByUnit[unit];
+                    BoardCell nextCell = reservationIntents[i].DestinationCell;
+                    BoardReservationOutcome outcome = reservationResults[i].Outcome;
 
                     if (outcome == BoardReservationOutcome.Reserved)
                     {
@@ -142,14 +121,7 @@ namespace MonsterPouch.Gameplay.Board
                 }
             }
 
-            var finalResults = new List<BoardMovementResult>(count);
-
-            for (int i = 0; i < count; i++)
-            {
-                finalResults.Add(results[i]);
-            }
-
-            return finalResults;
+            return results;
         }
 
         private static bool IsValidIntent(BoardManager boardManager, IBoardUnit unit, BoardCell targetCell)

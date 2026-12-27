@@ -37,7 +37,14 @@ public sealed class GuestProgressionRoadTests
         var table=JsonUtility.FromJson<ResourceTable>(Resources.Load<TextAsset>("MonsterPouch/UI/Lobby/Header/DailyGifts").text);
         resources=new GuestPouchRoomConfiguration {ApprovalId="approved-pouch-room-2026-10-24",ResourceTableId=table.Id,Resources=table.Rewards};
 #endif
-        store=new LocalGuestProfileStore(directory);store.OpenOrCreate(false);Assert.AreEqual(LocalGuestProfileStore.SelectionResult.Selected,store.ChooseStarter(catalogue,"bugaloo"));
+        // This fixture exercises old accounts and their original tutorial, not new starter selection.
+        store=new LocalGuestProfileStore(directory);var historical=store.OpenOrCreate(false);
+        historical.StarterSelections.Add(new StarterSelection{ReceiptId=StarterRoster.CurrentReceiptId,TimestampUtc=now.ToString("O"),
+            Deck=new SavedDeck{Monster="bugaloo",Whelps=StarterRoster.Whelps.ToArray()}});
+        historical.OnboardingStage=GuestOnboardingStage.Tutorial;
+        historical.WalletEvents.Add(new GuestWalletEvent{Id="historical-starting-wallet",SourceId="fixture-only",TimestampUtc=now.ToString("O"),
+            Kind=GuestWalletEventKind.FreeCredit,Amounts=new[]{new PlayerMachineAmount{Currency=PermanentCurrency.Saturncoins,Amount=20}}});
+        Persist(historical);
     }
     [TearDown] public void Cleanup()
     {
@@ -79,7 +86,7 @@ public sealed class GuestProgressionRoadTests
         using(var hash=SHA256.Create())File.WriteAllText(Primary,JsonUtility.ToJson(new Envelope {Payload=payload,Sha256=BitConverter.ToString(hash.ComputeHash(Encoding.UTF8.GetBytes(payload))).Replace("-","")}));
         string backup=Path.Combine(directory,"guest-profile.backup.json");if(File.Exists(backup))File.Delete(backup);
     }
-    [Test] public void CatalogueHasThirtyUniqueStepsAndUniqueTwentyFourPlusTwentyPools()
+    [Test] public void CatalogueHasThirtySixUniqueStepsAndUniqueTwentyFourPlusTwentyPools()
     {
         var worlds=GuestProgressionCatalogue.Worlds;var ids=worlds.SelectMany(w=>w.CharacterIds).ToArray();
         Assert.AreEqual(5,worlds.Length);Assert.AreEqual(44,ids.Length);Assert.AreEqual(44,ids.Distinct().Count());
@@ -89,14 +96,14 @@ public sealed class GuestProgressionRoadTests
         Assert.Contains("kazuru",GuestProgressionCatalogue.GetWorld("naturalis").CharacterIds);
         Assert.Contains("atori",GuestProgressionCatalogue.GetWorld("volkanar").CharacterIds);
         Assert.Contains("atong",GuestProgressionCatalogue.GetWorld("geothar").CharacterIds);
-        CollectionAssert.AreEqual(Enumerable.Range(1,30).Select(i=>i*50),GuestProgressionCatalogue.Milestones.Select(m=>m.RequiredTrophies));
-        Assert.AreEqual(30,GuestProgressionCatalogue.Milestones.Select(m=>m.Id).Distinct().Count());
+        CollectionAssert.AreEqual(Enumerable.Range(1,36).Select(i=>i*50),GuestProgressionCatalogue.Milestones.Select(m=>m.RequiredTrophies));
+        Assert.AreEqual(36,GuestProgressionCatalogue.Milestones.Select(m=>m.Id).Distinct().Count());
         Assert.IsTrue(worlds.All(w=>w.EndTrophies-w.StartTrophies==300));
         foreach(var w in worlds)Assert.AreEqual(4,w.CharacterIds.Count(GuestProgressionCatalogue.IsEronya));
     }
     [Test] public void ExactFiftyThreeHundredAndFifteenHundredBoundariesUseCurrentScore()
     {
-        foreach(int boundary in Enumerable.Range(1,30).Select(i=>i*50)) {
+        foreach(int boundary in Enumerable.Range(1,36).Select(i=>i*50)) {
             Assert.AreEqual((boundary-1)/50,GuestProgressionCatalogue.CurrentStep(boundary-1));
             Assert.AreEqual(boundary/50,GuestProgressionCatalogue.CurrentStep(boundary));
         }
@@ -104,7 +111,7 @@ public sealed class GuestProgressionRoadTests
             Assert.AreEqual(world.Id,GuestProgressionCatalogue.CurrentWorld(world.StartTrophies));
             Assert.AreEqual(world.Id,GuestProgressionCatalogue.CurrentWorld(world.EndTrophies-1));
         }
-        Assert.AreEqual("royal",GuestProgressionCatalogue.CurrentWorld(1500));Assert.AreEqual(30,GuestProgressionCatalogue.CurrentStep(long.MaxValue));
+        Assert.AreEqual("royal",GuestProgressionCatalogue.CurrentWorld(1500));Assert.AreEqual(36,GuestProgressionCatalogue.CurrentStep(long.MaxValue));
     }
     [Test] public void RepeatedReadDoesNotWriteOrGrantAndLockedClaimIsRejected()
     {
@@ -113,41 +120,83 @@ public sealed class GuestProgressionRoadTests
     }
     [Test] public void EveryMilestoneClaimsExactlyOnceAcrossReloadAndDoesNotChangeTrophiesOrExistingOwnership()
     {
-        WinTrophies(50);var before=store.Reload();var owned=before.GetOwnedCharacterIds().ToArray();
+        WinTrophies(61);var before=store.Reload();var owned=before.GetOwnedCharacterIds().ToArray();
         foreach(var milestone in GuestProgressionCatalogue.Milestones) {
             Assert.AreEqual(GuestProgressionStatus.Claimed,Claim(milestone.Id).Status);
             store=new LocalGuestProfileStore(directory);string committed=File.ReadAllText(Primary);
             Assert.AreEqual(GuestProgressionStatus.AlreadyApplied,Claim(milestone.Id,9999,9999).Status);Assert.AreEqual(committed,File.ReadAllText(Primary));
         }
-        var after=store.Reload();Assert.AreEqual(1500,after.Trophies);Assert.AreEqual(1500,after.HighestTrophies);
-        CollectionAssert.AreEqual(owned,after.GetOwnedCharacterIds());Assert.AreEqual(30,after.ProgressionClaims.Count);Assert.AreEqual(20,after.ProgressionPouches.Count);
-        Assert.AreEqual(before.FreeBalance(PermanentCurrency.Earthcoins)+100,after.FreeBalance(PermanentCurrency.Earthcoins));
-        Assert.AreEqual(before.FreeBalance(PermanentCurrency.Suncoins)+100,after.FreeBalance(PermanentCurrency.Suncoins));
+        var after=store.Reload();Assert.AreEqual(1830,after.Trophies);Assert.AreEqual(1830,after.HighestTrophies);
+        CollectionAssert.AreEqual(owned,after.GetOwnedCharacterIds());Assert.AreEqual(36,after.ProgressionClaims.Count);Assert.AreEqual(24,after.ProgressionPouches.Count);
+        var royal=after.ProgressionPouches.Where(p=>p.WorldId=="royal" && p.Kind==GuestRoadRewardKind.FactionPouch).ToArray();
+        Assert.AreEqual(2,royal.Length);
+        foreach(var pouch in royal) CollectionAssert.AreEquivalent(GuestProgressionCatalogue.Worlds.SelectMany(w=>w.CharacterIds),pouch.CharacterOrder);
+        Assert.AreEqual(before.FreeBalance(PermanentCurrency.Earthcoins)+120,after.FreeBalance(PermanentCurrency.Earthcoins));
+        Assert.AreEqual(before.FreeBalance(PermanentCurrency.Suncoins)+120,after.FreeBalance(PermanentCurrency.Suncoins));
     }
-    [Test] public void HistoricalMaximumKeepsMilestoneClaimableWhenCurrentCupsFall()
+    [Test] public void Qa20CurrentCupsGateNewClaimsAndExistingReceiptsSurviveDrops()
     {
-        WinTrophies(10);store.RecordTrophyResult(Request(false));var read=store.ReadProgression(catalogue,resources,now).Snapshot;
+        // Only a synthetic historical ladder in this test's temporary profile.
+        // A new peer-reported match cannot grant competitive trophies.
+        void Record(bool won,int count)
+        {
+            var profile=store.Reload();
+            var engine=GuestTrophyLadder.CreateEngine();
+            for(int i=0;i<count;i++)
+            {
+                string match=Guid.NewGuid().ToString("N");
+                var result=engine.Record(profile.TrophyLadder,new TrophyMatchReceipt{
+                    MatchId=match,PlayerId=profile.ProfileId,OpponentPlayerId="online-peer:road-test",
+                    PlayerTrophiesBefore=profile.Trophies,OpponentTrophiesBefore=0,SourceModeId="online",
+                    EligibilityEvidenceId="local-online:"+match+(won?":3:0:":":0:3:")+new string('A',64),
+                    Outcome=won?TrophyMatchOutcome.Victory:TrophyMatchOutcome.Defeat,
+                    Eligibility=TrophyMatchEligibility.ApprovedCompetitive
+                },profile.TrophyLadder.Revision);
+                Assert.AreEqual(TrophyLadderStatus.Applied,result.Status);
+                profile.TrophyLadder=result.State;
+            }
+            profile.Revision++;profile.Validate();Persist(profile);
+        }
+        Record(true,10);Record(false,1);var read=store.ReadProgression(catalogue,resources,now).Snapshot;
         Assert.Less(read.CurrentTrophies,300);Assert.AreEqual(300,read.HighestTrophies);Assert.AreEqual("naturalis",read.CurrentWorldId);
-        Assert.AreEqual(GuestMilestoneState.Claimable,read.Milestones.Single(m=>m.RequiredTrophies==300).State);
-        Assert.AreEqual(GuestProgressionStatus.Claimed,Claim("road-v1-0300").Status);
+        const string id="road-v1-0300";
+        Assert.AreEqual(GuestMilestoneState.Locked,read.Milestones.Single(m=>m.Id==id).State);
+        string before=File.ReadAllText(Primary);
+        Assert.AreEqual(GuestProgressionStatus.Locked,Claim(id).Status);
+        Assert.AreEqual(before,File.ReadAllText(Primary));
+        Record(true,1);
+        Assert.AreEqual(GuestProgressionStatus.Claimed,Claim(id).Status);
+        Record(false,6);
+        store=new LocalGuestProfileStore(directory);
+        read=store.ReadProgression(catalogue,resources,now).Snapshot;
+        Assert.Less(read.CurrentTrophies,300);
+        Assert.AreEqual(GuestMilestoneState.Claimed,read.Milestones.Single(m=>m.Id==id).State);
+        Assert.AreEqual(GuestProgressionStatus.AlreadyApplied,Claim(id).Status);
+        Assert.AreEqual(1,store.Reload().ProgressionClaims.Count);
     }
-    [Test] public void TwentyEightyAndThreeToOneProbabilitiesHaveExactNonRandomBoundaries()
+    [TestCase(1,2000)] [TestCase(2,2000)] [TestCase(3,400)] public void VersionedFactionAndThreeToOneProbabilitiesHaveExactNonRandomBoundaries(int version,int expected)
     {
-        Assert.AreEqual(2000,Enumerable.Range(0,10000).Count(r=>GuestProgressionCatalogue.CharacterPrize(r,4)));
-        Assert.AreEqual(0,Enumerable.Range(0,10000).Count(r=>GuestProgressionCatalogue.CharacterPrize(r,0)));
+        var snapshot=new GuestPouchRoomConfiguration{Version=version};
+        Assert.AreEqual(expected,Enumerable.Range(0,10000).Count(r=>GuestProgressionCatalogue.CharacterPrize(r,4,snapshot)));
+        Assert.AreEqual(0,Enumerable.Range(0,10000).Count(r=>GuestProgressionCatalogue.CharacterPrize(r,0,snapshot)));
         string[] eligible={"cael","flo","antidota","rosie"};
         Assert.AreEqual(7500,Enumerable.Range(0,10000).Count(r=>GuestProgressionCatalogue.IsEronya(GuestProgressionCatalogue.SelectCharacter(eligible,r,3,1))));
         Assert.AreEqual("cael",GuestProgressionCatalogue.SelectCharacter(new[]{"cael"},9999,3,1));
         Assert.AreEqual("flo",GuestProgressionCatalogue.SelectCharacter(new[]{"flo"},0,3,1));
     }
-    [Test] public void DailyCasesAreUnlimitedUseSeventyThirtyFromFirstVictoryAndNeverFutureWorlds()
+    [Test] public void FiveDailyPositionsUseSeventyThirtyFromFirstVictoryAndNeverFutureWorlds()
     {
-        for(int i=0;i<13;i++) {
+        for(int i=0;i<5;i++) {
             bool faction=i%2==1;var result=NewCase(faction?7000:6999);
             Assert.AreEqual(GuestPouchRoomStatus.Granted,result.Status);var pouch=result.Profile.Pouches.Last();
             Assert.AreEqual(faction?GuestPouchKind.Faction:GuestPouchKind.Blue,pouch.Kind);if(faction)Assert.AreEqual("naturalis",pouch.WorldId);
         }
-        store=new LocalGuestProfileStore(directory);Assert.AreEqual(13,store.ReadPouchRoom(catalogue,resources,now).Snapshot.EarnedCount);
+        store=new LocalGuestProfileStore(directory);Assert.AreEqual(5,store.ReadPouchRoom(catalogue,resources,now).Snapshot.EarnedCount);
+        Assert.AreEqual(GuestPouchRoomStatus.CapacityReached,NewCase().Status);
+        foreach(var slot in store.ReadPouchRoom(catalogue,resources,now).Snapshot.Slots)OpenCase(slot.PouchId);
+        Assert.AreEqual(GuestPouchRoomStatus.ResetPrepared,store.PreparePouchRoomReset(catalogue,resources,"free-positions",now).Status);
+        Assert.AreEqual(GuestPouchRoomStatus.ResetCompleted,store.CompletePouchRoomReset(catalogue,resources,new GuestPouchResetAdResult{
+            RequestId="free-positions",ProviderId="test-local-contract",RewardReceiptId="earned",Outcome=GuestPouchResetAdOutcome.RewardEarned},now).Status);
         WinTrophies(50);for(int i=0;i<5;i++)Assert.AreEqual(GuestProgressionCatalogue.Worlds[i].Id,NewCase(world:i).Profile.Pouches.Last().WorldId);
     }
     [Test] public void CaseCharacterBranchPersistsAcrossReloadAndNeverGrantsForeignOrOwnedCharacter()
@@ -234,7 +283,7 @@ public sealed class GuestProgressionRoadTests
     {
         string before=File.ReadAllText(Primary);Assert.AreEqual(GuestVendingStatus.Retired,store.PreviewMachine(catalogue,null).Status);Assert.AreEqual(before,File.ReadAllText(Primary));
         foreach(var module in GuestTutorialModules.OrderedIds.Take(6))Assert.AreEqual(LocalGuestProfileStore.TutorialStepResult.Completed,store.CompleteTutorialModule(module));
-        store.ClaimTutorialPouchCore(catalogue,resources,max=>0);store.OpenTutorialPouch();
+        store.ClaimTutorialPouchCore(catalogue,resources,max=>0);store.OpenTutorialPouch(catalogue);
         foreach(var visit in new[]{"deck","collection","ability","wallet"})store.RecordTutorialMenuVisit(visit);
         Assert.AreEqual(LocalGuestProfileStore.TutorialStepResult.Completed,store.CompleteTutorialModule(GuestTutorialModules.ProgressionCollection));
         Assert.IsTrue(store.RecordTutorialProgressionVisit().TutorialMachineReady);

@@ -86,7 +86,7 @@ public sealed class CasinoReferenceLayoutPlayTests
         AssertDiceHidden();
         var drop=Find("Brief drop");
         Assert.AreEqual("Shared brief",drop.parent.name);
-        Assert.That(drop.rect.width,Is.EqualTo(350).Within(.01f));
+        Assert.That(drop.rect.width,Is.EqualTo(516).Within(.01f));
         Assert.AreEqual(Vector3.one,drop.parent.localScale,"Map decoration must not scale the common case controls.");
         Assert.That(drop.parent.localScale.x,Is.EqualTo(drop.parent.localScale.y).Within(.00001f),"Do not distort portraits or case artwork.");
         Assert.That(VisiblePortrait(Sprite("table-frame")).yMax,Is.LessThan(CardTableArena.BriefTop));
@@ -275,7 +275,7 @@ internal sealed class EronyaMapTestAccount : IDisposable
         "monster-pouch.progress.v1", "monster-pouch.decks.v1", "monster-pouch.monster", "monster-pouch.whelps" };
     readonly string[] directories, values;
     readonly bool[] present;
-    public EronyaMapTestAccount(int wins=20)
+    public EronyaMapTestAccount(int wins=20,bool botWin=false)
     {
         RetireReaders();
         directories = Stores.Select(p => (string)p.GetValue(null)).ToArray();
@@ -283,10 +283,42 @@ internal sealed class EronyaMapTestAccount : IDisposable
         string root = Path.Combine(Path.GetTempPath(), "EronyaMapUiQa", Guid.NewGuid().ToString("N"));
         for (int i = 0; i < Stores.Length; i++) Stores[i].SetValue(null, Path.Combine(root, "store-" + i));
         var store = new LocalGuestProfileStore(Path.Combine(root, "store-0")); store.OpenOrCreate(true);
-        // 600-trophy access fixture for the existing Royal board, in this temporary account only.
-        for (int i = 0; i < wins; i++) store.RecordTrophyResult(new GuestTrophyResultRequest {
-            MatchId = Guid.NewGuid().ToString("N"), OpponentId = "map-ui-fixture", SourceModeId = "online",
-            VerifiedDigest = new string('A', 64), PlayerWins = 3, OpponentWins = 0 });
+        // Historical data fixture in a freshly isolated account only. The production
+        // RecordTrophyResult API rejects peer-declared wins and must remain closed.
+        Assert.That(wins,Is.InRange(0,100));
+        Assert.IsTrue(Path.GetFullPath(root).StartsWith(Path.GetFullPath(Path.Combine(Path.GetTempPath(),"EronyaMapUiQa"))+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase));
+        var profile=store.Reload();
+        for(int i=0;i<wins;i++)
+        {
+            string match=Guid.NewGuid().ToString("N");
+            var receipt=new MonsterPouch.Gameplay.Progression.TrophyMatchReceipt {
+                PlayerId=profile.ProfileId,OpponentPlayerId="online-peer:map-ui-fixture",MatchId=match,SourceModeId="online",
+                PlayerTrophiesBefore=profile.Trophies,OpponentTrophiesBefore=0,
+                EligibilityEvidenceId="local-online:"+match+":3:0:"+new string('A',64),
+                Outcome=MonsterPouch.Gameplay.Progression.TrophyMatchOutcome.Victory,
+                Eligibility=MonsterPouch.Gameplay.Progression.TrophyMatchEligibility.ApprovedCompetitive };
+            var result=GuestTrophyLadder.CreateEngine().Record(profile.TrophyLadder,receipt,profile.TrophyLadder.Revision);
+            Assert.AreEqual(MonsterPouch.Gameplay.Progression.TrophyLadderStatus.Applied,result.Status);
+            profile.TrophyLadder=result.State;
+        }
+        if(wins>0)
+        {
+            profile.Revision++;profile.Validate();
+            var save=typeof(LocalGuestProfileStore).GetMethod("Save",BindingFlags.Instance|BindingFlags.NonPublic);
+            Assert.IsNotNull(save);save.Invoke(store,new object[]{profile});
+        }
+        Assert.AreEqual(wins*30L,store.Reload().Trophies,"QA fixture must provide the requested real access.");
+#if !ERONYA_BOT_BETA
+        if(botWin)
+        {
+            Assert.False(store.Reload().CanPlayMiko());
+            var victory=new GuestMatchVictoryRequest{ProfileId=profile.ProfileId,MatchId=Guid.NewGuid().ToString("N"),
+                SourceModeId="bot",PlayerWins=3,OpponentWins=1,TrophyPolicyId=GuestTrophyLadder.BotPolicyId};
+            Assert.AreEqual(GuestVendingStatus.Ready,store.QueueMatchVictory(victory).Status);
+            Assert.AreEqual(GuestVendingStatus.Committed,store.RetryMatchVictoryRewards(profile.ProfileId).Status);
+            Assert.True(store.Reload().CanPlayMiko());
+        }
+#endif
         foreach (string key in Keys) PlayerPrefs.DeleteKey(key);
     }
     static void RetireReaders()

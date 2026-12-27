@@ -3,6 +3,7 @@ using System.Linq;
 using System.IO;
 using MonsterPouch.Gameplay.Match;
 using MonsterPouch.Local;
+using MonsterPouch.Gameplay.Presentation;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -15,7 +16,7 @@ public sealed class WorldTransitionPlayTests
     LocalGameUI ui;string saved;bool existed;
     [UnitySetUp] public IEnumerator Load()
     {
-        mapAccount=new EronyaMapTestAccount();
+        mapAccount=new EronyaMapTestAccount(wins:50);
         existed=PlayerPrefs.HasKey(CardTableTheme.PreferenceKey);saved=PlayerPrefs.GetString(CardTableTheme.PreferenceKey);
         CardTableTheme.Select(TableStyle.Default);
         yield return SceneManager.LoadSceneAsync("Assets/Scenes/main-scene.unity");yield return null;yield return null;
@@ -29,7 +30,7 @@ public sealed class WorldTransitionPlayTests
         PlayerPrefs.Save();yield return null;
         mapAccount?.Dispose();
     }
-    Image Background()=>ui.CanvasRoot.GetComponentsInChildren<Image>().Single(i=>i.name=="Square scenery");
+    Image Background()=>ui.CanvasRoot.GetComponentsInChildren<Image>().Single(i=>i.name=="Painted lobby artwork"||i.name=="Square scenery");
     [UnityTest] public IEnumerator MapsChangeUnderBlackAndHomeArtworkSurvivesEveryPageRebuild()
     {
         var arena=Object.FindFirstObjectByType<CardTableArena>();var grid=arena.BoardPortraitBounds;
@@ -54,8 +55,8 @@ public sealed class WorldTransitionPlayTests
             yield return new WaitForSecondsRealtime(MapIrisTransition.Duration);
             Assert.IsFalse(ui.MapTransitionActive);
             ui.CloseModal();ui.OpenHome();yield return new WaitForSecondsRealtime(.35f);
-            Assert.AreEqual(lobby,CardTableTheme.Lobby);
-            Assert.AreSame(artwork,Background().sprite,"A combat map change must preserve the lobby's current artwork.");
+            Assert.AreEqual(style,CardTableTheme.Lobby);
+            Assert.AreSame(LobbyArtwork.Find(CardTableTheme.MapId(style)).Background,Background().sprite,"The confirmed map and lobby share their selected identity.");
             yield return Shot("home-"+CardTableTheme.MapId(style));
         }
     }
@@ -74,7 +75,7 @@ public sealed class WorldTransitionPlayTests
         yield return new WaitForSecondsRealtime(MapIrisTransition.Duration+.1f);
         Assert.AreEqual(MatchPhase.Preparation,ui.Match.Phase); // No stale style callback reopens a selector in battle.
         yield return null;
-        Assert.IsFalse(ui.CanvasRoot.GetComponentsInChildren<RectTransform>().Any(t=>t.name=="Scenario skins"));
+        Assert.IsFalse(ui.CanvasRoot.GetComponentsInChildren<RectTransform>().Any(t=>t.name=="Map gallery"));
     }
     static IEnumerator Shot(string name)
     {

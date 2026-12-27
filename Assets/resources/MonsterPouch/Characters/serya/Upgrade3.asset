@@ -17,18 +17,15 @@ MonoBehaviour:
     Trigger: 0
     EveryAttacks: 0
     Id: serya-conquista
-    Name: Conquista
-    Description: "Baja propia: Vida +{heal} y vel. de ataque +{attackSpeed}% por
-      {duration} s. M\xE1x. {maxActivations}/ronda."
+    Name: "Vitalidad en Llamas"
+    NameEs: "Vitalidad en Llamas"
+    AutoNameEs: "Vitalidad en Llamas"
+    NameEn: "Burning Vitality"
+    AutoNameEn: "Burning Vitality"
+    Description: "Se cura {healPerBurningEnemy} de vida por segundo por enemigo quemado."
     Parameters:
-    - Key: heal
-      Value: 14
-    - Key: attackSpeed
-      Value: 20
-    - Key: duration
-      Value: 4
-    - Key: maxActivations
-      Value: 2
+    - Key: healPerBurningEnemy
+      Value: 5
     Cost: 4
     HealthBonus: 0
     DamageBonus: 0

@@ -15,16 +15,41 @@ public sealed class MobileMenuBankPlayTests
 {
     LocalGameUI ui;
     int sleep;
+    EronyaMapTestAccount account;
     [UnitySetUp] public IEnumerator Load()
     {
-        sleep=Screen.sleepTimeout;
+        sleep=Screen.sleepTimeout;account=new EronyaMapTestAccount(0);
         yield return SceneManager.LoadSceneAsync("Assets/Scenes/main-scene.unity");yield return null;yield return null;
         ui=Object.FindFirstObjectByType<LocalGameUI>();ui.Match.enabled=false;
     }
     [UnityTearDown] public IEnumerator Cleanup()
     {
         if(ui!=null){ui.CloseModal();ui.Match.Menu();ui.RenderPage();ui.Match.enabled=true;}
-        Screen.sleepTimeout=sleep;yield return null;
+        account?.Dispose();account=null;Screen.sleepTimeout=sleep;yield return null;
+    }
+    [UnityTest] public IEnumerator PlazaOpensAndMissionsStillOpenTutorialPractice()
+    {
+        ui.OpenHome();yield return new WaitForSecondsRealtime(.35f);
+        var plaza=Find("Menu navigation").GetComponentsInChildren<Button>().Single(b=>b.name=="nav-PLAZA");
+        Assert.IsTrue(plaza.IsInteractable());plaza.onClick.Invoke();yield return new WaitForSecondsRealtime(.4f);
+        Assert.AreEqual(3,ui.MenuTab);Assert.AreEqual("plaza",ui.MenuPage);Assert.IsNotNull(Find("Plaza native"));
+        Assert.IsNull(Optional("Help"));
+        ui.OpenHome();yield return new WaitForSecondsRealtime(.35f);
+        var missions=Find("Lobby missions").GetComponent<Button>();
+        Assert.IsTrue(missions.IsInteractable());missions.onClick.Invoke();yield return null;
+        Assert.IsNotNull(Find("Lobby missions panel"));
+        var scroll=Find("Mission tutorials viewport").GetComponent<ScrollRect>();
+        Assert.IsNotNull(scroll);Assert.IsTrue(scroll.vertical);Assert.IsFalse(scroll.horizontal);
+        var rows=Find("Mission tutorials content").GetComponentsInChildren<Button>()
+            .Where(b=>b.name.StartsWith("Review tutorial ")).ToArray();
+        var ids=MonsterPouch.Gameplay.Profiles.GuestTutorialModules.OrderedIds
+            .Where(MonsterPouch.Gameplay.Profiles.GuestTutorialModules.IsImplemented).ToArray();
+        CollectionAssert.AreEquivalent(ids.Select(id=>"Review tutorial "+id),rows.Select(b=>b.name));
+        const BindingFlags fields=BindingFlags.Instance|BindingFlags.NonPublic;
+        var profile=(MonsterPouch.Gameplay.Profiles.LocalGuestProfile)typeof(LocalGameUI).GetField("guestProfile",fields).GetValue(ui);
+        Assert.IsNotNull(profile);Assert.IsTrue(profile.HasLegacyAccess,"This fixture deliberately uses a legacy account, without a starter tutorial team.");
+        Assert.IsTrue(rows.All(b=>!b.IsInteractable()),"Legacy accounts retain progress and cannot enter starter-team tutorials.");
+        Assert.IsNull(Optional("Open existing tutorials"));Assert.IsNull(Optional("Help"));
     }
     [UnityTest] public IEnumerator ScreenStaysAwakeFromPreparationThroughCombatAndRestoresInLobby()
     {
@@ -41,18 +66,23 @@ public sealed class MobileMenuBankPlayTests
         ui.OpenHome();yield return new WaitForSecondsRealtime(.3f);
         var gesture=ui.CanvasRoot.GetComponent<MenuSwipeGesture>();
         var e=SwipePointer(-.65f);
-        gesture.OnBeginDrag(e);gesture.OnDrag(e);gesture.OnEndDrag(e);
-        Assert.AreEqual(3,ui.MenuTab);yield return new WaitForSecondsRealtime(.45f);
-        Assert.IsNotNull(Find("Help"));Assert.AreEqual(1,Find("Page").GetComponent<CanvasGroup>().alpha);
+        gesture.OnBeginDrag(e);gesture.OnDrag(e);Assert.AreEqual(2,ui.MenuTab);gesture.OnEndDrag(e);
+        yield return new WaitForSecondsRealtime(.45f);Assert.AreEqual(3,ui.MenuTab);Assert.AreEqual("plaza",ui.MenuPage);
+        Assert.IsNull(Optional("Help"));Assert.AreEqual(1,Find("Page").GetComponent<CanvasGroup>().alpha);
         ui.SwipeMenu(new Vector2(10,300));Assert.AreEqual(3,ui.MenuTab);
+        ui.SwipeMenu(new Vector2(-VisibleWidth*.65f,0));yield return new WaitForSecondsRealtime(.45f);
+        Assert.AreEqual(4,ui.MenuTab);Assert.AreEqual("challenges",ui.MenuPage);
+        ui.SwipeMenu(new Vector2(VisibleWidth*.65f,0));yield return new WaitForSecondsRealtime(.45f);
+        Assert.AreEqual(3,ui.MenuTab);Assert.AreEqual("plaza",ui.MenuPage);
         ui.SwipeMenu(new Vector2(VisibleWidth*.65f,0));yield return new WaitForSecondsRealtime(.45f);
         Assert.AreEqual(2,ui.MenuTab);Assert.IsNull(Optional("Help"));
         ui.NavigateMenu(0);yield return new WaitForSecondsRealtime(.3f);
         ui.SwipeMenu(new Vector2(VisibleWidth*.65f,0));Assert.AreEqual(0,ui.MenuTab,"First tab is a boundary.");
         yield return new WaitForSecondsRealtime(.45f);
+        ui.OpenHome();yield return new WaitForSecondsRealtime(.3f);
         ui.OpenCollection();yield return null;
         var scroll=Find("Collection viewport").GetComponent<MenuCollectionScroll>();
-        scroll.OnBeginDrag(e);scroll.OnDrag(e);scroll.OnEndDrag(e);
+        e=SwipePointer(.65f);scroll.OnBeginDrag(e);scroll.OnDrag(e);Assert.AreEqual(2,ui.MenuTab);scroll.OnEndDrag(e);
         yield return new WaitForSecondsRealtime(.45f);Assert.AreEqual(1,ui.MenuTab);
     }
     [UnityTest] public IEnumerator DragFollowsFingerBeforeReleaseAndShortSwipeSettlesBackWithoutRebuilding()
@@ -75,58 +105,75 @@ public sealed class MobileMenuBankPlayTests
         Assert.AreSame(original,Find("Choose featured Monster"));Assert.IsNull(Optional("Menu swipe preview"));
         Assert.IsTrue(page.GetComponent<CanvasGroup>().blocksRaycasts);
     }
-    [UnityTest] public IEnumerator OneThirdCommitsWhileHeldInBothDirectionsAndCannotReverseOrRepeat()
+    [UnityTest] public IEnumerator OneThirdCommitsOnlyOnReleaseAndHeldGestureCanReverseInBothDirections()
     {
         foreach(float direction in new[]{-1f,1f})
         {
             ui.OpenHome();yield return new WaitForSecondsRealtime(.3f);
             var gesture=ui.CanvasRoot.GetComponent<MenuSwipeGesture>();
             var e=SwipePointer(direction*.2f);gesture.OnBeginDrag(e);
-            Assert.AreEqual(2,ui.MenuTab);
-            // The finger may reverse freely before either destination is confirmed.
             e.position=e.pressPosition-new Vector2(direction*VisibleWidth*.2f,0);gesture.OnDrag(e);
             Assert.AreEqual(2,ui.MenuTab);
-            e.position=e.pressPosition+new Vector2(direction*VisibleWidth/3f,0);gesture.OnDrag(e);
-            int target=direction<0?3:1;
-            Assert.AreEqual(target,ui.MenuTab,"The exact one-third threshold commits before release.");
+            foreach(float fraction in new[]{1f/3f,.7f})
+            {
+                e.position=e.pressPosition+new Vector2(direction*VisibleWidth*fraction,0);gesture.OnDrag(e);
+                yield return new WaitForSecondsRealtime(.45f);
+                Assert.AreEqual(2,ui.MenuTab,"Crossing the threshold while held cannot commit.");
+                Assert.AreEqual(direction*VisibleWidth*fraction,Find("Page").anchoredPosition.x*ui.CanvasRoot.GetComponentInParent<Canvas>().scaleFactor,.1f);
+            }
             Assert.IsFalse(e.eligibleForClick);
-            Assert.Greater(Mathf.Abs(Find("Page").anchoredPosition.x),1);
-            Assert.IsFalse(ui.BeginMenuSwipe(new Vector2(-direction*VisibleWidth,0)),"A held pointer owns the transition.");
-            e.position=e.pressPosition-new Vector2(direction*VisibleWidth*2,0);gesture.OnDrag(e);
-            Assert.AreEqual(target,ui.MenuTab,"Reversing after confirmation cannot select another tab.");
+            Assert.IsFalse(ui.BeginMenuSwipe(new Vector2(-direction*VisibleWidth,0)),"A held pointer owns the gesture.");
+            e.position=e.pressPosition-new Vector2(direction*VisibleWidth*.7f,0);gesture.OnDrag(e);
+            yield return new WaitForSecondsRealtime(.45f);Assert.AreEqual(2,ui.MenuTab,"Reversal remains available beyond either threshold.");
+            e.position=e.pressPosition+new Vector2(direction*VisibleWidth/3f,0);gesture.OnDrag(e);gesture.OnEndDrag(e);
             yield return new WaitForSecondsRealtime(.45f);
-            Assert.AreEqual(Vector2.zero,Find("Page").anchoredPosition,"The slide completes while still held.");
-            Assert.IsFalse(ui.BeginMenuSwipe(new Vector2(-direction*VisibleWidth,0)),"Completion must not unlock the held gesture.");
-            gesture.OnDrag(e);gesture.OnEndDrag(e);
-            Assert.AreEqual(target,ui.MenuTab);
+            Assert.AreEqual(direction<0?3:1,ui.MenuTab,"The exact one-third release chooses one adjacent page.");
+            Assert.AreEqual(Vector2.zero,Find("Page").anchoredPosition);
             Assert.IsTrue(ui.BeginMenuSwipe(new Vector2(-direction*VisibleWidth*.2f,0)),"Release unlocks the next gesture.");
             ui.CancelMenuSwipe();
         }
     }
-    [UnityTest] public IEnumerator ConfirmedSwipeSurvivesCancellationAndRestoresControls()
+    [UnityTest] public IEnumerator UnreleasedSwipeCancellationRollsBackAndRestoresControls()
     {
         ui.OpenHome();yield return new WaitForSecondsRealtime(.3f);
-        Assert.IsTrue(ui.BeginMenuSwipe(new Vector2(-VisibleWidth*.34f,0)));
-        Assert.AreEqual(3,ui.MenuTab);ui.CancelMenuSwipe();
+        var original=Find("Choose featured Monster");
+        Assert.IsTrue(ui.BeginMenuSwipe(new Vector2(-VisibleWidth*.7f,0)));
+        yield return new WaitForSecondsRealtime(.45f);Assert.AreEqual(2,ui.MenuTab);
+        ui.CancelMenuSwipe();ui.EndMenuSwipe(new Vector2(-VisibleWidth*.7f,0));
         yield return new WaitForSecondsRealtime(.45f);
-        Assert.AreEqual(3,ui.MenuTab);Assert.IsNotNull(Find("Help"));
+        Assert.AreEqual(2,ui.MenuTab);Assert.AreEqual("home",ui.MenuPage);Assert.AreSame(original,Find("Choose featured Monster"));
+        Assert.IsNull(Optional("Menu swipe preview"));Assert.IsNull(Optional("Help"));
         Assert.AreEqual(Vector2.zero,Find("Page").anchoredPosition);
-        Assert.IsTrue(Find("Menu navigation").GetComponent<CanvasGroup>().interactable);
+        Assert.IsTrue(Find("Page").GetComponent<CanvasGroup>().blocksRaycasts);
+        Assert.IsTrue(Find("Menu navigation").GetComponent<CanvasGroup>().blocksRaycasts);
     }
     [UnityTest] public IEnumerator SafePortraitWidthControlsThresholdAndLayoutChangeResolvesGesture()
     {
         ui.OpenHome();yield return new WaitForSecondsRealtime(.3f);
         var apply=typeof(LocalGameUI).GetMethod("ApplyViewportLayout",BindingFlags.Instance|BindingFlags.NonPublic);
-        // Deliberately inset and narrow: a physical-display threshold would fail this case.
-        apply.Invoke(ui,new object[]{new Rect(Screen.width*.2f,Screen.height*.1f,Screen.width*.6f,Screen.height*.8f)});
-        ui.RenderPage();Canvas.ForceUpdateCanvases();
-        Assert.IsTrue(ui.BeginMenuSwipe(new Vector2(-VisibleWidth*.32f,0)));Assert.AreEqual(2,ui.MenuTab);
-        apply.Invoke(ui,new object[]{Screen.safeArea});ui.RenderPage();
-        Assert.AreEqual(2,ui.MenuTab);Assert.AreEqual(Vector2.zero,Find("Page").anchoredPosition);
-        Assert.IsTrue(ui.BeginMenuSwipe(new Vector2(-VisibleWidth*.34f,0)));Assert.AreEqual(3,ui.MenuTab);
-        apply.Invoke(ui,new object[]{Screen.safeArea});ui.RenderPage();
-        Assert.AreEqual(3,ui.MenuTab);Assert.AreEqual(Vector2.zero,Find("Page").anchoredPosition);
-        ui.EndMenuSwipe(new Vector2(VisibleWidth*2,0));Assert.AreEqual(3,ui.MenuTab);
+        try
+        {
+            // Inset width makes a physical-display threshold fail this release.
+            apply.Invoke(ui,new object[]{new Rect(Screen.width*.2f,Screen.height*.1f,Screen.width*.6f,Screen.height*.8f)});
+            ui.RenderPage();Canvas.ForceUpdateCanvases();
+            Assert.IsTrue(ui.BeginMenuSwipe(new Vector2(-VisibleWidth*.32f,0)));Assert.AreEqual(2,ui.MenuTab);
+            ui.EndMenuSwipe(new Vector2(-VisibleWidth*.32f,0));yield return new WaitForSecondsRealtime(.45f);
+            Assert.AreEqual(2,ui.MenuTab);Assert.AreEqual(Vector2.zero,Find("Page").anchoredPosition);
+            Assert.IsTrue(ui.BeginMenuSwipe(new Vector2(-VisibleWidth/3f,0)));Assert.AreEqual(2,ui.MenuTab);
+            ui.EndMenuSwipe(new Vector2(-VisibleWidth/3f,0));yield return new WaitForSecondsRealtime(.45f);
+            Assert.AreEqual(3,ui.MenuTab);Assert.AreEqual("plaza",ui.MenuPage);
+            // Layout interruption cancels an unreleased gesture beyond threshold.
+            Assert.IsTrue(ui.BeginMenuSwipe(new Vector2(-VisibleWidth*.7f,0)));Assert.AreEqual(3,ui.MenuTab);
+            apply.Invoke(ui,new object[]{Screen.safeArea});ui.RenderPage();
+            Assert.AreEqual(3,ui.MenuTab);Assert.AreEqual(Vector2.zero,Find("Page").anchoredPosition);
+            ui.EndMenuSwipe(new Vector2(-VisibleWidth*2,0));Assert.AreEqual(3,ui.MenuTab);
+            Assert.IsTrue(Find("Page").GetComponent<CanvasGroup>().blocksRaycasts);
+            // A released choice is retained when its settling animation is interrupted.
+            Assert.IsTrue(ui.BeginMenuSwipe(new Vector2(-VisibleWidth*.7f,0)));ui.EndMenuSwipe(new Vector2(-VisibleWidth*.7f,0));
+            apply.Invoke(ui,new object[]{Screen.safeArea});ui.RenderPage();
+            Assert.AreEqual(4,ui.MenuTab);Assert.AreEqual(Vector2.zero,Find("Page").anchoredPosition);
+        }
+        finally{apply.Invoke(ui,new object[]{Screen.safeArea});ui.RenderPage();}
     }
     [UnityTest] public IEnumerator CollectionPreservesItsScrollWhenSwipeReturnsAndVerticalDragDoesNotPage()
     {
@@ -172,7 +219,23 @@ public sealed class MobileMenuBankPlayTests
         var e=SwipePointer(-.65f);gesture.OnBeginDrag(e);gesture.OnDrag(e);gesture.OnEndDrag(e);
         Assert.AreEqual(ui.CanvasRoot.gameObject,DragTarget(start),"A second press must remain reachable while the page settles.");
         yield return new WaitForSecondsRealtime(.45f);
-        Assert.AreEqual(ui.CanvasRoot.gameObject,DragTarget(start));
+        Assert.AreEqual(3,ui.MenuTab);Assert.AreEqual("plaza",ui.MenuPage);
+        var scroll=Find("Plaza entry scroll").GetComponent<MenuCollectionScroll>();
+        Assert.IsNotNull(scroll);Assert.AreSame(ui,scroll.Owner);
+        Assert.IsTrue(scroll.vertical);Assert.IsFalse(scroll.horizontal);
+        Assert.AreEqual(scroll.gameObject,DragTarget(start),"The native Plaza list owns this point once the transition completes.");
+        var vertical=SwipePointer(0);vertical.pressPosition=Center(scroll.viewport);
+        vertical.position=vertical.pressPosition+new Vector2(4,Screen.height*.2f);
+        scroll.OnBeginDrag(vertical);scroll.OnDrag(vertical);scroll.OnEndDrag(vertical);
+        Assert.AreEqual(3,ui.MenuTab,"Vertical Plaza scrolling must not page.");
+        Assert.AreEqual(Vector2.zero,Find("Page").anchoredPosition);
+        Assert.IsNull(Optional("Menu swipe preview"));
+        var horizontal=SwipePointer(.65f);horizontal.pressPosition=Center(scroll.viewport);
+        horizontal.position=horizontal.pressPosition+new Vector2(VisibleWidth*.65f,0);
+        scroll.OnBeginDrag(horizontal);scroll.OnDrag(horizontal);scroll.OnEndDrag(horizontal);
+        yield return new WaitForSecondsRealtime(.45f);
+        Assert.AreEqual(2,ui.MenuTab,"The real Plaza drag owner must forward horizontal gestures to the pager.");
+        Assert.AreEqual("home",ui.MenuPage);Assert.AreEqual(ui.CanvasRoot.gameObject,DragTarget(start));
         ui.Match.StartMatch("bugaloo",22);ui.RenderPage();yield return null;
         Assert.IsNull(Optional("Menu swipe surface"),"The lobby surface must not cover combat controls.");
         Assert.IsNotNull(Find("Board input"));
@@ -184,13 +247,15 @@ public sealed class MobileMenuBankPlayTests
         int[] route={3,4,3,2,1,0,1,2,3,4,3,2};
         for(int cycle=0;cycle<2;cycle++)
         {
+            int origin=2;
             foreach(int target in route)
             {
-                var e=SwipePointer(target>ui.MenuTab?-.65f:.65f);
-                gesture.OnBeginDrag(e);gesture.OnDrag(e);gesture.OnEndDrag(e);
-                Assert.AreEqual(target,ui.MenuTab,"Every new swipe must be accepted, including consecutive reversals.");
+                var e=SwipePointer(target>origin?-.65f:.65f);
+                gesture.OnBeginDrag(e);gesture.OnDrag(e);
+                Assert.AreEqual(origin,ui.MenuTab,"A fresh gesture settles the prior released choice, including reversals.");
+                gesture.OnEndDrag(e);origin=target;
             }
-            yield return new WaitForSecondsRealtime(.45f);
+            yield return new WaitForSecondsRealtime(.45f);Assert.AreEqual(origin,ui.MenuTab);
             Assert.AreEqual(Vector2.zero,Find("Page").anchoredPosition);
             Assert.IsNull(Optional("Menu swipe preview"));Assert.IsNull(Optional("Outgoing menu"));
             Assert.IsTrue(Find("Page").GetComponent<CanvasGroup>().blocksRaycasts);
@@ -202,13 +267,13 @@ public sealed class MobileMenuBankPlayTests
         ui.OpenHome();yield return new WaitForSecondsRealtime(.3f);
         ui.OpenDecks();
         var gesture=ui.CanvasRoot.GetComponent<MenuSwipeGesture>();
-        var e=SwipePointer(-.65f);gesture.OnBeginDrag(e);gesture.OnDrag(e);gesture.OnEndDrag(e);
-        Assert.AreEqual(2,ui.MenuTab,"A button transition must not consume the next swipe.");
+        var e=SwipePointer(-.65f);gesture.OnBeginDrag(e);gesture.OnDrag(e);
+        Assert.AreEqual(1,ui.MenuTab,"A button transition accepts a held swipe without choosing early.");gesture.OnEndDrag(e);
         e=SwipePointer(.25f);gesture.OnBeginDrag(e);gesture.OnDrag(e);gesture.OnEndDrag(e);
-        Assert.AreEqual(2,ui.MenuTab,"A short swipe keeps the current page.");
+        Assert.AreEqual(2,ui.MenuTab,"The next gesture settles the released home choice; its own short drag keeps home.");
         e=SwipePointer(.65f);gesture.OnBeginDrag(e);gesture.OnDrag(e);gesture.OnEndDrag(e);
-        Assert.AreEqual(1,ui.MenuTab,"Returning from a short swipe must not block the next gesture.");
-        yield return new WaitForSecondsRealtime(.45f);
+        Assert.AreEqual(2,ui.MenuTab,"Returning from a short swipe accepts another release without committing while held.");
+        yield return new WaitForSecondsRealtime(.45f);Assert.AreEqual(1,ui.MenuTab);
         Assert.AreEqual(Vector2.zero,Find("Page").anchoredPosition);Assert.IsNull(Optional("Menu swipe preview"));
     }
     [UnityTest] public IEnumerator HeroAndButtonsRouteHorizontalDragsAndGalleryKeepsVerticalScroll()
@@ -218,19 +283,19 @@ public sealed class MobileMenuBankPlayTests
         var navigation=Find("Menu navigation").GetComponentsInChildren<Button>().First();
         Assert.AreEqual(ui.CanvasRoot.gameObject,DragTarget(Center((RectTransform)navigation.transform)));
         ui.OpenCollection();yield return null;
-        Find("collection-styles-tab").GetComponent<Button>().onClick.Invoke();yield return null;
-        var scroll=Find("Lobby gallery viewport").GetComponent<MenuCollectionScroll>();Assert.IsNotNull(scroll);
+        Find("collection-maps-tab").GetComponent<Button>().onClick.Invoke();yield return null;
+        var scroll=Find("Map gallery viewport").GetComponent<MenuCollectionScroll>();Assert.IsNotNull(scroll);
         var e=SwipePointer(0);e.position=e.pressPosition+new Vector2(4,100);
         scroll.OnBeginDrag(e);scroll.OnDrag(e);
         e.position=e.pressPosition+new Vector2(VisibleWidth*.7f,120);scroll.OnDrag(e);scroll.OnEndDrag(e);
         Assert.AreEqual(2,ui.MenuTab,"A vertical start keeps ownership even when movement becomes horizontal.");
-        var collection=Find("Scenario skins");var position=scroll.content.anchoredPosition;
+        var collection=Find("Map gallery");var position=scroll.content.anchoredPosition;
         e=SwipePointer(.2f);scroll.OnBeginDrag(e);scroll.OnDrag(e);scroll.OnEndDrag(e);
         yield return new WaitForSecondsRealtime(.45f);
-        Assert.AreSame(collection,Find("Scenario skins"));Assert.AreEqual(position,scroll.content.anchoredPosition);
+        Assert.AreSame(collection,Find("Map gallery"));Assert.AreEqual(position,scroll.content.anchoredPosition);
         e=SwipePointer(.34f);scroll.OnBeginDrag(e);scroll.OnDrag(e);
-        Assert.AreEqual(1,ui.MenuTab,"Gallery horizontal gestures confirm while held.");scroll.OnEndDrag(e);
-        yield return new WaitForSecondsRealtime(.45f);Assert.IsNotNull(Find("deck-monster"));
+        Assert.AreEqual(2,ui.MenuTab,"Gallery horizontal gestures remain previews while held.");scroll.OnEndDrag(e);
+        yield return new WaitForSecondsRealtime(.45f);Assert.AreEqual(1,ui.MenuTab);Assert.IsNotNull(Find("deck-monster"));
     }
     GameObject DragTarget(Vector2 screen)
     {
@@ -246,18 +311,18 @@ public sealed class MobileMenuBankPlayTests
         var start=new Vector2(Screen.width*.5f,Screen.height*.5f);
         return new PointerEventData(EventSystem.current){pressPosition=start,position=start+new Vector2(VisibleWidth*fraction,0),eligibleForClick=true};
     }
-    [UnityTest] public IEnumerator StylesAreInCollectionAndLogoIsAbsentFromLobby()
+    [UnityTest] public IEnumerator MapsAreInCollectionAndLogoIsAbsentFromLobby()
     {
         Assert.IsFalse(ui.CanvasRoot.GetComponentsInChildren<Image>().Any(i=>i.sprite!=null&&i.sprite.name=="Monster Pouch supplied logo"));
         ui.OpenCollection();yield return new WaitForSecondsRealtime(.3f);
-        Find("collection-styles-tab").GetComponent<Button>().onClick.Invoke();yield return null;
-        Assert.IsNotNull(Find("Scenario skins"));
+        Find("collection-maps-tab").GetComponent<Button>().onClick.Invoke();yield return null;
+        Assert.IsNotNull(Find("Map gallery"));
         Find("collection-deck-tab").GetComponent<Button>().onClick.Invoke();yield return null;
         Assert.IsNotNull(Find("Collection grid"));
         typeof(LocalGameUI).GetMethod("ShowSettings",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(ui,null);yield return null;
         Assert.IsFalse(Find("Settings").GetComponentsInChildren<Text>().Any(t=>t.text.Contains("ESCENARIO")||t.text.Contains("ESTILOS")||t.text.Contains("SCENERY")));
     }
-    [UnityTest] public IEnumerator ClosedBankOpensOnDragShowsThreeSlotsAndWithdrawsSameUnit()
+    [UnityTest] public IEnumerator InlineBankKeepsThreeSlotsVisibleWhileDraggingAndWithdrawsSameUnit()
     {
         ui.Match.StartMatch("bugaloo",12);ui.RenderPage();yield return new WaitForSecondsRealtime(.4f);
         var offer=ui.Match.Player.Offers.First(o=>o!=null);int slot=ui.Match.Player.Offers.ToList().IndexOf(offer);
@@ -266,8 +331,8 @@ public sealed class MobileMenuBankPlayTests
         Assert.Greater(ui.BankOpenAmount,.99f);
         ui.DropOffer(slot,offer.Token,target);yield return null;yield return new WaitForSecondsRealtime(.21f);
         var unit=ui.Match.Player.Owned[offer.UnitId];Assert.AreEqual(UnitLocation.Bench,unit.Location);
-        Assert.Less(ui.BankOpenAmount,.01f);Assert.IsNull(Optional("bank-unit-"+offer.UnitId));
-        Find("Bench drop").GetComponent<Button>().onClick.Invoke();yield return null;
+        Assert.Greater(ui.BankOpenAmount,.99f);Assert.IsNotNull(Optional("bank-unit-"+offer.UnitId));
+        yield return null;
         Assert.IsNotNull(Find("bank-unit-"+offer.UnitId));Assert.IsNotNull(Find("bank-empty-1"));Assert.IsNotNull(Find("bank-empty-2"));
         int copies=unit.Copies,paid=unit.Paid,reserved=unit.BankReservedCost,balance=ui.Match.Player.Coins,cost=unit.BankRedeployCost;
         Assert.AreEqual(0,paid);Assert.AreEqual(Mathf.Max(0,unit.Definition.BaseCost),reserved);
@@ -275,7 +340,7 @@ public sealed class MobileMenuBankPlayTests
         var card=Find("bank-unit-"+offer.UnitId).GetComponent<UnitCardGesture>();
         var pointer=new PointerEventData(EventSystem.current){position=Center((RectTransform)card.transform)};
         card.OnPointerDown(pointer);pointer.position=dest;card.OnDrag(pointer);yield return null;
-        Assert.AreEqual(0,Find("Bank contents").GetComponent<CanvasGroup>().alpha);
+        Assert.AreEqual(1,Find("Bank contents").GetComponent<CanvasGroup>().alpha,"Dragging keeps all inline places visible.");
         card.OnPointerUp(pointer);yield return null;
         Assert.AreSame(unit,ui.Match.Player.Owned[offer.UnitId]);Assert.AreEqual(UnitLocation.Field,unit.Location);
         Assert.AreEqual(copies,unit.Copies);Assert.AreEqual(paid+reserved,unit.Paid);Assert.IsTrue(ui.Match.Actors.ContainsKey(unit));
@@ -285,17 +350,19 @@ public sealed class MobileMenuBankPlayTests
     {
         ui.Match.StartMatch("bugaloo",12);ui.RenderPage();yield return null;
         var coins=Find("Battle resources");var reroll=Find("Reroll");var bank=Find("Bench drop");var ready=Find("LISTO");
-        Assert.AreEqual(coins.anchoredPosition.y,reroll.anchoredPosition.y,.1f);
         Assert.Less(coins.rect.width,90);Assert.Less(reroll.rect.width,90);
         Assert.Less(ready.rect.width,120);Assert.Less(ready.rect.height,50);
-        Assert.Greater(ready.anchoredPosition.y,coins.anchoredPosition.y);
-        Assert.Less(coins.anchoredPosition.y,0);
-        var bankArt=Find("Bank closed").GetComponent<Image>();
-        float fittedHeight=Mathf.Min(bankArt.rectTransform.rect.height,bankArt.rectTransform.rect.width*bankArt.sprite.rect.height/bankArt.sprite.rect.width);
-        Assert.AreEqual(202,-bank.anchoredPosition.y+fittedHeight,.01f,"The visible bank and main brief must share a baseline.");
-        Find("Bench drop").GetComponent<Button>().onClick.Invoke();yield return null;
-        Assert.GreaterOrEqual(-Find("Bank contents").anchoredPosition.y,CardTableArena.BriefTop);
-        Find("bank-close").GetComponent<Button>().onClick.Invoke();yield return null;
+        float scale=ui.CanvasRoot.GetComponentInParent<Canvas>().scaleFactor;
+        Assert.Less(Mathf.Abs(Center(reroll).y-Center(coins).y),scale,"Moonkens and reroll share the upper-right baseline.");
+        Assert.That(Center(reroll).x-Center(coins).x,Is.GreaterThan(64*scale).And.LessThan(96*scale),"The equally sized controls stay together with reroll on the right.");
+        Assert.GreaterOrEqual(Find("Moonkens icon").rect.width,60,"The requested Moonkens icon is larger during preparation.");
+        Assert.Greater(Center(coins).y-Center(ready).y,80*scale,"Counters sit above the case, not alongside Ready in the footer.");
+        Assert.Greater(Center(bank).y,Center(Find("Brief body")).y,"The bank stays above the main case.");
+        Assert.AreEqual(3,Find("Bank contents").Cast<Transform>().Count(t=>t.name.StartsWith("bank-")));
+        Assert.IsNull(Optional("Bank closed"));Assert.IsNull(Optional("bank-close"));
+        ui.ToggleBankContents();yield return null;
+        Assert.IsNotNull(Find("Bank contents"),"Compatibility open call must not collapse the bank.");
+        ready=Find("LISTO");
         var button=ready.GetComponent<Button>();button.onClick.Invoke();yield return new WaitForSecondsRealtime(.13f);
         Assert.AreEqual(MatchPhase.Preparation,ui.Match.Phase);
         // Read the rebuilt button. Ready is now cancellable during the existing countdown.
@@ -336,11 +403,16 @@ public sealed class MobileMenuBankPlayTests
         Assert.AreEqual(balance,ui.Match.Player.Coins);Assert.AreEqual(2,field.Copies);Assert.AreEqual(1,reserve.Copies);
         Assert.IsTrue(ui.Match.Player.Offers.All(o=>o==null));Assert.IsTrue(ui.Match.Actors.ContainsKey(field));
         Assert.IsFalse(ui.Match.Actors.ContainsKey(reserve));
-        Find("Bench drop").GetComponent<Button>().onClick.Invoke();yield return null;yield return null;
+        ui.ToggleBankContents();yield return null;yield return null;
         var card=Find("bank-unit-tsu").GetComponent<UnitCardGesture>();
         pointer=new PointerEventData(EventSystem.current){position=Center((RectTransform)card.transform)};
         card.OnPointerDown(pointer);card.OnPointerUp(pointer);yield return null;yield return null;
         Assert.AreSame(reserve,ui.SelectedOwned,"Selecting the bank card must not select its field twin by ID.");
+        Assert.IsNotNull(Optional("Inspection shade"),"Tapping an expanded bank card opens its sheet before another drag.");
+        Assert.AreSame(reserve,typeof(LocalGameUI).GetField("inspected",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(ui),
+            "The bank sheet must inspect the reserved instance, not its field twin by ID.");
+        Find("CERRAR").GetComponent<Button>().onClick.Invoke();yield return null;yield return null;
+        Assert.IsNull(Optional("Inspection shade"),"Close the sheet through its button before sending another placement gesture.");
         if(intoBank)
         {
             ui.Drop(field,Center(Find("Bench drop")));yield return null;yield return null;
@@ -351,7 +423,7 @@ public sealed class MobileMenuBankPlayTests
             int cost=Mathf.Max(0,field.Definition.BaseCost)+Mathf.Max(0,field.Definition.Tricks[0].Cost)+Mathf.Max(0,field.Definition.Tricks[2].Cost);
             Assert.AreEqual(cost,reserve.BankRedeployCost);Assert.IsFalse(ui.Match.Actors.ContainsKey(field));
             Assert.IsFalse(ui.Match.Actors.ContainsKey(reserve));
-            Find("Bench drop").GetComponent<Button>().onClick.Invoke();yield return null;yield return null;
+            ui.ToggleBankContents();yield return null;yield return null;
             card=Find("bank-unit-tsu").GetComponent<UnitCardGesture>();
             pointer=new PointerEventData(EventSystem.current){position=Center((RectTransform)card.transform)};
             card.OnPointerDown(pointer);pointer.position=fieldPoint;card.OnDrag(pointer);card.OnPointerUp(pointer);
@@ -368,7 +440,7 @@ public sealed class MobileMenuBankPlayTests
             Assert.AreSame(reserve,ui.Match.Player.FindOwned("tsu",true));Assert.AreEqual(0,ui.Match.Player.Coins);
             Assert.AreEqual(2,field.Copies);Assert.AreEqual(paid,field.Paid);
             ui.Match.Player.AddCombatCoins(balance);
-            Find("Bench drop").GetComponent<Button>().onClick.Invoke();yield return null;yield return null;
+            ui.ToggleBankContents();yield return null;yield return null;
             card=Find("bank-unit-tsu").GetComponent<UnitCardGesture>();
             pointer=new PointerEventData(EventSystem.current){position=Center((RectTransform)card.transform)};
             card.OnPointerDown(pointer);
@@ -384,7 +456,8 @@ public sealed class MobileMenuBankPlayTests
         Assert.IsEmpty(ui.Match.Player.BankReserves);
         Assert.AreEqual(1,ui.Match.Player.AllOwned.Count(u=>u.Definition.Id=="tsu"));
         Assert.AreEqual(1,ui.Match.Actors.Keys.Count(u=>u.Definition.Id=="tsu"));
-        Assert.IsNull(Optional("Bank contents"));
+        Assert.IsNotNull(Optional("Bank contents"));
+        Assert.AreEqual(3,Find("Bank contents").Cast<Transform>().Count(t=>t.name.StartsWith("bank-")));
     }
     [Test] public void AbilitySheetShowsTheConfiguredDamageInsteadOfAnObsoleteMultiplier()
     {

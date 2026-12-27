@@ -81,12 +81,16 @@ namespace MonsterPouch.Gameplay.Match
         {
             destination.Copies = source.Copies;
             Array.Copy(source.Tricks, destination.Tricks, source.Tricks.Length);
+            destination.CopyTrickPurchaseHistoryFrom(source);
             destination.NextTrick = source.NextTrick; destination.Paid = source.Paid;
             destination.BankRefunded = source.BankRefunded; destination.BankReservedCost = source.BankReservedCost;
             destination.Location = source.Location; destination.BriefSlot = source.BriefSlot;
             destination.Deployment = source.Deployment; destination.UpgradePurchasedRound = source.UpgradePurchasedRound;
+            destination.PreviousDeployment=source.PreviousDeployment;destination.PreviousDeploymentRound=source.PreviousDeploymentRound;
             destination.PersistentDamageBonus = source.PersistentDamageBonus;
             destination.PersistentHealthBonus = source.PersistentHealthBonus;
+            destination.CopyPersistentRuleEffectsFrom(source);
+            destination.CopyHeroTrickHistoryFrom(source);
             destination.MarkedPositionRound = source.MarkedPositionRound;
         }
     }

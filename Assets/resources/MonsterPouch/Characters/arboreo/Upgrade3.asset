@@ -13,25 +13,42 @@ MonoBehaviour:
   m_Name: Upgrade3
   m_EditorClassIdentifier: MonsterPouch.Gameplay::MonsterPouch.Gameplay.Characters.CharacterAbility
   Definition:
-    EffectId: arboreo-corazon-ancestral
+    EffectId: brol-death-grove
     Trigger: 0
     EveryAttacks: 0
     Id: arboreo-corazon-ancestral
-    Name: "Coraz\xF3n ancestral"
-    Description: 'Hasta {limitPerRound} vez por ronda, al terminar un paso vivo bajo
-      {thresholdPercent}%: Vida +{heal} y +{allyHeal} a otros aliados adyacentes.'
+    Name: "El bosque contin\xFAa"
+    NameEs: "El bosque contin\xFAa"
+    NameEn: The Forest Lives On
+    AutoNameEs: "El bosque contin\xFAa"
+    AutoNameEn: The Forest Lives On
+    Description: "Al ser derrotado Brol, planta un \xE1rbol con {health} PV en su
+      casilla. Despu\xE9s crece otro \xE1rbol cada {interval} s, hasta {maxTrees}
+      \xE1rboles vivos."
     Parameters:
-    - Key: thresholdPercent
-      Value: 35
-    - Key: heal
+    - Key: health
       Value: 40
-    - Key: allyHeal
-      Value: 15
-    - Key: limitPerRound
-      Value: 1
+    - Key: interval
+      Value: 7
+    - Key: maxTrees
+      Value: 8
+    RangeArea:
+      Shape: 0
+      SquareSize: 0
+      DiamondRadius: 0
+      IncludeCenter: 0
+      UpWidth: 1
+      UpDepth: 0
+      RightWidth: 1
+      RightDepth: 0
+      DownWidth: 1
+      DownDepth: 0
+      LeftWidth: 1
+      LeftDepth: 0
     Area:
-      Shape: 1
-      SquareSize: 3
+      Shape: 0
+      SquareSize: 0
+      DiamondRadius: 0
       IncludeCenter: 0
       UpWidth: 1
       UpDepth: 0

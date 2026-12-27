@@ -72,7 +72,7 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
         }
 
         [Test]
-        public void Resolve_HigherOriginValueWinsWhenIQTies()
+        public void Resolve_CloserToCenterWinsWhenIQTies()
         {
             FakeBoardUnit unitA = CreateAndOccupy("A", BoardSide.Red, 1, 0, 0);
             FakeBoardUnit unitB = CreateAndOccupy("B", BoardSide.Red, 1, 3, 5);
@@ -86,9 +86,9 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
 
             var results = BoardReservationResolver.Resolve(boardManager, intents);
 
-            Assert.AreEqual(BoardReservationOutcome.Reserved, results[0].Outcome);
-            Assert.AreEqual(BoardReservationOutcome.Rejected, results[1].Outcome);
-            Assert.AreSame(unitA, destination.ReservedBy);
+            Assert.AreEqual(BoardReservationOutcome.Rejected, results[0].Outcome);
+            Assert.AreEqual(BoardReservationOutcome.Reserved, results[1].Outcome);
+            Assert.AreSame(unitB, destination.ReservedBy);
         }
 
         [Test]
@@ -132,7 +132,7 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
         }
 
         [Test]
-        public void Resolve_FullTieReturnsUnresolvedAndLeavesDestinationFree()
+        public void Resolve_CenterDifferenceDoesNotStall()
         {
             FakeBoardUnit unitA = CreateAndOccupy("A", BoardSide.Red, 1, 2, 0);
             FakeBoardUnit unitB = CreateAndOccupy("B", BoardSide.Red, 1, 0, 2);
@@ -146,13 +146,13 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
 
             var results = BoardReservationResolver.Resolve(boardManager, intents);
 
-            Assert.AreEqual(BoardReservationOutcome.Unresolved, results[0].Outcome);
-            Assert.AreEqual(BoardReservationOutcome.Unresolved, results[1].Outcome);
-            Assert.IsNull(destination.ReservedBy);
+            Assert.AreEqual(BoardReservationOutcome.Rejected, results[0].Outcome);
+            Assert.AreEqual(BoardReservationOutcome.Reserved, results[1].Outcome);
+            Assert.AreSame(unitB,destination.ReservedBy);
         }
 
         [Test]
-        public void Resolve_ThreeUnitQuadrantCycleReturnsUnresolved()
+        public void Resolve_ThreeUnitQuadrantCycleHasSingleWinner()
         {
             FakeBoardUnit unitA = CreateAndOccupy("A", BoardSide.Blue, 1, 2, 4);
             FakeBoardUnit unitD = CreateAndOccupy("D", BoardSide.Blue, 1, 3, 5);
@@ -168,10 +168,8 @@ namespace MonsterPouch.Gameplay.Tests.EditMode
 
             var results = BoardReservationResolver.Resolve(boardManager, intents);
 
-            Assert.AreEqual(BoardReservationOutcome.Unresolved, results[0].Outcome);
-            Assert.AreEqual(BoardReservationOutcome.Unresolved, results[1].Outcome);
-            Assert.AreEqual(BoardReservationOutcome.Unresolved, results[2].Outcome);
-            Assert.IsNull(destination.ReservedBy);
+            Assert.AreEqual(1, results.FindAll(r=>r.Outcome==BoardReservationOutcome.Reserved).Count);
+            Assert.IsNotNull(destination.ReservedBy);
         }
 
         [Test]

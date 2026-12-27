@@ -20,7 +20,8 @@ public sealed class LocalGuestProfileTests
     [SetUp] public void Setup()
     {
         directory=Path.Combine(Path.GetTempPath(),"MonsterPouchGuestTests",Guid.NewGuid().ToString("N"));
-        store=new LocalGuestProfileStore(directory);catalogue=MatchConfig.CreateDocumented();
+        store = new LocalGuestProfileStore(directory);
+        catalogue = Resources.Load<MatchConfig>("MonsterPouch/MatchConfig").CreateRuntimeConfig();
     }
     [TearDown] public void Cleanup()
     {
@@ -41,39 +42,68 @@ public sealed class LocalGuestProfileTests
         Assert.AreEqual(profile.ProfileId,restored.ProfileId);Assert.AreEqual(legacy,restored.HasLegacyAccess);
         Assert.IsEmpty(restored.StarterSelections);Assert.AreEqual(before,File.ReadAllText(Primary));
     }
-    [TestCase("bugaloo")]
-    [TestCase("popow")]
-    public void StarterReceiptPersistsOnlyTheSelectedMonsterAndThreeApprovedWhelps(string choice)
+    [Test]
+    public void QuickStarterPersistsCaelAndBothApprovedCompanions()
     {
+        const string choice = "cael";
         var initial=store.OpenOrCreate(false);
         Assert.AreEqual(LocalGuestProfileStore.SelectionResult.Selected,store.ChooseStarter(catalogue,choice));
         var reopened=new LocalGuestProfileStore(directory);var profile=reopened.OpenOrCreate(true);
         Assert.AreEqual(initial.ProfileId,profile.ProfileId);Assert.IsFalse(profile.HasLegacyAccess);
         Assert.AreEqual(1,profile.Revision);Assert.AreEqual(1,profile.StarterSelections.Count);
-        Assert.AreEqual(StarterRoster.CurrentReceiptId,profile.Starter.ReceiptId);Assert.AreEqual(choice,profile.Starter.Deck.Monster);
-        CollectionAssert.AreEqual(new[]{"atori","bugui","blotan"},profile.Starter.Deck.Whelps);
+        Assert.AreEqual(StarterRoster.QuickReceiptId,profile.Starter.ReceiptId);Assert.AreEqual(choice,profile.Starter.Deck.Monster);
+        CollectionAssert.AreEqual(new[]{"arboreo","guarda-veterano"},profile.Starter.Deck.Whelps);
         string before=File.ReadAllText(Primary),backup=File.ReadAllText(Backup);
         Assert.AreEqual(LocalGuestProfileStore.SelectionResult.AlreadySelected,reopened.ChooseStarter(catalogue,choice));
-        Assert.AreEqual(LocalGuestProfileStore.SelectionResult.Conflict,reopened.ChooseStarter(catalogue,choice=="bugaloo"?"popow":"bugaloo"));
+        Assert.AreEqual(LocalGuestProfileStore.SelectionResult.InvalidStarter,reopened.ChooseStarter(catalogue,"bugaloo"));
+        Assert.AreEqual(LocalGuestProfileStore.SelectionResult.InvalidStarter,reopened.ChooseStarter(catalogue,"popow"));
         Assert.AreEqual(before,File.ReadAllText(Primary));Assert.AreEqual(backup,File.ReadAllText(Backup));
     }
     [Test] public void ExistingReadersAndCallerMutationsCannotReplaceAnotherSessionsIdentityOrChoice()
     {
         var stale=store.OpenOrCreate(false);
         var other=new LocalGuestProfileStore(directory);var current=other.OpenOrCreate(false);
-        other.ChooseStarter(catalogue,"popow");
+        Assert.AreEqual(LocalGuestProfileStore.SelectionResult.Selected, other.ChooseStarter(catalogue,"cael"));
         stale.ProfileId=Guid.NewGuid().ToString("N");stale.HasLegacyAccess=false;stale.StarterSelections.Clear();
-        Assert.AreEqual(LocalGuestProfileStore.SelectionResult.Conflict,store.ChooseStarter(catalogue,"bugaloo"));
+        Assert.AreEqual(LocalGuestProfileStore.SelectionResult.AlreadySelected,store.ChooseStarter(catalogue,"cael"));
+        Assert.AreEqual(LocalGuestProfileStore.SelectionResult.InvalidStarter,store.ChooseStarter(catalogue,"bugaloo"));
         var restored=store.OpenOrCreate(false);
         Assert.AreEqual(current.ProfileId,restored.ProfileId);Assert.IsFalse(restored.HasLegacyAccess);
-        Assert.AreEqual("popow",restored.Starter.Deck.Monster);
+        Assert.AreEqual("cael",restored.Starter.Deck.Monster);
+        Assert.AreEqual(1, restored.StarterSelections.Count);
     }
+    [TestCase("bugaloo")]
+    [TestCase("popow")]
+    public void ExistingStarterReceiptCannotBeReplacedByQuickOnboarding(string hero)
+    {
+        var profile = store.OpenOrCreate(false);
+        Assert.IsTrue(StarterRoster.TryBuild(hero, catalogue, out var deck));
+        profile.StarterSelections.Add(new StarterSelection
+        {
+            ReceiptId = StarterRoster.CurrentReceiptId,
+            TimestampUtc = DateTime.UtcNow.ToString("O"),
+            Deck = deck
+        });
+        profile.OnboardingStage = GuestOnboardingStage.Tutorial;
+        profile.Revision++;
+        var payload = JsonUtility.ToJson(profile);
+        var original = JsonUtility.ToJson(new Envelope { Version = 1, Payload = payload, Sha256 = Hash(payload) });
+        File.WriteAllText(Primary, original);
+
+        var reopened = new LocalGuestProfileStore(directory);
+        Assert.AreEqual(LocalGuestProfileStore.SelectionResult.Conflict, reopened.ChooseStarter(catalogue, "cael"));
+        var saved = reopened.Reload();
+        Assert.AreEqual(hero, saved.Starter.Deck.Monster);
+        CollectionAssert.AreEqual(new[] { "atori", "bugui", "blotan" }, saved.Starter.Deck.Whelps);
+        Assert.AreEqual(original, File.ReadAllText(Primary));
+    }
+
     [Test] public void InvalidChoiceOrIncompleteCatalogueCannotPartiallySelectAStarter()
     {
         store.OpenOrCreate(false);string before=File.ReadAllText(Primary);
         Assert.AreEqual(LocalGuestProfileStore.SelectionResult.InvalidStarter,store.ChooseStarter(catalogue,"anuik"));
-        catalogue.Units=catalogue.Units.Where(u=>u.Id!="bugui").ToArray();
-        Assert.AreEqual(LocalGuestProfileStore.SelectionResult.InvalidCatalogue,store.ChooseStarter(catalogue,"bugaloo"));
+        catalogue.Units=catalogue.Units.Where(u=>u.Id!="arboreo").ToArray();
+        Assert.AreEqual(LocalGuestProfileStore.SelectionResult.InvalidCatalogue,store.ChooseStarter(catalogue,"cael"));
         Assert.AreEqual(before,File.ReadAllText(Primary));Assert.IsNull(store.OpenOrCreate(false).Starter);
     }
     [TestCase("missing")]
@@ -81,7 +111,8 @@ public sealed class LocalGuestProfileTests
     [TestCase("checksum")]
     public void DamagedPrimaryExposesBackupWithoutAllowingAnotherStarterOrIdentity(string damage)
     {
-        string identity=store.OpenOrCreate(false).ProfileId;store.ChooseStarter(catalogue,"bugaloo");
+        string identity=store.OpenOrCreate(false).ProfileId;
+        Assert.AreEqual(LocalGuestProfileStore.SelectionResult.Selected, store.ChooseStarter(catalogue,"cael"));
         if(damage=="missing")File.Delete(Primary);
         else if(damage=="json")File.WriteAllText(Primary,"corrupt");
         else
@@ -92,8 +123,7 @@ public sealed class LocalGuestProfileTests
         string before=File.Exists(Primary)?File.ReadAllText(Primary):null,backup=File.ReadAllText(Backup);
         var recovered=store.OpenOrCreate(true);
         Assert.AreEqual(identity,recovered.ProfileId);Assert.IsTrue(store.NeedsRecovery);Assert.IsNull(recovered.Starter);
-        Assert.AreEqual(LocalGuestProfileStore.SelectionResult.RecoveryRequired,store.ChooseStarter(catalogue,"popow"));
-        Assert.AreEqual(LocalGuestProfileStore.SelectionResult.RecoveryRequired,store.ChooseStarter(catalogue,"bugaloo"));
+        Assert.AreEqual(LocalGuestProfileStore.SelectionResult.RecoveryRequired,store.ChooseStarter(catalogue,"cael"));
         Assert.AreEqual(before,File.Exists(Primary)?File.ReadAllText(Primary):null);
         Assert.AreEqual(backup,File.ReadAllText(Backup));
     }
@@ -112,14 +142,15 @@ public sealed class LocalGuestProfileTests
         string encoded=JsonUtility.ToJson(new Envelope{Version=1,Payload=payload,Sha256=Hash(payload)});
         File.WriteAllText(Primary,encoded);
         Assert.Throws<InvalidDataException>(()=>store.OpenOrCreate(false));
-        Assert.Throws<InvalidDataException>(()=>store.ChooseStarter(catalogue,"bugaloo"));
+        Assert.Throws<InvalidDataException>(()=>store.ChooseStarter(catalogue,"cael"));
         Assert.AreEqual(encoded,File.ReadAllText(Primary));
     }
     [TestCase("envelope")]
     [TestCase("profile")]
     public void FutureVersionIsPreservedInsteadOfDowngradingToBackup(string level)
     {
-        store.OpenOrCreate(false);store.ChooseStarter(catalogue,"bugaloo");
+        store.OpenOrCreate(false);
+        Assert.AreEqual(LocalGuestProfileStore.SelectionResult.Selected, store.ChooseStarter(catalogue,"cael"));
         var envelope=JsonUtility.FromJson<Envelope>(File.ReadAllText(Primary));
         if(level=="envelope")envelope.Version=2;
         else
@@ -129,7 +160,7 @@ public sealed class LocalGuestProfileTests
         }
         string future=JsonUtility.ToJson(envelope);File.WriteAllText(Primary,future);string backup=File.ReadAllText(Backup);
         Assert.Throws<NotSupportedException>(()=>store.OpenOrCreate(false));
-        Assert.Throws<NotSupportedException>(()=>store.ChooseStarter(catalogue,"popow"));
+        Assert.Throws<NotSupportedException>(()=>store.ChooseStarter(catalogue,"cael"));
         Assert.AreEqual(future,File.ReadAllText(Primary));Assert.AreEqual(backup,File.ReadAllText(Backup));
     }
     [Test] public void CompetingWriterCanBeRetriedWithoutReadingAnInterruptedTemporary()
@@ -138,12 +169,12 @@ public sealed class LocalGuestProfileTests
         File.WriteAllText(Path.Combine(directory,"guest-profile.interrupted.tmp"),"partial");
         using(new FileStream(Path.Combine(directory,"guest-profile.lock"),FileMode.Open,FileAccess.ReadWrite,FileShare.None))
         {
-            Assert.Throws<IOException>(()=>store.ChooseStarter(catalogue,"popow"));
+            Assert.Throws<IOException>(()=>store.ChooseStarter(catalogue,"cael"));
             Assert.AreEqual(before,File.ReadAllText(Primary));
         }
         Assert.AreEqual(initial.ProfileId,store.OpenOrCreate(false).ProfileId);
-        Assert.AreEqual(LocalGuestProfileStore.SelectionResult.Selected,store.ChooseStarter(catalogue,"popow"));
-        Assert.AreEqual(LocalGuestProfileStore.SelectionResult.AlreadySelected,store.ChooseStarter(catalogue,"popow"));
+        Assert.AreEqual(LocalGuestProfileStore.SelectionResult.Selected,store.ChooseStarter(catalogue,"cael"));
+        Assert.AreEqual(LocalGuestProfileStore.SelectionResult.AlreadySelected,store.ChooseStarter(catalogue,"cael"));
     }
     [Test] public void BootstrapCapturesLegacyBeforeNewStoresAreCreatedAndIgnoresQAAndSettings()
     {
